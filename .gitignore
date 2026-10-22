@@ -48,3 +48,6 @@ Thumbs.db
 *.log
 logs/
 tmp/
+# Test artifacts
+node_modules/
+tests/artifacts/
