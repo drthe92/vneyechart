@@ -900,9 +900,23 @@ function setupSidebar() {
       // Rút gọn: ẩn menu sau khi chọn xong bảng thị lực, chỉ hiện vùng đo.
       const sidebar = document.getElementById('sidebar');
       if (sidebar) sidebar.classList.add('sidebar-hidden');
+      blurSidebarFocus();
       updateDistanceIndicator();
     });
   });
+
+  /**
+   * [FIX REMOTE CHẾT PHÍM] Khi ẩn menu, focus có thể còn nằm trên nút/nav trong
+   * sidebar; UniversalInput bỏ qua mọi phím khi focus ở BUTTON/INPUT → mũi tên
+   * "chết" cho tới khi người dùng click vùng test. Trả focus về body khi ẩn.
+   */
+  function blurSidebarFocus() {
+    const ae = document.activeElement;
+    const sb = document.getElementById('sidebar');
+    if (ae && sb && sb.contains(ae) && typeof ae.blur === 'function') {
+      ae.blur();
+    }
+  }
 
   // Centralised sidebar toggle helper
   function toggleSidebar(forceShow) {
@@ -916,6 +930,7 @@ function setupSidebar() {
       }
     } else if (forceShow === false) {
       sidebar.classList.add('sidebar-hidden');
+      blurSidebarFocus();
       // Disable module switching when menu is hidden
       if (universalInput) {
         universalInput.disableModuleSwitching();
@@ -925,6 +940,7 @@ function setupSidebar() {
       // Toggle module switching based on menu visibility
       if (universalInput) {
         if (sidebar.classList.contains('sidebar-hidden')) {
+          blurSidebarFocus();
           universalInput.disableModuleSwitching();
         } else {
           universalInput.enableModuleSwitching();
@@ -1726,6 +1742,9 @@ function setupSidebar() {
     // Show sidebar when mouse enters bottom-left 120x120px corner
     if (e.clientX < 120 && e.clientY > window.innerHeight - 120) {
       sidebar.classList.remove('sidebar-hidden');
+      // [FIX REMOTE CHẾT PHÍM] Đồng bộ cờ để menu sở hữu phím điều hướng
+      // ngay khi hiện (trước đây thiếu → phím kẹt nửa menu nửa test).
+      if (universalInput) universalInput.enableModuleSwitching();
       updateDistanceIndicator();
     }
   });
@@ -2176,6 +2195,17 @@ function init() {
       }
     }, 600);
   } catch (e) { console.warn('[Calibration] Lỗi khởi động popup hiệu chuẩn:', e); }
+
+  // [MADDOX] Đóng Maddox Grid → quay lại bài test trước đó (back) thay vì
+  // để màn hình trống (module cũ gọi window.loadTest('dashboard') không tồn tại).
+  document.addEventListener('maddox:closed', () => {
+    if (state.history.length > 0) {
+      back();
+    } else {
+      const fallback = getTestModule('far-vision-etdrs');
+      if (fallback) loadTest('far-vision-etdrs', fallback.steps);
+    }
+  });
 
   // Listen for visionTestCompleted event to resume UniversalInput
   document.addEventListener('visionTestCompleted', (e) => {

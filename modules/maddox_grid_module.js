@@ -83,7 +83,7 @@ class MaddoxGridModule {
         this._renderLoop();
     }
 
-    stop() {
+    stop(userInitiated = false) {
         this.isRunning = false;
         
         // Task 3 Fix: Hiển thị lại nút "Lưu Kết Quả" toàn cục khi đóng Maddox Grid
@@ -107,9 +107,13 @@ class MaddoxGridModule {
             this._animationFrameId = null;
         }
         
-        // Quay về màn hình chính (nếu EMR Core cung cấp API)
-        if (typeof window.loadTest === 'function') {
-            window.loadTest('dashboard');
+        // [FIX] Trước đây gọi window.loadTest('dashboard') — hàm không tồn tại
+        // và 'dashboard' cũng không phải module hợp lệ → đóng Maddox để lại
+        // màn hình trống. Phát event để main.js quay về bài test trước đó.
+        if (userInitiated) {
+            try {
+                document.dispatchEvent(new CustomEvent('maddox:closed'));
+            } catch (e) { /* ignore */ }
         }
     }
 
@@ -146,7 +150,7 @@ class MaddoxGridModule {
         const closeBtn = document.createElement('button');
         closeBtn.innerHTML = '✕ ĐÓNG (ESC)';
         closeBtn.style.cssText = 'position: absolute; top: 15px; right: 20px; z-index: 10; background: rgba(0, 0, 0, 0.5); color: #7f1d1d; border: 1px solid #450a0a; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 11px;';
-        closeBtn.onclick = () => this.stop();
+        closeBtn.onclick = () => this.stop(true);
         this.wrapper.appendChild(closeBtn);
 
         // 4. HUD Thả nổi góc dưới phải (Siêu tối)
@@ -372,8 +376,12 @@ class MaddoxGridModule {
         });
         
         // Auto-update khi đổi select box
-        document.getElementById('sel-far-dist').onchange = () => { if(isFarMode) document.getElementById('btn-mode-far').click(); };
-        document.getElementById('sel-near-dist').onchange = () => { if(!isFarMode) document.getElementById('btn-mode-near').click(); };
+        document.getElementById('sel-far-dist').onchange = () => {
+            if (this.isFarMode) document.getElementById('btn-mode-far').click();
+        };
+        document.getElementById('sel-near-dist').onchange = () => {
+            if (!this.isFarMode) document.getElementById('btn-mode-near').click();
+        };
 
         // ================================================================
         // TASK: ISOLATE H_d AND H_n INPUT FIELDS

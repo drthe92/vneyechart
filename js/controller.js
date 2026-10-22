@@ -87,6 +87,8 @@ class UniversalInput {
      * @type {boolean} - Module switching: bật khi menu chính đang mở.
      * Khi bật, các phím điều hướng (mũi tên, Enter, Space) thuộc về menu,
      * UniversalInput không phát tín hiệu NEXT/PREV/SHUFFLE nữa.
+     * LƯU Ý: cờ này chỉ là gợi ý — quyết định cuối cùng đọc DOM trực tiếp
+     * (_isMenuOpen) vì nhiều đường code hiện/ẩn sidebar mà không qua toggle.
      */
     this.moduleSwitchingEnabled = false;
 
@@ -143,6 +145,22 @@ class UniversalInput {
    */
   resume() {
     this.isSuspended = false;
+  }
+
+  /**
+   * Menu có đang mở thật không (nguồn sự thật duy nhất: DOM).
+   * @returns {boolean}
+   * @private
+   */
+  _isMenuOpen() {
+    try {
+      const sb = typeof document !== 'undefined' ? document.getElementById('sidebar') : null;
+      if (!sb || sb.classList.contains('sidebar-hidden')) return false;
+      const r = sb.getBoundingClientRect();
+      return (r.width > 0 && r.height > 0) || sb.offsetParent !== null;
+    } catch (e) {
+      return false;
+    }
   }
 
   /**
@@ -242,7 +260,11 @@ class UniversalInput {
     // 2.5 Khi menu chính đang mở (module switching), các phím điều hướng thuộc
     // về menu (điều hướng mục, kích hoạt mục). Không phát tín hiệu test.
     // Riêng Escape/Backspace vẫn được phép (BACK) để giữ hành vi cũ.
-    if (this.moduleSwitchingEnabled) {
+    // [FIX REMOTE CHẾT PHÍM] Đọc trạng thái menu TRỰC TIẾP từ DOM thay vì chỉ
+    // tin cờ moduleSwitchingEnabled — hotzone chuột, therapeutic controller và
+    // nhiều chỗ add/remove 'sidebar-hidden' mà không đồng bộ cờ, khiến phím vừa
+    // đổi bài test vừa cướp focus menu (nhấn sau viên đầu tiên "chết" hẳn).
+    if (this.moduleSwitchingEnabled || this._isMenuOpen()) {
       const navKeys = ['ArrowRight', 'ArrowDown', 'PageDown', 'Enter',
                        'ArrowLeft', 'ArrowUp', 'PageUp', ' '];
       if (navKeys.includes(e.key)) return;
