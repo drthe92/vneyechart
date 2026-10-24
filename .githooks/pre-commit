@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+staged="$(git diff --cached --name-only --diff-filter=ACMRD || true)"
+if [ -z "$staged" ]; then
+  exit 0
+fi
+
+# Chỉ chạy khi thay đổi chạm UI, test hoặc dependency của Playwright.
+if ! printf '%s\n' "$staged" | grep -qE '^(index\.html|css/|js/|modules/|sw\.js|manifest\.json|tests/|package\.json|package-lock\.json)'; then
+  exit 0
+fi
+
+# Môi trường headless của server này: libs + fonts đã chuẩn bị sẵn.
+if [ -d /tmp/opencode/pw/libs/usr/lib/x86_64-linux-gnu ]; then
+  export LD_LIBRARY_PATH="/tmp/opencode/pw/libs/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+if [ -d /tmp/opencode/pw/libs/etc/fonts ]; then
+  export FONTCONFIG_PATH="/tmp/opencode/pw/libs/etc/fonts"
+  export FONTCONFIG_FILE="/tmp/opencode/pw/libs/etc/fonts/fonts.conf"
+fi
+
+if [ ! -d node_modules/playwright ]; then
+  printf '\n[pre-commit] Thiếu node_modules/playwright.\n' >&2
+  printf 'Chạy: npm install --include=dev --no-package-lock\n\n' >&2
+  exit 1
+fi
+
+printf '\n[pre-commit] Phát hiện thay đổi UI/test → chạy npm run test:ui\n\n'
+if ! npm run test:ui; then
+  printf '\n[pre-commit] test:ui FAIL — commit bị chặn.\n' >&2
+  printf 'Sửa app/test rồi commit lại. Khẩn cấp: git commit --no-verify (ghi lý do).\n\n' >&2
+  exit 1
+fi
+
+printf '\n[pre-commit] test:ui PASS — cho phép commit.\n\n'

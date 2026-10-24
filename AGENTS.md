@@ -54,6 +54,14 @@ Thiếu `FONTCONFIG_*` thì chữ/số trên canvas và panel info có thể bi�
 - UI tiếng Việt; comment code ngắn, rõ; không thêm log rác vào production.
 - Không force-push, không rewrite lịch sử.
 
+## Git hooks
+
+- Bật một lần: `./scripts/setup-hooks.sh` (đặt `core.hooksPath=.githooks`).
+- `pre-commit`: staged files chạm UI/test → `npm run test:ui`; FAIL thì chặn commit.
+- `pre-push`: có thay đổi UI/test so với upstream → `npm run audit:ui`; FAIL thì chặn push.
+- Khẩn cấp: `git commit --no-verify` / `git push --no-verify`; ghi lý do.
+- Hook là enforcement; skill `ui-verify` là hướng dẫn. Không thay thế nhau.
+
 ## Skill
 
 - `.opencode/skills/ui-verify/SKILL.md` — chạy trước khi báo xong/commit UI.

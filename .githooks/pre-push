@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+changed=""
+upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+
+if [ -n "$upstream" ]; then
+  changed="$(git diff --name-only "$upstream"..HEAD || true)"
+else
+  # Chưa có upstream: chạy full audit để an toàn cho lần push đầu.
+  changed="__no_upstream__"
+fi
+
+if [ "$changed" != "__no_upstream__" ]; then
+  if [ -z "$changed" ]; then
+    exit 0
+  fi
+  if ! printf '%s\n' "$changed" | grep -qE '^(index\.html|css/|js/|modules/|sw\.js|manifest\.json|tests/|package\.json|package-lock\.json)'; then
+    exit 0
+  fi
+fi
+
+if [ -d /tmp/opencode/pw/libs/usr/lib/x86_64-linux-gnu ]; then
+  export LD_LIBRARY_PATH="/tmp/opencode/pw/libs/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+if [ -d /tmp/opencode/pw/libs/etc/fonts ]; then
+  export FONTCONFIG_PATH="/tmp/opencode/pw/libs/etc/fonts"
+  export FONTCONFIG_FILE="/tmp/opencode/pw/libs/etc/fonts/fonts.conf"
+fi
+
+if [ ! -d node_modules/playwright ]; then
+  printf '\n[pre-push] Thiếu node_modules/playwright.\n' >&2
+  printf 'Chạy: npm install --include=dev --no-package-lock\n\n' >&2
+  exit 1
+fi
+
+printf '\n[pre-push] Có thay đổi UI/test → chạy npm run audit:ui\n\n'
+if ! npm run audit:ui; then
+  printf '\n[pre-push] audit:ui FAIL — push bị chặn.\n' >&2
+  printf 'Sửa app/test rồi push lại. Khẩn cấp: git push --no-verify (ghi lý do).\n\n' >&2
+  exit 1
+fi
+
+printf '\n[pre-push] audit:ui PASS — cho phép push.\n\n'
