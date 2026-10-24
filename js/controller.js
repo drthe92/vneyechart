@@ -100,6 +100,7 @@ class UniversalInput {
     this._boundTouchStart   = this._onTouchStart.bind(this);
     this._boundTouchMove    = this._onTouchMove.bind(this);
     this._boundTouchEnd     = this._onTouchEnd.bind(this);
+    this._boundPopState     = this._onPopState.bind(this);
 
     /** @private */
     this._touchStartX = 0;
@@ -206,6 +207,14 @@ class UniversalInput {
     doc.addEventListener('touchstart', this._boundTouchStart, { passive: false });
     doc.addEventListener('touchmove',  this._boundTouchMove,  { passive: false });
     doc.addEventListener('touchend',   this._boundTouchEnd);
+
+    // Android TV Box Kiosk: khóa nút Back cứng của hệ điều hành.
+    // Push một state "mồi" để mọi lần Back đều nổ popstate trong app; sau đó
+    // push lại ngay và phát BACK cho app thay vì để WebView thoát ra Home.
+    try {
+      window.history.pushState({ kioskLock: true }, '');
+      win.addEventListener('popstate', this._boundPopState);
+    } catch (e) { /* history API không khả dụng */ }
   }
 
   /**
@@ -225,6 +234,29 @@ class UniversalInput {
     doc.removeEventListener('touchstart', this._boundTouchStart);
     doc.removeEventListener('touchmove',  this._boundTouchMove);
     doc.removeEventListener('touchend',   this._boundTouchEnd);
+    win.removeEventListener('popstate',   this._boundPopState);
+  }
+
+  /**
+   * Android hardware Back (popstate): giữ app trong Kiosk và phát BACK.
+   * Bỏ qua khi đang có modal chặn (dialog/CC calibration) để không điều hướng
+   * bài test phía sau modal.
+   * @private
+   */
+  _onPopState() {
+    try { window.history.pushState({ kioskLock: true }, ''); } catch (e) { /* ignore */ }
+    if (this.isSuspended) return;
+    // Chỉ chặn khi có modal THỰC SỰ đang hiển thị. Các .exam-modal được tạo
+    // sẵn trong DOM từ lúc boot (display:none) nên không được kiểm tra bằng
+    // querySelector đơn thuần — nếu không, Back sẽ không bao giờ hoạt động.
+    const blocking = Array.from(document.querySelectorAll(
+      '.cc-modal-overlay, .global-dialog-overlay, .exam-modal, .calib-modal-overlay'
+    )).some((el) => {
+      const cs = window.getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+    });
+    if (blocking) return;
+    this._emit('BACK', { source: 'android-hardware-back' });
   }
 
   // ================================================================
@@ -239,19 +271,23 @@ class UniversalInput {
     // 0. Kiểm tra suspend - bỏ qua nếu đang bị tạm dừng
     if (this.isSuspended) return;
 
-    // 1. Bảo vệ nhập liệu: bỏ qua khi đang gõ trong form / editable
-    //     Bỏ qua khi focus nằm trong modal (để form submit hoạt động bình thường)
+    // 1. Bảo vệ nhập liệu / modal.
+    //    - INPUT/TEXTAREA: nhường phím cho việc gõ và di chuyển con trỏ.
+    //    - BUTTON/SELECT: nếu là phím mũi tên, blur rồi điều hướng bài test
+    //      (tránh lỗi "click nút chấm điểm ETDRS xong mũi tên chết").
+    //    - Modal: không điều hướng bài test phía sau.
     const t = e.target;
-    if (
-      t &&
-      (t.tagName === 'INPUT' ||
-       t.tagName === 'TEXTAREA' ||
-       t.tagName === 'SELECT' ||
-       t.isContentEditable ||
-       t.tagName === 'BUTTON' ||
-       t.closest('.exam-modal'))
-    ) {
-      return; // không xử lý phím, không gọi preventDefault()
+    const tag = t && t.tagName;
+    const inModal = !!(t && typeof t.closest === 'function' &&
+      t.closest('.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay'));
+    if (inModal) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) {
+      return;
+    }
+    const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+    if (tag === 'BUTTON' || tag === 'SELECT') {
+      if (!ARROW_KEYS.includes(e.key)) return; // Enter/Space vẫn kích hoạt control
+      try { t.blur(); } catch (err) { /* ignore */ }
     }
 
     // 2. Chặn key spam: bỏ qua mọi phím khi người dùng giữ (e.repeat)
@@ -270,45 +306,79 @@ class UniversalInput {
       if (navKeys.includes(e.key)) return;
     }
 
-    // 3. Handle non-standard keys by keyCode (flying mouse OK button)
-    // LƯU Ý: ĐÃ LOẠI BỎ keyCode 18 (Alt) — phím Alt không được dùng để mô phỏng
-    // OK/Enter nữa, tránh xung đột với tổ hợp hệ thống như Alt + Tab.
-    if (e.keyCode === 123) {
-      this._emit('NEXT', { source: 'keyboard', key: 'OK', keyCode: e.keyCode });
+    // 3. Phím đặc thù của remote/chuột bay GS10.
+    //    - F12 (123) trên một số firmware GS10
+    //    - DPAD_CENTER của Android TV WebView (23)
+    //    - Enter / Select
+    //    Phát thêm OK (cho module cần "xác nhận") nhưng vẫn giữ NEXT để
+    //    tương thích với toàn bộ module cũ.
+    if (e.keyCode === 123 || e.keyCode === 23 || e.key === 'Enter' || e.key === 'Select') {
       e.preventDefault();
+      this._emit('OK', { source: 'gs10', key: e.key, keyCode: e.keyCode });
+      if (e.key !== 'Enter') {
+        this._emit('NEXT', { source: 'gs10', key: e.key || 'OK', keyCode: e.keyCode });
+      } else {
+        this._emit('NEXT', { source: 'gs10', key: 'Enter', keyCode: e.keyCode });
+      }
       return;
     }
 
     let action = null;
 
     switch (e.key) {
-      // ----- NEXT -----
+      // ----- NEXT / hướng độc lập -----
       case 'ArrowRight':
+        e.preventDefault();
+        this._emit('RIGHT', { source: 'gs10', key: e.key });
+        action = 'NEXT';
+        break;
+
       case 'ArrowDown':
+        e.preventDefault();
+        this._emit('DOWN', { source: 'gs10', key: e.key });
+        action = 'NEXT';
+        break;
+
       case 'PageDown':
-        action = 'NEXT';
         e.preventDefault();
+        this._emit('PAGE_DOWN', { source: 'gs10', key: e.key });
+        action = 'NEXT';
         break;
 
-      case 'Enter':
-        action = 'NEXT';
-        e.preventDefault();
-        break;
-
-      // ----- PREV -----
+      // ----- PREV / hướng độc lập -----
       case 'ArrowLeft':
-      case 'ArrowUp':
-      case 'PageUp':
-        action = 'PREV';
         e.preventDefault();
+        this._emit('LEFT', { source: 'gs10', key: e.key });
+        action = 'PREV';
+        break;
+
+      case 'ArrowUp':
+        e.preventDefault();
+        this._emit('UP', { source: 'gs10', key: e.key });
+        action = 'PREV';
+        break;
+
+      case 'PageUp':
+        e.preventDefault();
+        this._emit('PAGE_UP', { source: 'gs10', key: e.key });
+        action = 'PREV';
         break;
 
       // ----- BACK -----
       case 'Escape':
       case 'Backspace':
+      case 'BrowserBack':
+      case 'GoBack':
         action = 'BACK';
         e.preventDefault();
         break;
+
+      // ----- MENU (nút chuột phải/ContextMenu trên một số firmware) -----
+      case 'ContextMenu':
+      case 'F1':
+        e.preventDefault();
+        this._emit('MENU', { source: 'gs10', key: e.key });
+        return;
 
       // ----- SHUFFLE (đổi chữ tại chỗ, giữ nguyên LogMAR) -----
       case ' ':
@@ -328,7 +398,10 @@ class UniversalInput {
   // ================================================================
 
   /**
-   * mousedown: left button → NEXT, right button → PREV.
+   * mousedown: left button → NEXT, right button → PREV, middle → SHUFFLE.
+   * Chuột phải = PREV là thiết kế gốc của bảng thị lực (bác sĩ bấm để lùi
+   * dòng / tăng cỡ chữ). KHÔNG dùng chuột phải làm BACK toàn cục — sẽ làm
+   * bác sĩ thoát bài test ngoài ý muốn.
    * @param {MouseEvent} e
    * @private
    */
@@ -336,12 +409,18 @@ class UniversalInput {
     // Kiểm tra suspend - bỏ qua nếu đang bị tạm dừng
     if (this.isSuspended) return;
 
-    // Bỏ qua tương tác trên button, link, input…
+    // Bỏ qua tương tác trên button, link, input, sidebar/modal/control panel.
     const tgt = e.target;
-    const tag = (tgt && typeof tgt.closest === 'function')
-      ? tgt.closest('button, a, input, select, textarea, [role="button"]')
+    const control = (tgt && typeof tgt.closest === 'function')
+      ? tgt.closest('button, a, input, select, textarea, [role="button"], #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info')
       : null;
-    if (tag) return;
+    if (control) return;
+
+    // Một số module dùng chuột phải cho chức năng lâm sàng riêng.
+    const activeId = (typeof window !== 'undefined' && window.__state)
+      ? window.__state.currentTest
+      : null;
+    const CONTEXT_MENU_MODULES = ['hiding-heidi', 'dynamic-fixation'];
 
     if (e.button === 0) {
       // Chuột trái → NEXT
@@ -350,20 +429,21 @@ class UniversalInput {
       // Chuột giữa (nút cuộn) → SHUFFLE (đổi chữ, giữ nguyên LogMAR)
       this._emit('SHUFFLE', { source: 'mouse', button: 'middle' });
     } else if (e.button === 2) {
-      // Chuột phải → PREV
+      if (activeId && CONTEXT_MENU_MODULES.includes(activeId)) return;
+      // Chuột phải → PREV (thiết kế gốc; không phải BACK)
       this._emit('PREV', { source: 'mouse', button: 'right' });
     }
   }
 
   /**
-   * Chặn menu chuột phải trình duyệt.
+   * Chỉ chặn menu chuột phải native của trình duyệt.
+   * Không phát BACK tại đây: chuột phải đã được xử lý thành PREV ở mousedown.
    * @param {MouseEvent} e
    * @private
    */
   _onContextMenu(e) {
-    // Kiểm tra suspend - bỏ qua nếu đang bị tạm dừng
-    if (this.isSuspended) return;
-
+    // Luôn chặn menu native trên Kiosk — kể cả khi UniversalInput đang suspend
+    // (game trị liệu), tránh bung menu chuột phải giữa phòng khám.
     e.preventDefault();
   }
 

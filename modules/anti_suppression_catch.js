@@ -126,6 +126,12 @@ class CatchGame extends BinocularGameEngine {
         this.weakEye = (config && config.weakEye === 'L') ? 'L' : 'R';
         this.weakColor = this.weakEye === 'L' ? this.colors.right : this.colors.left;
         this.healthyColor = this.weakEye === 'L' ? this.colors.left : this.colors.right;
+        // Tương phản khởi đầu của mắt lành (15–100%). Slider ở Lobby; cầu thang
+        // thích ứng trong phiên vẫn tiếp tục điều chỉnh quanh giá trị này.
+        const fellow = parseInt(config && config.fellowContrast, 10);
+        if (!isNaN(fellow)) {
+            this.healthyAlpha = Math.max(0.15, Math.min(1.0, fellow / 100));
+        }
         super.start();
         // Ẩn con trỏ chuột khi vào fullscreen gameplay
         this.canvas.style.cursor = 'none';

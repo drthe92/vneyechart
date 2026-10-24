@@ -975,6 +975,41 @@ button {
   background: #eef3fc;
 }
 
+/* ============================================================
+   PWA OFFLINE BADGE
+   Góc trên-trái, nhỏ, mờ, pointer-events:none.
+   - z-index 40 < sidebar (50) và menu toggle (60): menu mở sẽ che badge.
+   - KHÔNG dùng top-center như trước (đè vật tiêu 12 giờ của Amsler/
+     Trục loạn thị/Ishihara và tiêu đề modal Biểu đồ tiến triển).
+   ============================================================ */
+.pwa-offline-badge {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 40;
+  pointer-events: none;
+  background: rgba(220, 38, 38, 0.82);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 600 11px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.2px;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.25);
+  opacity: 0.6;
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+  .pwa-offline-badge {
+    top: 8px;
+    left: 8px;
+    font-size: 10px;
+  }
+}
+
 /* Chỉ báo lâm sàng: khoảng cách đang đo — mờ nhẹ, chỉ hiện ở vùng đo */
 #distance-indicator {
   position: fixed;
@@ -1176,7 +1211,7 @@ button {
 
 .amsler-wrapper {
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse; /* toolbar xuống đáy, không bị offline badge/menu che */
   align-items: center;
   justify-content: center;
   width: 100%;
@@ -1293,6 +1328,10 @@ button {
   max-width: 900px;
   padding: 0 var(--gap-md);
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  align-content: start;
+  min-height: 0;
   max-height: 80vh;
 }
 
@@ -1313,18 +1352,40 @@ button {
   border-radius: var(--radius-md);
   border: 1px solid #eee;
   transition: box-shadow 0.2s;
+  overflow: visible;          /* không cắt viền đĩa màu */
+  min-width: 0;
 }
 .ishihara-figure:hover {
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
 }
 
 .ishihara-img {
+  display: block;
   width: 100%;
   max-width: 200px;
   height: auto;
   aspect-ratio: 1 / 1;
-  object-fit: contain;
+  object-fit: contain;        /* giữ trọn đĩa tròn, không crop */
+  background: #fff;
   border-radius: var(--radius-sm);
+}
+
+.ishihara-img-error-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 200px;
+  aspect-ratio: 1 / 1;
+  padding: 10px;
+  box-sizing: border-box;
+  border: 1px dashed #e67e22;
+  border-radius: var(--radius-sm);
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
 }
 
 .ishihara-caption {

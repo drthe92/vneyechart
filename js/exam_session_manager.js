@@ -848,6 +848,207 @@ if (nmEl) nmEl.disabled = false;
     }
 
     /**
+     * Nhận định lâm sàng tham chiếu cho từng bài test (dùng cho báo cáo/PDF).
+     * Không thay thế chẩn đoán của bác sĩ; chỉ là mốc tham chiếu tự động.
+     * @param {{test_type:string, clinical_metrics:object|string}} result
+     * @returns {string}
+     */
+    function getClinicalInterpretation(result) {
+        if (!result) return '—';
+        const type = String(result.test_type || '').toLowerCase();
+        const metrics = result.clinical_metrics;
+        if (!metrics || typeof metrics !== 'object') return '—';
+
+        const find = (needles) => {
+            const list = Array.isArray(needles) ? needles : [needles];
+            for (const [k, v] of Object.entries(metrics)) {
+                const lk = String(k).toLowerCase();
+                if (list.some((n) => lk.includes(String(n).toLowerCase()))) return v;
+            }
+            return null;
+        };
+        const num = (v) => {
+            if (v === null || v === undefined) return null;
+            const n = parseFloat(String(v).replace(',', '.'));
+            return isNaN(n) ? null : n;
+        };
+
+        // Thị lực (ETDRS, Snellen, LogMAR, Auto VA, Near VA...)
+        if (/etdrs|snellen|logmar|visual acuity|auto distance va|auto near va|near lea|hotv|numbers|tumbling|landolt|auckland|lea/.test(type)) {
+            const logmar = num(find(['logmar', 'thị lực logmar']));
+            if (logmar !== null) {
+                if (logmar <= 0.1) return 'Thị lực tốt (LogMAR ≤ 0.10)';
+                if (logmar <= 0.3) return 'Trong giới hạn bình thường (LogMAR ≤ 0.30)';
+                if (logmar <= 0.5) return 'Giảm nhẹ (LogMAR 0.30–0.50)';
+                return 'Giảm thị lực (LogMAR > 0.50) — cần đánh giá thêm';
+            }
+            const decimal = num(find(['hệ thập phân', 'decimal']));
+            if (decimal !== null) {
+                if (decimal >= 0.8) return 'Trong giới hạn bình thường (≥ 0.8 thập phân)';
+                if (decimal >= 0.5) return 'Giảm nhẹ (0.5–0.8 thập phân)';
+                return 'Giảm thị lực (< 0.5 thập phân) — cần đánh giá thêm';
+            }
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Auto Contrast E: metric dạng "OD (Mắt phải): 1.50 LogCS (~3.2%)"
+        if (/auto contrast/.test(type)) {
+            const vals = Object.values(metrics).map((v) => String(v));
+            const logcsVals = vals.map((v) => {
+                const m = v.match(/([0-9]+(?:\.[0-9]+)?)\s*LogCS/i);
+                return m ? parseFloat(m[1]) : null;
+            }).filter((v) => v !== null);
+            if (logcsVals.length) {
+                const min = Math.min(...logcsVals);
+                if (min < 1.50) return `⚠️ Suy giảm độ nhạy tương phản (LogCS thấp nhất ${min.toFixed(2)} < 1.50)`;
+                if (min < 1.80) return `Giới hạn dưới bình thường (LogCS thấp nhất ${min.toFixed(2)})`;
+                return `Độ nhạy tương phản bình thường (LogCS thấp nhất ${min.toFixed(2)})`;
+            }
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Pelli-Robson / độ nhạy tương phản
+        if (/pelli|contrast/.test(type)) {
+            const logcs = num(find(['logcs']));
+            if (logcs !== null) {
+                if (logcs >= 1.80) return 'Độ nhạy tương phản bình thường (LogCS ≥ 1.80)';
+                if (logcs >= 1.65) return 'Giới hạn dưới bình thường (LogCS 1.65–1.79)';
+                if (logcs < 1.50) return '⚠️ Suy giảm độ nhạy tương phản (LogCS < 1.50)';
+                return 'Dưới ngưỡng tham chiếu — theo dõi';
+            }
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Stereo / RDS
+        if (/stereo|rds|random dot|thị giác nổi/.test(type) && !/worth/.test(type)) {
+            const arcsec = num(find(['arcsec', 'stereoacuity', 'giây cung']));
+            if (arcsec !== null) {
+                if (arcsec <= 40) return `Stereoacuity bình thường (≤ 40 arcsec)`;
+                if (arcsec <= 100) return `Stereoacuity giảm nhẹ (${arcsec} arcsec)`;
+                return `⚠️ Stereoacuity giảm (${arcsec} arcsec) — cần đánh giá thêm`;
+            }
+            const v = String(find(['kết quả', 'arcsec']) || '');
+            if (v) return `Kết quả: ${v}`;
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Worth 4 Dot
+        if (/worth/.test(type)) {
+            const v = String(find(['kết quả', 'result']) || '').toLowerCase();
+            if (v.includes('hợp thị')) return 'Hợp thị bình thường (4 hình)';
+            if (v.includes('song thị')) return '⚠️ Song thị — cần đánh giá hợp thị';
+            if (v.includes('ức chế')) return '⚠️ Có ức chế một mắt — cần đánh giá thêm';
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Red desaturation
+        if (/red desat|bão hoà/.test(type)) {
+            // Format mới: cảm nhận OD/OS + mắt xỉn hơn + delta.
+            const od = num(find(['cảm nhận mắt phải', 'cảm nhận od']));
+            const os = num(find(['cảm nhận mắt trái', 'cảm nhận os']));
+            const weaker = String(find(['mắt nhìn xỉn']) || '').trim();
+            let delta = num(find(['chênh lệch od/os', 'chênh lệch']));
+
+            // Tương thích format cũ: key 'OD (Mắt phải)' / 'OS (Mắt trái)'.
+            const odLegacy = num(find(['od (mắt phải)']));
+            const osLegacy = num(find(['os (mắt trái)']));
+            const odValue = od !== null ? od : odLegacy;
+            const osValue = os !== null ? os : osLegacy;
+            if (delta === null && odValue !== null && osValue !== null) {
+                delta = Math.abs(odValue - osValue);
+            }
+
+            if (odValue === null || osValue === null || delta === null) {
+                return 'Chưa đủ dữ liệu để nhận định';
+            }
+
+            if (delta === 0) {
+                return `Hai mắt cảm nhận bão hòa đỏ cân bằng (OD ${odValue}%, OS ${osValue}%)`;
+            }
+
+            const weakLabel = weaker || (odValue < osValue ? 'Mắt Phải (OD)' : 'Mắt Trái (OS)');
+            if (delta < 15) {
+                return `Chênh lệch nhẹ ${delta}% tại ${weakLabel} (OD ${odValue}%, OS ${osValue}%) — trong giới hạn theo dõi`;
+            }
+            const weakValue = odValue < osValue ? odValue : osValue;
+            const otherValue = odValue < osValue ? osValue : odValue;
+            return `⚠️ ${weakLabel} suy giảm bão hòa màu đỏ ${delta}% (chỉ đạt ${weakValue}% so với ${otherValue}%) — nghi ngờ tổn thương dẫn truyền dây thần kinh thị giác (Optic Neuropathy), khuyến nghị kiểm tra RAPD (Marcus Gunn)`;
+        }
+
+        // Neuro OKN
+        if (/okn|rung giật nhãn cầu/.test(type)) {
+            const outcome = String(find(['đáp ứng & kết luận', 'kết luận lâm sàng', 'đáp ứng']) || '').trim();
+            const acuity = String(find(['thị lực quy đổi']) || '').trim();
+            if (!outcome || /chưa chọn|chưa chấm/i.test(outcome)) return 'Chưa đủ dữ liệu để nhận định';
+            const explicitlyNormal = /không có dấu hiệu parinaud|đối xứng 2 chiều|đối xứng 2 bên|bình thường/i.test(outcome);
+            const abnormal = !explicitlyNormal && /không có|mất|dương tính|coma|parinaud|giảm|bất đối xứng|kẹt/i.test(outcome);
+            const prefix = abnormal ? '⚠️ ' : '✅ ';
+            return `${prefix}${outcome}${acuity ? ` · Thị lực quy đổi: ${acuity}` : ''}`;
+        }
+
+        // Duochrome
+        if (/duochrome/.test(type)) {
+            const v = String(find(['kết quả']) || '').toLowerCase();
+            if (v.includes('bằng nhau')) return 'Cân bằng cầu tối ưu';
+            if (v.includes('đỏ')) return 'Cần thêm −0.25 D (đỏ rõ hơn)';
+            if (v.includes('xanh')) return 'Cần thêm +0.25 D (xanh rõ hơn)';
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Amsler
+        if (/amsler/.test(type)) {
+            const distort = num(find(['số ô méo', 'méo hình'])) || 0;
+            const scotoma = num(find(['số ô ám', 'ám điểm'])) || 0;
+            if (distort + scotoma === 0) return 'Không ghi nhận vùng méo hình/ám điểm';
+            return `⚠️ Có ${distort} ô méo hình và ${scotoma} ô ám điểm — cần đánh giá hoàng điểm`;
+        }
+
+        // Schober heterophoria
+        if (/schober/.test(type)) {
+            const vals = Object.entries(metrics)
+                .filter(([k]) => /prism|horizontal|vertical|lệch/.test(String(k).toLowerCase()))
+                .map(([, v]) => num(v))
+                .filter((v) => v !== null);
+            if (vals.length === 0) return 'Chưa đủ dữ liệu để nhận định';
+            const max = Math.max(...vals.map((v) => Math.abs(v)));
+            if (max < 1) return 'Không có lệch đáng kể (< 1Δ)';
+            return `⚠️ Lệch ${max.toFixed(2)}Δ — cần đánh giá lác ẩn`;
+        }
+
+        // Accommodation
+        if (/accommodation|điều tiết/.test(type)) {
+            const assessments = Object.entries(metrics)
+                .filter(([k]) => /đánh giá|nhận định/.test(String(k).toLowerCase()))
+                .map(([, v]) => String(v));
+            if (assessments.some((v) => /thiểu năng/i.test(v))) return '⚠️ Thiểu năng điều tiết — cần đánh giá thêm';
+            if (assessments.some((v) => /dưới ngưỡng/i.test(v))) return 'Dưới ngưỡng tham chiếu — theo dõi';
+            if (assessments.length) return 'Trong giới hạn tham chiếu';
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Maddox AC/A
+        if (/maddox|ac\/a/.test(type)) {
+            // acaInterpretation phải được ưu tiên trước acaRatio (cùng chứa 'aca').
+            const interp = String(find(['acainterpretation', 'aca interpretation']) || '');
+            const ratio = num(find(['acaratio', 'aca ratio']));
+            if (/thấp/i.test(interp) || (ratio !== null && ratio < 3)) return '⚠️ AC/A thấp (< 3:1) — gợi ý thiểu năng hội tụ';
+            if (/cao/i.test(interp) || (ratio !== null && ratio > 6)) return '⚠️ AC/A cao (> 6:1) — gợi ý hội tụ quá mức';
+            if (/bình thường/i.test(interp) || (ratio !== null && ratio >= 3 && ratio <= 5)) return 'AC/A trong giới hạn bình thường (3–5:1)';
+            if (ratio !== null) return 'AC/A giới hạn trên (5–6:1) — theo dõi';
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        // Astigmatism axis
+        if (/astigmatism|loạn thị/.test(type)) {
+            const axis = find(['trục trụ âm', 'axis']);
+            if (axis) return `Trục trụ âm dự kiến: ${axis}`;
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
+        return '—';
+    }
+
+    /**
      * Global function to refresh all active test views with new anaglyph colors.
      * Called after saveClinicSettings() updates window.__anaglyphColors.
      */
@@ -1055,7 +1256,7 @@ if (nmEl) nmEl.disabled = false;
                 html += `
                     <table class="print-table results-table">
                         <thead>
-                            <tr><th>STT</th><th>Tên bài test</th><th>Kết quả lâm sàng</th></tr>
+                            <tr><th>STT</th><th>Tên bài test</th><th>Kết quả lâm sàng</th><th>Nhận định Lâm sàng Tham chiếu</th></tr>
                         </thead>
                         <tbody>
                 `;
@@ -1063,7 +1264,7 @@ if (nmEl) nmEl.disabled = false;
                 html += `
                     <table class="report-table results-table">
                         <thead>
-                            <tr><th>STT</th><th>Tên bài test</th><th>Kết quả lâm sàng</th><th>Thời gian</th></tr>
+                            <tr><th>STT</th><th>Tên bài test</th><th>Kết quả lâm sàng</th><th>Nhận định Lâm sàng Tham chiếu</th><th>Thời gian</th></tr>
                         </thead>
                         <tbody>
                 `;
@@ -1078,6 +1279,7 @@ if (nmEl) nmEl.disabled = false;
                 });
                 const metricsStr = formatClinicalMetrics(result.clinical_metrics);
                 const safeTestType = escapeHtml(result.test_type);
+                const interpretation = escapeHtml(getClinicalInterpretation(result));
 
                 if (isPrintMode) {
                     html += `
@@ -1085,6 +1287,7 @@ if (nmEl) nmEl.disabled = false;
                             <td>${index + 1}</td>
                             <td>${safeTestType}</td>
                             <td>${metricsStr}</td>
+                            <td>${interpretation}</td>
                         </tr>
                     `;
                 } else {
@@ -1093,6 +1296,7 @@ if (nmEl) nmEl.disabled = false;
                             <td>${index + 1}</td>
                             <td>${safeTestType}</td>
                             <td>${metricsStr}</td>
+                            <td>${interpretation}</td>
                             <td>${timeStr}</td>
                         </tr>
                     `;
@@ -2351,7 +2555,7 @@ if (nmEl) nmEl.disabled = false;
         const modalHeader = document.createElement('div');
         modalHeader.className = 'exam-modal-header';
         const headerH3 = document.createElement('h3');
-        headerH3.textContent = '\uD83D\uDCCB Kho Benh An';
+        headerH3.textContent = '\uD83D\uDCCB Kho Bệnh Án';
         const headerClose = document.createElement('button');
         headerClose.className = 'exam-modal-close';
         headerClose.type = 'button';
@@ -2374,7 +2578,7 @@ if (nmEl) nmEl.disabled = false;
         const searchInput = document.createElement('input');
         searchInput.type = 'text';
         searchInput.id = 'history-search';
-        searchInput.placeholder = '\uD83D\uDD0D Tim ten benh nhan...';
+        searchInput.placeholder = '\uD83D\uDD0D Tìm tên bệnh nhân...';
         searchInput.addEventListener('input', function() {
             renderHistoryTable(this.value.trim());
         });
@@ -2419,11 +2623,11 @@ if (nmEl) nmEl.disabled = false;
         thead.style.cssText = 'position: sticky; top: 0; z-index: 10;';
         const theadRow = document.createElement('tr');
         theadRow.style.cssText = 'background: linear-gradient(180deg, var(--exam-primary) 0%, #1d4ed8 100%);';
-        ['Ngay kham', 'Benh nhan', 'Nam sinh', 'Thao tac'].forEach(text => {
+        ['Ngày khám', 'Bệnh nhân', 'Năm sinh', 'Thao tác'].forEach(text => {
             const th = document.createElement('th');
             th.textContent = text;
             th.style.cssText = 'padding: 12px 14px; text-align: left; font-weight: 600; font-size: 12.5px; letter-spacing: 0.04em; text-transform: uppercase; color: white; border: none;';
-            if (text === 'Thao tac') {
+            if (text === 'Thao tác') {
                 th.style.textAlign = 'center';
                 th.style.width = '140px';
             }
@@ -2441,7 +2645,7 @@ if (nmEl) nmEl.disabled = false;
         const emptyState = document.createElement('div');
         emptyState.id = 'history-empty-state';
         emptyState.style.cssText = 'text-align: center; padding: 40px 20px; color: var(--gray-400); font-style: italic; display: none;';
-        emptyState.textContent = 'Chua co benh an nao trong lich su.';
+        emptyState.textContent = 'Chưa có bệnh án nào trong lịch sử.';
 
         const formActions = document.createElement('div');
         formActions.className = 'form-actions';
@@ -2450,7 +2654,7 @@ if (nmEl) nmEl.disabled = false;
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'exam-btn cancel-btn';
-        closeBtn.textContent = 'Dong';
+        closeBtn.textContent = 'Đóng';
         closeBtn.addEventListener('click', function() {
             hideModal(historyModal);
         });
@@ -2505,22 +2709,26 @@ if (nmEl) nmEl.disabled = false;
 
             let filtered = history;
             if (searchTerm) {
-                const term = searchTerm.toLowerCase();
-                filtered = history.filter(exam => 
-                    exam.patientName && exam.patientName.toLowerCase().includes(term)
-                );
+                // Tìm không dấu: "nguyen van a" khớp "Nguyễn Văn A".
+                const term = normalizeString(searchTerm);
+                filtered = history.filter(exam => {
+                    const haystack = normalizeString(
+                        [exam.patientName, exam.patientYOB, exam.patientId].filter(Boolean).join(' ')
+                    );
+                    return haystack.includes(term);
+                });
             }
 
             if (resultsCount) {
                 resultsCount.textContent = filtered.length === history.length
-                    ? `Hien thi tat ca: ${history.length} benh an`
-                    : `Tim thay: ${filtered.length} / ${history.length} benh an`;
+                    ? `Hiển thị tất cả: ${history.length} bệnh án`
+                    : `Tìm thấy: ${filtered.length} / ${history.length} bệnh án`;
             }
 
             // Update record count info (current/200)
             const recordCountInfo = document.getElementById('history-record-count-info');
             if (recordCountInfo) {
-                recordCountInfo.textContent = 'Dang hien thi: ' + history.length + '/200 ban ghi';
+                recordCountInfo.textContent = 'Đang hiển thị: ' + history.length + '/200 bản ghi';
             }
 
             tbody.innerHTML = '';
@@ -2528,9 +2736,9 @@ if (nmEl) nmEl.disabled = false;
             if (filtered.length === 0) {
                 if (emptyState) {
                     emptyState.style.display = 'block';
-                    emptyState.textContent = searchTerm 
-                        ? `Khong tim thay benh an nao phu hop với "${searchTerm}"`
-                        : 'Chua co benh an nao trong lich su.';
+                    emptyState.textContent = searchTerm
+                        ? `Không tìm thấy bệnh án nào phù hợp với "${searchTerm}"`
+                        : 'Chưa có bệnh án nào trong lịch sử.';
                 }
                 return;
             }
@@ -2580,7 +2788,7 @@ if (nmEl) nmEl.disabled = false;
                 const viewBtn = document.createElement('button');
                 viewBtn.className = 'history-action-btn view-history-btn';
                 viewBtn.innerHTML = '\uD83D\uDC41\uFE0F Xem';
-                viewBtn.setAttribute('title', 'Xem chi tiet');
+                viewBtn.setAttribute('title', 'Xem chi tiết');
                 viewBtn.style.cssText = 'padding: 6px 12px; border: 1px solid var(--gray-300); border-radius: var(--radius-sm); background: white; color: var(--gray-700); font-size: 12px; font-weight: 600; cursor: pointer; transition: all var(--transition-fast); font-family: inherit;';
                 viewBtn.addEventListener('mouseenter', function() {
                     this.style.background = 'var(--primary-light)';
@@ -2601,7 +2809,7 @@ if (nmEl) nmEl.disabled = false;
                 const pdfBtn = document.createElement('button');
                 pdfBtn.className = 'history-action-btn pdf-history-btn';
                 pdfBtn.innerHTML = '\uD83D\uDCC4 PDF';
-                pdfBtn.setAttribute('title', 'Xuat PDF');
+                pdfBtn.setAttribute('title', 'Xuất PDF');
                 pdfBtn.style.cssText = 'padding: 6px 12px; border: 1px solid var(--gray-300); border-radius: var(--radius-sm); background: white; color: var(--gray-700); font-size: 12px; font-weight: 600; cursor: pointer; transition: all var(--transition-fast); font-family: inherit;';
                 pdfBtn.addEventListener('mouseenter', function() {
                     this.style.background = 'var(--teal-light)';
@@ -2624,7 +2832,7 @@ if (nmEl) nmEl.disabled = false;
             });
         } catch (e) {
             console.error('[EMRHistory] Failed to render history table:', e);
-            showToast('Loi: Khong the tai danh sach benh an');
+            showToast('Lỗi: Không thể tải danh sách bệnh án');
         }
     }
 
@@ -2639,12 +2847,12 @@ if (nmEl) nmEl.disabled = false;
             history = history ? JSON.parse(history) : [];
 
             if (!history || history.length === 0) {
-                showToast('Khong co du lieu de xuat');
+                showToast('Không có dữ liệu để xuất');
                 return;
             }
 
             // Initialize CSV content with UTF-8 BOM and header row
-            var csvContent = "\uFEFF" + "Ngay Kham,Ten Benh Nhan,Nam sinh (Tuoi),Ket Qua Lam Sang\n";
+            var csvContent = "\uFEFF" + "Ngày Khám,Tên Bệnh Nhân,Năm sinh (Tuổi),Kết Quả Lâm Sàng\n";
 
             // Process each exam record
             var i, exam, result, idx, testName, metrics, resultParts, clinicalResults, formattedDate, patientName, patientAge, row;
@@ -2739,10 +2947,10 @@ if (nmEl) nmEl.disabled = false;
             document.body.removeChild(link);
             URL.revokeObjectURL(url);
 
-            showToast('Da tai xuong file Excel (' + history.length + ' ban ghi)');
+            showToast('Đã tải xuống file Excel (' + history.length + ' bản ghi)');
         } catch (e) {
             console.error('[ExamSessionManager] CSV export failed:', e);
-            showToast('Loi: Khong the tao file CSV');
+            showToast('Lỗi: Không thể tạo file CSV');
         }
     }
     // ===== END EXPORT CSV FUNCTION =====
@@ -2898,8 +3106,8 @@ if (nmEl) nmEl.disabled = false;
             };
 
             // Save calibration colors from active swatches
-            const selectedRed = document.querySelector('.palette-row.red .color-swatch.active')?.dataset.color || '#FF0000';
-            const selectedCyan = document.querySelector('.palette-row.cyan .color-swatch.active')?.dataset.color || '#00FFFF';
+            const selectedRed = document.querySelector('.palette-row.red .color-swatch.active')?.dataset.color || '#FF4D4D';
+            const selectedCyan = document.querySelector('.palette-row.cyan .color-swatch.active')?.dataset.color || '#4DFFFF';
 
             window.__anaglyphColors = { red: selectedRed, cyan: selectedCyan };
             if (typeof window.SettingsStore !== 'undefined') {
@@ -2910,6 +3118,7 @@ if (nmEl) nmEl.disabled = false;
 
             document.documentElement.style.setProperty('--calibrated-red', selectedRed);
             document.documentElement.style.setProperty('--calibrated-cyan', selectedCyan);
+            if (typeof window.loadAnaglyphColors === 'function') window.loadAnaglyphColors();
 
             if (typeof window.SettingsStore !== 'undefined') {
                 window.SettingsStore.set(CLINIC_SETTINGS_KEY, JSON.stringify(settings));
@@ -3409,8 +3618,8 @@ function openClinicSettingsModal() {
                 }
             }
             // Lưu màu
-            const selectedRed = modal.querySelector('.palette-row.red .color-swatch.active')?.dataset.color || '#FF0000';
-            const selectedCyan = modal.querySelector('.palette-row.cyan .color-swatch.active')?.dataset.color || '#00FFFF';
+            const selectedRed = modal.querySelector('.palette-row.red .color-swatch.active')?.dataset.color || '#FF4D4D';
+            const selectedCyan = modal.querySelector('.palette-row.cyan .color-swatch.active')?.dataset.color || '#4DFFFF';
             window.__anaglyphColors = { red: selectedRed, cyan: selectedCyan };
             if (typeof CALIBRATION_KEY !== 'undefined') {
                 const colorPayload = JSON.stringify(window.__anaglyphColors);
@@ -3422,6 +3631,7 @@ function openClinicSettingsModal() {
             }
             document.documentElement.style.setProperty('--calibrated-red', selectedRed);
             document.documentElement.style.setProperty('--calibrated-cyan', selectedCyan);
+            if (typeof window.loadAnaglyphColors === 'function') window.loadAnaglyphColors();
             
             modal.style.display = 'none';
             showGlobalDialogSafe('Đã lưu cấu hình thành công!', { title: 'Thành công', type: 'success' });
@@ -3468,8 +3678,8 @@ function openClinicSettingsModal() {
 
     // 5. Tô sáng màu active hiện tại
     setTimeout(function() {
-        const activeRed = window.__anaglyphColors?.red || '#FF0000';
-        const activeCyan = window.__anaglyphColors?.cyan || '#00FFFF';
+        const activeRed = window.__anaglyphColors?.red || '#FF4D4D';
+        const activeCyan = window.__anaglyphColors?.cyan || '#4DFFFF';
 
         modal.querySelectorAll('.palette-row.red .color-swatch').forEach(s => {
             const isActive = s.dataset.color === activeRed;

@@ -1,7 +1,7 @@
 /**
  * astigmatism_jcc.js — Mô phỏng Trụ chéo Jackson (JCC) qua WebGL
  *
- * Bản chất quang học: Áp dụng Convolution Filter có hướng trên GPU 
+ * Bản chất quang học: Áp dụng Convolution Filter có hướng trên GPU
  * để mô phỏng sự giãn nở của khoảng Sturm trên võng mạc.
  *
  * Điều khiển:
@@ -13,11 +13,9 @@ class JCCRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-    
-    if (!this.gl) {
-      console.error("Trình duyệt không hỗ trợ WebGL.");
-      return;
-    }
+    this.ctx2d = null;
+    this.is2D = false;
+    this.disabled = false;
 
     // Biến số Lâm sàng
     this.baseAxis = 90; // Trục cơ sở ban đầu (độ)
@@ -25,8 +23,26 @@ class JCCRenderer {
     this.blurPower = 2.0; // Biên độ nhòe (tương đương công suất JCC)
     this.optotypeSize = 150; // Kích thước thị tiêu mô phỏng
 
-    this._initWebGL();
-    this._createOptotypeTexture();
+    if (!this.gl) {
+      // FALLBACK CANVAS 2D — Kiosk/Android Box tắt WebGL vẫn phải mô phỏng JCC.
+      this.ctx2d = canvas.getContext('2d');
+      this.is2D = !!this.ctx2d;
+      if (!this.is2D) {
+        this.disabled = true;
+        if (typeof window.showGlobalDialog === 'function') {
+          window.showGlobalDialog('Thiết bị không hỗ trợ WebGL lẫn Canvas 2D. Không thể mô phỏng JCC.', { title: 'JCC Simulation', type: 'error' });
+        } else {
+          alert('Thiết bị không hỗ trợ WebGL lẫn Canvas 2D. Không thể mô phỏng JCC.');
+        }
+        return;
+      }
+      console.warn('[JCC] WebGL không khả dụng — chuyển sang Canvas 2D fallback.');
+      this._create2DTarget();
+    } else {
+      this._initWebGL();
+      this._createOptotypeTexture();
+    }
+
     this._boundKeydown = this._onKeydown.bind(this);
     this._boundCanvasClick = this._onCanvasClick.bind(this);
     this._boundResize = this._onResize.bind(this);
@@ -56,7 +72,7 @@ class JCCRenderer {
       void main() {
         float rad = u_angle * 3.14159265359 / 180.0;
         vec2 dir = vec2(cos(rad), sin(rad));
-        
+
         vec4 sum = vec4(0.0);
         float totalSamples = 31.0;
 
@@ -64,7 +80,7 @@ class JCCRenderer {
           vec2 offset = dir * (i * u_blur_amount) / u_resolution;
           sum += texture2D(u_image, v_texCoord + offset);
         }
-        
+
         gl_FragColor = sum / totalSamples;
       }
     `;
@@ -101,7 +117,7 @@ class JCCRenderer {
     this.vs = vs;
     gl.shaderSource(vs, vsSource);
     gl.compileShader(vs);
-    
+
     const fs = gl.createShader(gl.FRAGMENT_SHADER);
     this.fs = fs;
     gl.shaderSource(fs, fsSource);
@@ -128,7 +144,7 @@ class JCCRenderer {
     ctx.beginPath();
     ctx.arc(256, 256, this.optotypeSize, 0, Math.PI * 2);
     ctx.fill();
-    
+
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(256, 256, this.optotypeSize * 0.6, 0, Math.PI * 2);
@@ -145,7 +161,118 @@ class JCCRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   }
 
+  /**
+   * Tạo ảnh mục tiêu 256×256 cho fallback 2D (vòng + thanh ngang).
+   * Đây là "texture" nguồn để convolution có hướng.
+   * @private
+   */
+  _create2DTarget() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const s = size / 512; // cùng tỉ lệ với texture WebGL gốc
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, this.optotypeSize * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, this.optotypeSize * 0.6 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillRect(
+      size / 2,
+      size / 2 - this.optotypeSize * 0.2 * s,
+      (this.optotypeSize + 10) * s,
+      this.optotypeSize * 0.4 * s
+    );
+
+    this._targetCanvas2D = c;
+    this._blurCanvas2D = document.createElement('canvas');
+    this._blurCanvas2D.width = size;
+    this._blurCanvas2D.height = size;
+  }
+
+  /**
+   * Convolution có hướng trên CPU (31 mẫu, giống shader WebGL).
+   * Chỉ chạy lại khi thông số thay đổi (không chạy mỗi frame) nên chi phí
+   * 256×256×31 vẫn chấp nhận được trên Android Box.
+   * @private
+   */
+  _rebuildBlurredTarget2D() {
+    if (!this._targetCanvas2D || !this._blurCanvas2D) return;
+    const size = this._targetCanvas2D.width;
+    const srcCtx = this._targetCanvas2D.getContext('2d');
+    const dstCtx = this._blurCanvas2D.getContext('2d');
+    const src = srcCtx.getImageData(0, 0, size, size).data;
+    const dst = dstCtx.createImageData(size, size);
+
+    const axisOffset = this.isOption2 ? -45 : 45;
+    const rad = (this.baseAxis + axisOffset) * Math.PI / 180;
+    const dirX = Math.cos(rad);
+    const dirY = Math.sin(rad);
+    const step = this.blurPower * (size / 512);
+    const N = 31;
+    const half = 15;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let i = -half; i <= half; i++) {
+          const sx = Math.round(x + dirX * i * step);
+          const sy = Math.round(y + dirY * i * step);
+          const cx = sx < 0 ? 0 : (sx >= size ? size - 1 : sx);
+          const cy = sy < 0 ? 0 : (sy >= size ? size - 1 : sy);
+          const idx = (cy * size + cx) * 4;
+          r += src[idx];
+          g += src[idx + 1];
+          b += src[idx + 2];
+        }
+        const o = (y * size + x) * 4;
+        dst.data[o] = r / N;
+        dst.data[o + 1] = g / N;
+        dst.data[o + 2] = b / N;
+        dst.data[o + 3] = 255;
+      }
+    }
+    dstCtx.putImageData(dst, 0, 0);
+  }
+
+  /**
+   * Vẽ fallback 2D: ảnh đã convolution, scale vừa canvas.
+   * @private
+   */
+  _render2DFrame() {
+    const ctx = this.ctx2d;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (!ctx || !w || !h || !this._blurCanvas2D) return;
+
+    this._rebuildBlurredTarget2D();
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    const targetSize = Math.min(w, h) * 0.72;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      this._blurCanvas2D,
+      (w - targetSize) / 2,
+      (h - targetSize) / 2,
+      targetSize,
+      targetSize
+    );
+  }
+
   start() {
+    if (this.disabled) return;
     this._resizeCanvas();
     document.addEventListener('keydown', this._boundKeydown);
     this.canvas.addEventListener('click', this._boundCanvasClick);
@@ -167,12 +294,22 @@ class JCCRenderer {
   _resizeCanvas() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = rect.width * dpr;
-    this.canvas.height = rect.height * dpr;
-    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.canvas.width = Math.max(1, rect.width * dpr);
+    this.canvas.height = Math.max(1, rect.height * dpr);
+    if (this.gl) {
+      this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
   }
 
   renderFrame() {
+    if (this.disabled) return;
+
+    if (this.is2D) {
+      this._render2DFrame();
+      this._updateHUD();
+      return;
+    }
+
     const gl = this.gl;
     gl.clearColor(1.0, 1.0, 1.0, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -198,7 +335,7 @@ class JCCRenderer {
         <div style="font-size: 20px; font-weight: bold; color: ${this.isOption2 ? '#dc3545' : '#0056b3'}">
           Lựa chọn: ${this.isOption2 ? '2' : '1'}
         </div>
-        
+
         <!-- Cụm điều khiển Công suất -->
         <div style="font-size: 14px; color: #333; margin-top: 10px; display: flex; align-items: center; gap: 8px;">
           Công suất mô phỏng: <strong>${this.blurPower.toFixed(1)}</strong>
@@ -220,7 +357,7 @@ class JCCRenderer {
             -5° ↻ (Chọn 2)
           </button>
         </div>
-        
+
         <div style="margin-top: 12px;">
           <button id="jcc-btn-flip" style="width: 100%; padding: 8px 12px; cursor: pointer; background: #333; color: #fff; border: none; border-radius: 4px; font-weight: bold;">
             Lật Kính (1 / 2)
@@ -234,13 +371,13 @@ class JCCRenderer {
         this.isOption2 = !this.isOption2;
         requestAnimationFrame(() => this.renderFrame());
       };
-      
+
       document.getElementById('jcc-btn-axis-minus').onclick = (e) => {
         e.stopPropagation();
         this.baseAxis = (this.baseAxis - 5 + 180) % 180;
         requestAnimationFrame(() => this.renderFrame());
       };
-      
+
       document.getElementById('jcc-btn-axis-plus').onclick = (e) => {
         e.stopPropagation();
         this.baseAxis = (this.baseAxis + 5) % 180;
@@ -253,7 +390,7 @@ class JCCRenderer {
         this.blurPower = Math.max(0.0, this.blurPower - 0.5);
         requestAnimationFrame(() => this.renderFrame());
       };
-      
+
       document.getElementById('jcc-btn-power-plus').onclick = (e) => {
         e.stopPropagation();
         this.blurPower = Math.min(10.0, this.blurPower + 0.5);
@@ -269,7 +406,7 @@ class JCCRenderer {
 
   _onKeydown(e) {
     if (e.target.tagName === 'INPUT') return;
-    
+
     let updated = false;
     switch (e.key) {
       case '1':
@@ -297,7 +434,7 @@ class JCCRenderer {
         updated = true;
         break;
     }
-    
+
     if (updated) {
       e.preventDefault();
       requestAnimationFrame(() => this.renderFrame());
@@ -324,7 +461,7 @@ const jccModule = {
       <div style="position: relative; width: 100%; height: 100%; background: #fff;">
         <canvas id="jcc-canvas" style="width: 100%; height: 100%; display: block; cursor: pointer;" title="Click để lật kính"></canvas>
         <div id="jcc-hud" style="position: absolute; top: 20px; left: 20px; background: rgba(255,255,255,0.95); padding: 15px; border-radius: 8px; border: 1px solid #ccc; font-family: sans-serif; box-shadow: 0 4px 6px rgba(0,0,0,0.1);"></div>
-        <div style="position: absolute; bottom: 20px; left: 20px; color: #888; font-family: sans-serif; font-size: 13px; background: rgba(255,255,255,0.8); padding: 6px 10px; border-radius: 4px;">
+        <div style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: #888; font-family: sans-serif; font-size: 13px; background: rgba(255,255,255,0.9); padding: 6px 12px; border-radius: 4px; max-width: 90%; text-align: center;">
           <strong>Hướng dẫn:</strong> Click trực tiếp vào màn hình hoặc bấm phím [1]/[2] để lật kính. Mũi tên Trái/Phải để xoay trục.
         </div>
       </div>
@@ -339,20 +476,22 @@ const jccModule = {
     if (this._renderer) {
       this._renderer.stop();
       const gl = this._renderer.gl;
-      
-      // Detach and delete shaders
-      gl.detachShader(this._renderer.program, this._renderer.vs);
-      gl.detachShader(this._renderer.program, this._renderer.fs);
-      gl.deleteShader(this._renderer.vs);
-      gl.deleteShader(this._renderer.fs);
-      
-      // Delete buffer
-      gl.deleteBuffer(this._renderer.posBuffer);
-      
-      // Delete program and texture
-      gl.deleteProgram(this._renderer.program);
-      gl.deleteTexture(this._renderer.texture);
-      
+
+      if (gl) {
+        // Detach and delete shaders
+        gl.detachShader(this._renderer.program, this._renderer.vs);
+        gl.detachShader(this._renderer.program, this._renderer.fs);
+        gl.deleteShader(this._renderer.vs);
+        gl.deleteShader(this._renderer.fs);
+
+        // Delete buffer
+        gl.deleteBuffer(this._renderer.posBuffer);
+
+        // Delete program and texture
+        gl.deleteProgram(this._renderer.program);
+        gl.deleteTexture(this._renderer.texture);
+      }
+
       this._renderer = null;
     }
   }

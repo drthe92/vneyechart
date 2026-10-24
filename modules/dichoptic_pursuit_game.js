@@ -4,12 +4,12 @@
  * Huấn luyện cử động nhãn cầu theo vết (Smooth Pursuit) kết hợp triệt tiêu
  * ức chế vỏ não qua môi trường phân thị (Anaglyph Đỏ - Lục Lam).
  *
- * Cơ chế:
- * - Một đường ray (Path) màu Đỏ uốn lượn theo hàm lượng giác trôi dọc màn hình.
- * - Mục tiêu (Tàu) màu Lục Lam bị khóa cứng tọa độ Y ở nửa dưới màn hình.
- * - Người dùng điều khiển tọa độ X của Tàu bằng chuột / vuốt cảm ứng.
- * - Với globalCompositeOperation = 'lighter', giao điểm Đỏ + Lục Lam phát sáng Trắng
- *   (kích thích hợp thị phân thị: mắt phải thấy Đỏ, mắt trái thấy Lục Lam).
+ * Cơ chế (Subtractive trên nền trắng):
+ * - Nền #FFFFFF; đường ray (mắt lành) và Tàu (mắt nhược thị) vẽ bằng
+ *   globalCompositeOperation = 'multiply'.
+ * - Mắt nhược thị nhận Tàu tương phản đầy đủ; mắt lành nhận đường ray bị
+ *   giảm tương phản bằng healthyAlpha (slider fellowContrast).
+ * - Dấu thập định thị trung tâm màu đen (cả hai mắt cùng thấy).
  * - Mỗi frame đánh giá: Tàu có nằm trong băng đường ray không?
  *     + Trong  -> inBoundsFrames++ (bám đuôi đúng)
  *     + Ngoài  -> outOfBoundsHits++, viền nháy đỏ, tiếng báo lỗi.
@@ -49,14 +49,16 @@ class DichopticPursuitGame extends BinocularGameEngine {
         // --- Tên game cho EMR identification (M12) ---
         this.gameName = 'M12: Bám đuôi phân thị (Dichoptic Smooth Pursuit)';
 
-        // --- Màu sắc phân thị (Anaglyph) ---
-        // Nền đen tuyệt đối, Đường ray Đỏ, Mục tiêu Lục Lam.
-        // [V1.1] Lấy từ engine (có hiệu chuẩn) thay vì hardcode; GIỮ NGUYÊN
-        // mapping mắt (Đường ray=Mắt phải, Tàu=Mắt trái) chờ audit lâm sàng.
-        this.bgColor = '#000000';
-        this.pathColor = (this.colors && this.colors.left) || '#FF0000';   // Đường ray (Mắt phải)
-        this.shipColor = (this.colors && this.colors.right) || '#00FFFF';   // Mục tiêu / Tàu (Mắt trái)
-        this.glowColor = '#FFFFFF';   // Màu giao điểm (khi dùng 'lighter')
+        // --- Màu sắc phân thị (Subtractive trên nền trắng) ---
+        // Mắt nhược thị nhận Tàu (màu tương phản đầy đủ); mắt lành nhận
+        // đường ray và bị giảm tương phản bằng healthyAlpha.
+        // Màu cụ thể được gán trong start() theo weakEye.
+        this.bgColor = '#FFFFFF';
+        this.pathColor = (this.colors && this.colors.left) || '#FF4D4D';   // Đường ray (mắt lành)
+        this.shipColor = (this.colors && this.colors.right) || '#4DFFFF';   // Tàu (mắt nhược thị)
+        this.glowColor = '#000000';   // Dấu thập định thị: đen, cả 2 mắt thấy
+        this.weakEye = 'R';
+        this.healthyAlpha = 0.3;
 
         // --- Mảng tọa độ X của đường ray dọc theo trục Y ---
         // Được duy trì & cập nhật mỗi frame thay vì vẽ lại đa giác từ đầu.
@@ -134,6 +136,26 @@ class DichopticPursuitGame extends BinocularGameEngine {
     start(config = {}) {
         // --- Ánh xạ Level → Thông số vật lý (thay thế dropdown rời rạc) ---
         this.level = this._applyLevel(config && config.level);
+
+        // --- Phân thị mắt trên nền trắng ---
+        // Quy ước: kính Đỏ (OD) nhìn mục tiêu cyan; kính Xanh (OS) nhìn mục
+        // tiêu đỏ. Mắt nhược thị nhận Tàu; mắt lành nhận đường ray.
+        this.weakEye = (config && config.weakEye === 'L') ? 'L' : 'R';
+        const red = (this.colors && this.colors.left) || '#FF4D4D';
+        const cyan = (this.colors && this.colors.right) || '#4DFFFF';
+        this.shipColor = this.weakEye === 'R' ? cyan : red;
+        this.pathColor = this.weakEye === 'R' ? red : cyan;
+        const fellow = parseInt(config && config.fellowContrast, 10);
+        this.healthyAlpha = !isNaN(fellow)
+            ? Math.max(0.15, Math.min(1.0, fellow / 100))
+            : 0.30;
+
+        // Lưu vào sessionMetrics để EMR biết cấu hình phân thị.
+        this.sessionMetrics.customData = {
+            ...(this.sessionMetrics.customData || {}),
+            weakEye: this.weakEye,
+            fellowContrast: Math.round(this.healthyAlpha * 100),
+        };
 
         // --- Thời lượng cố định: 90 giây (1.5 phút) ---
         this.durationMs = 90000;
@@ -309,52 +331,49 @@ class DichopticPursuitGame extends BinocularGameEngine {
 
     /**
      * Render đồ họa mỗi frame
-     * - Nền đen tuyệt đối
-     * - Băng đường ray Đỏ (fill polygon từ pathXArray)
-     * - Tàu Lục Lam tại (targetX, targetY)
-     * - globalCompositeOperation = 'lighter' → giao điểm phát sáng Trắng
+     * - Nền TRẮNG (#FFFFFF) — subtractive anaglyph, chống rò sáng/ghosting.
+     * - Đường ray = mắt lành, vẽ với healthyAlpha (giảm tương phản).
+     * - Tàu = mắt nhược thị, tương phản đầy đủ.
+     * - multiply khi hai lớp chồng nhau → điểm chung tối, không lấp lánh đơn thị.
      */
     render() {
         const ctx = this.ctx;
         const w = this.canvas.width;
         const h = this.canvas.height;
 
-        // A. Reset trạng thái context & xóa nền đen tuyệt đối
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 1.0;
-        ctx.fillStyle = this.bgColor;
-        ctx.fillRect(0, 0, w, h);
+        // A. Nền trắng + khóa dung hợp ngoại vi (super.render)
+        super.render();
 
-        // B. Bật chế độ cộng sáng để giao điểm Đỏ + Lục Lam = Trắng
-        ctx.globalCompositeOperation = 'lighter';
+        // B. Trừ màu trên nền trắng
+        ctx.globalCompositeOperation = 'multiply';
 
-        // B1. Vẽ băng đường ray (Đỏ) từ mảng pathXArray
+        // B1. Đường ray (mắt lành) — giảm tương phản theo fellowContrast
         const halfW = this.pathWidthPx / 2;
         const step = this.pathStep;
         ctx.beginPath();
-        // Cạnh trên (trái → phải theo Y)
         for (let y = 0; y <= h; y += step) {
             const x = this.pathXArray[y] - halfW;
             if (y === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
         }
-        // Cạnh dưới (phải → trái theo Y)
         for (let y = Math.floor(h / step) * step; y >= 0; y -= step) {
             const x = this.pathXArray[y] + halfW;
             ctx.lineTo(x, y);
         }
         ctx.closePath();
+        ctx.globalAlpha = this.healthyAlpha;
         ctx.fillStyle = this.pathColor;
         ctx.fill();
+        ctx.globalAlpha = 1.0;
 
-        // B2. Vẽ mục tiêu (Tàu) màu Lục Lam
+        // B2. Tàu (mắt nhược thị) — tương phản đầy đủ
         const shipR = Math.max(14, this.pathWidthPx * 0.45);
         ctx.beginPath();
         ctx.arc(this.targetX, this.targetY, shipR, 0, Math.PI * 2);
         ctx.fillStyle = this.shipColor;
         ctx.fill();
 
-        // Dấu thập trắng ở tâm Tàu để định thị hoàng điểm
+        // Dấu thập định thị trung tâm: đen (cả 2 mắt thấy)
         const cross = shipR * 0.5;
         ctx.strokeStyle = this.glowColor;
         ctx.lineWidth = 2;
@@ -367,6 +386,7 @@ class DichopticPursuitGame extends BinocularGameEngine {
 
         // C. Trả về source-over cho viền / HUD
         ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1.0;
 
         // C1. Viền canvas: nháy đỏ khi chệch hướng, thường là xám khóa hợp thị
         const now = performance.now();
@@ -380,19 +400,22 @@ class DichopticPursuitGame extends BinocularGameEngine {
         const remainS = Math.ceil(remainMs / 1000);
         const acc = this.totalFrames > 0 ? (this.inBoundsFrames / this.totalFrames * 100) : 0;
 
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = '#0f172a';
         ctx.font = 'bold 20px Arial, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillText(`Thời gian: ${remainS}s`, 24, 24);
         ctx.fillText(`Level ${this.level} | Chính xác: ${acc.toFixed(1)}%`, 24, 52);
-        ctx.fillStyle = flashing ? '#f87171' : '#94a3b8';
+        ctx.fillStyle = flashing ? '#dc2626' : '#475569';
         ctx.fillText(`Chệch hướng: ${this.outOfBoundsHits}`, 24, 80);
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 16px Arial, sans-serif';
+        ctx.fillText(`Mắt nhược thị: ${this.weakEye === 'R' ? 'Phải (OD)' : 'Trái (OS)'} · Tương phản mắt lành: ${Math.round(this.healthyAlpha * 100)}%`, 24, 108);
 
-        ctx.fillStyle = 'rgba(226,232,240,0.5)';
+        ctx.fillStyle = 'rgba(71,85,105,0.75)';
         ctx.font = '15px Arial, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText('Di chuyển chuột / vuốt để lái Tàu bám sát đường ray | ESC thoát', w - 24, 24);
+        ctx.fillText('Di chuyển chuột / vuốt để lái Tàu bám sát đường ray | ESC thoát', w - 96, 24);
     }
 
     /**
@@ -432,6 +455,8 @@ class DichopticPursuitGame extends BinocularGameEngine {
         // 4. Đóng gói customData gửi cho EMR Core
         this.sessionMetrics.customData = {
             level: this.level,
+            weakEye: this.weakEye,
+            fellowContrast: Math.round(this.healthyAlpha * 100),
             completionRate: completionRate,
             totalFrames: this.totalFrames,
             inBoundsFrames: this.inBoundsFrames,

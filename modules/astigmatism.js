@@ -42,7 +42,7 @@ const LINE_WIDTH_RATIO = 0.018;
  * @param {number} rotation  Góc xoay (độ)
  * @param {boolean} isDuochrome  Có sử dụng nền Duochrome hay không
  */
-function drawDial(ctx, width, height, dpr, rotation, isDuochrome) {
+function drawDial(ctx, width, height, dpr, rotation, isDuochrome, highlightHour = null) {
   const cx = (width * dpr) / 2;
   const cy = (height * dpr) / 2;
   // Bán kính hữu dụng chừa lề
@@ -117,6 +117,22 @@ function drawDial(ctx, width, height, dpr, rotation, isDuochrome) {
     ctx.fillText(String(hour), nx, ny);
   }
 
+  // ---- Highlight vạch đậm nhất (theo giờ đã chọn) ----
+  if (highlightHour !== null && !isNaN(highlightHour)) {
+    const hAngle = (highlightHour * 30 - 90) * Math.PI / 180;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 86, 179, 0.55)';
+    ctx.lineWidth = Math.max(4, lineWidth * 3);
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(cx + innerR * Math.cos(hAngle), cy + innerR * Math.sin(hAngle));
+    ctx.lineTo(cx + outerR * Math.cos(hAngle), cy + outerR * Math.sin(hAngle));
+    ctx.moveTo(cx - innerR * Math.cos(hAngle), cy - innerR * Math.sin(hAngle));
+    ctx.lineTo(cx - outerR * Math.cos(hAngle), cy - outerR * Math.sin(hAngle));
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // ---- Maddox Indicator (XOAY theo trục loạn thị) ----
   drawMaddoxIndicator(ctx, cx, cy, radius, rotation, lineWidth);
 }
@@ -176,33 +192,23 @@ function drawMaddoxIndicator(ctx, cx, cy, radius, rotation, baseLineWidth) {
 const astigmatism = {
   id: 'astigmatism',
   label: 'Trục loạn thị',
+  customControls: true,
   steps: ROTATION_STEPS,
   _canvas: null,
   _isDuochrome: false,
   _keyHandler: null,
+  _clickHandler: null,
   _currentIndex: 0,
+  _selectedAxis: null,   // Trục trụ âm theo Rule of 30 (0–180°)
+  _selectedHour: null,   // Giờ của vạch đậm nhất (0.5–6, bước 0.5h)
 
   render(index) {
-    // Thiết lập sự kiện bàn phím (chỉ một lần)
-    if (!this._keyHandler) {
-      this._keyHandler = (e) => {
-        if (e.key === 'd' || e.key === 'D') {
-          // Ngăn chặn sự kiện lan ra các handler khác (tránh nhảy bảng)
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-          
-          this._isDuochrome = !this._isDuochrome;
-          // Render lại với index hiện tại
-          this.render(this._currentIndex);
-        }
-      };
-      // Sử dụng capture phase để bắt sự kiện trước các handler khác
-      document.addEventListener('keydown', this._keyHandler, true);
-    }
+    this._bindHandlers();
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
 
-    this._currentIndex = index;
-    const rotation = ROTATION_STEPS[index];
+    this._currentIndex = Math.max(0, Math.min(ROTATION_STEPS.length - 1, Number(index) || 0));
+    // Ưu tiên trục đã chọn bằng click/arrow; nếu chưa chọn thì dùng index.
+    const rotation = this._selectedAxis !== null ? this._selectedAxis : ROTATION_STEPS[this._currentIndex];
     const dpr = window.devicePixelRatio || 1;
 
     const board = document.getElementById('display-board');
@@ -223,40 +229,149 @@ const astigmatism = {
     canvas.height = logicalH * dpr;
     canvas.style.width = `${logicalW}px`;
     canvas.style.height = `${logicalH}px`;
+    canvas.style.cursor = 'crosshair';
 
     board.innerHTML = '';
     board.appendChild(canvas);
 
-    const ctx = canvas.getContext('2d');
-    // Disable image smoothing để cạnh sắc nét tối đa
-    ctx.imageSmoothingEnabled = false; 
-    
-    drawDial(ctx, logicalW, logicalH, dpr, rotation, this._isDuochrome);
+    if (!this._clickAttached) {
+      canvas.addEventListener('click', this._clickHandler);
+      this._clickAttached = true;
+    }
 
-    const info = document.createElement('div');
-    info.className = 'astig-info';
-    info.style.position = 'absolute';
-    info.style.bottom = '10px';
-    info.style.left = '10px';
-    info.style.fontFamily = 'sans-serif';
-    info.innerHTML = `
-      <span style="background: rgba(255,255,255,0.8); padding: 4px 8px; border-radius: 4px;">
-        Trục loạn thị: <strong>${rotation}°</strong> | Nhấn [D] để bật/tắt nền Đỏ-Xanh
-      </span>
-    `;
-    board.appendChild(info);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    drawDial(ctx, logicalW, logicalH, dpr, rotation, this._isDuochrome, this._selectedHour);
+
+    this._renderInfo(board, rotation);
   },
 
-  destroy() {
-    if (this._canvas) {
-      this._canvas.remove();
-      this._canvas = null;
+  /** Gắn handler bàn phím/click một lần. */
+  _bindHandlers() {
+    if (!this._keyHandler) {
+      this._keyHandler = (e) => {
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          document.dispatchEvent(new CustomEvent('app:back'));
+          return;
+        }
+        if (e.key === 'd' || e.key === 'D') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this._isDuochrome = !this._isDuochrome;
+          this.render(this._currentIndex);
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const delta = e.shiftKey ? 5 : 15;
+          const base = this._selectedAxis !== null ? this._selectedAxis : ROTATION_STEPS[this._currentIndex];
+          let axis = (base + (e.key === 'ArrowRight' ? delta : -delta) + 180) % 180;
+          if (axis === 0) axis = 180;
+          this._selectedAxis = axis;
+          this._selectedHour = axis === 180 ? 6 : axis / 30;
+          this._currentIndex = axis % 180;
+          this.render(this._currentIndex);
+        }
+      };
+      document.addEventListener('keydown', this._keyHandler, true);
     }
-    // Gỡ bỏ event listener (phải khớp với capture phase đã dùng khi add)
+
+    if (!this._clickHandler) {
+      this._clickHandler = (e) => {
+        const canvas = this._canvas;
+        if (!canvas) return;
+        const r = canvas.getBoundingClientRect();
+        const dx = e.clientX - r.left - r.width / 2;
+        const dy = e.clientY - r.top - r.height / 2;
+        if (Math.hypot(dx, dy) < Math.min(r.width, r.height) * 0.08) return;
+
+        // 0° = 12 giờ, tăng theo chiều kim đồng hồ. Bước nửa giờ = 15°.
+        const angle = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+        let h = Math.round(angle / 15) * 0.5;
+        if (h >= 12) h -= 12;
+        if (h === 0) h = 6; // vạch 12h–6h: giờ nhỏ hơn là 6
+        const lineHour = h > 6 ? h - 6 : h;
+        let axis = (lineHour * 30) % 180;
+        if (axis === 0) axis = 180;
+
+        this._selectedHour = lineHour;
+        this._selectedAxis = axis;
+        this._currentIndex = axis % 180;
+        this.render(this._currentIndex);
+      };
+    }
+  },
+
+  _formatHour(h) {
+    const whole = Math.floor(h);
+    return h % 1 === 0 ? `${whole}h` : `${whole}h30`;
+  },
+
+  _renderInfo(board, rotation) {
+    const info = document.createElement('div');
+    info.className = 'astig-info';
+    info.style.cssText = 'position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-family:\'Segoe UI\',system-ui,sans-serif;z-index:10;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;';
+
+    const hasSelection = this._selectedAxis !== null && this._selectedHour !== null;
+    let selectionText = 'Nhấp trực tiếp vào vạch đậm nhất trên mặt đồng hồ (bước 0,5 giờ) hoặc dùng ← → để tinh chỉnh.';
+    if (hasSelection) {
+      const h2 = this._selectedHour + 6;
+      selectionText = `Vạch đậm nhất: <strong>${this._formatHour(this._selectedHour)}–${this._formatHour(h2)}</strong> · Trục trụ âm (Rule of 30): <strong>${this._selectedAxis}°</strong>`;
+    }
+
+    info.innerHTML = `
+      <span style="background:rgba(255,255,255,0.92);padding:8px 12px;border-radius:8px;border:1px solid #ddd;color:#333;font-size:0.9rem;line-height:1.35;">
+        ${selectionText}<br>
+        <span style="font-size:0.8rem;color:#666;">Maddox V: ${rotation}° · Nhấn [D] để bật/tắt nền Đỏ-Xanh · [ESC] thoát</span>
+      </span>
+      <button id="astig-save-btn" type="button" ${hasSelection ? '' : 'disabled'} style="padding:9px 16px;border:none;border-radius:8px;background:${hasSelection ? '#15803d' : '#94a3b8'};color:#fff;font-size:0.88rem;font-weight:700;cursor:${hasSelection ? 'pointer' : 'not-allowed'};">💾 Lưu vào bệnh án</button>
+    `;
+    board.appendChild(info);
+
+    const saveBtn = info.querySelector('#astig-save-btn');
+    if (saveBtn && hasSelection) {
+      saveBtn.addEventListener('click', () => {
+        const h2 = this._selectedHour + 6;
+        const payload = {
+          test_type: 'Astigmatism Dial (Rule of 30)',
+          clinical_metrics: {
+            'Vạch đậm nhất': `${this._formatHour(this._selectedHour)}–${this._formatHour(h2)}`,
+            'Trục trụ âm dự kiến': `${this._selectedAxis}°`,
+            'Phương pháp': 'Rule of 30 (giờ × 30°)',
+            'Maddox V': `${rotation}°`,
+          },
+        };
+        document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+        if (typeof window.showGlobalToast === 'function') {
+          window.showGlobalToast(`Đã lưu trục trụ âm ${this._selectedAxis}° vào bệnh án.`, 'success');
+        }
+      });
+    }
+  },
+
+  cleanup() {
+    const canvas = this._canvas;
+    if (canvas && this._clickHandler) canvas.removeEventListener('click', this._clickHandler);
+    this._clickAttached = false;
+    if (canvas) canvas.remove();
+    this._canvas = null;
+
     if (this._keyHandler) {
       document.removeEventListener('keydown', this._keyHandler, true);
       this._keyHandler = null;
     }
+    try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
+  },
+
+  destroy() {
+    this.cleanup();
   },
 };
 

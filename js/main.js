@@ -47,9 +47,11 @@ import schoberTestModule from '../modules/schober_test.js';
 import dynamicFixationModule from '../modules/dynamic_fixation.js';
 import hidingHeidiModule from '../modules/hiding_heidi.js';
 import dynamicVergence from '../modules/dynamic_vergence.js';
+import accommodationModule from '../modules/accommodation_test.js';
 
 // ----- Maddox Grid (Heterophoria) -----
 import { MaddoxGridModule } from '../modules/maddox_grid_module.js';
+import { loadAnaglyphColors } from '../modules/crosstalk.js';
 
 // ================================================================
 //  State Management
@@ -94,6 +96,10 @@ function loadTest(testId, steps) {
         cancelText: '⏭ Xem demo (bỏ qua trong phiên này)',
         type: 'warning',
         onConfirm: () => {
+          // Sau khi lưu hiệu chuẩn, mở lại ĐÚNG bài test vừa chọn.
+          // Trước đây loadTest() return sớm nên state.currentTest vẫn là bài
+          // cũ → người dùng phải bấm lại menu lần nữa.
+          window.__afterCalibration = () => loadTest(testId, steps);
           if (window.__ccCal) window.__ccCal.showModal();
         },
         onCancel: () => {
@@ -114,10 +120,13 @@ function loadTest(testId, steps) {
     prevMod.cleanup();
   }
 
-  // Ensure UniversalInput is always resumed when loading a test
-  // Modules should NOT have their own conflicting event handlers
+  // Ensure UniversalInput is always resumed when loading a test.
+  // Đồng thời tắt module-switching: menu đã đóng sau khi chọn bài; nếu cờ này
+  // còn bật, UniversalInput sẽ bỏ qua toàn bộ phím mũi tên (lỗi "liệt phím"
+  // sau khi chọn bài từ Sidebar).
   if (universalInput) {
     universalInput.resume();
+    universalInput.disableModuleSwitching();
   }
 
   state.history.push({ test: state.currentTest, index: state.stepIndex });
@@ -168,6 +177,15 @@ function shuffleStep() {
  */
 function back() {
   if (state.history.length === 0) return;
+
+  // Dọn module đang rời (gỡ listener, dừng render loop, resume UniversalInput).
+  // Trước đây back() bỏ qua bước này nên listener/toàn bộ trạng thái module cũ
+  // vẫn sống và có thể đè lên bài mới.
+  const leavingMod = getTestModule(state.currentTest);
+  if (leavingMod && typeof leavingMod.cleanup === 'function') {
+    try { leavingMod.cleanup(); } catch (e) { console.warn('[Main] cleanup on back failed:', e); }
+  }
+
   const prev = state.history.pop();
   state.currentTest = prev.test;
   state.stepIndex   = prev.index;
@@ -186,6 +204,8 @@ function back() {
       // Previous module uses standard controls - resume UniversalInput
       universalInput.resume();
     }
+    // Back luôn đưa menu về trạng thái đóng → trả phím điều hướng cho bài test.
+    universalInput.disableModuleSwitching();
   }
 
   renderStep();
@@ -650,6 +670,7 @@ function advanceCombo() {
 
   const sidebar = document.getElementById('sidebar');
   if (sidebar) sidebar.classList.add('sidebar-hidden');
+  if (universalInput) universalInput.disableModuleSwitching();
   updateDistanceIndicator();
 }
 
@@ -791,7 +812,7 @@ function makeModule(id, label, steps = DEFAULT_STEPS) {
   };
 }
 
-registerTestModule(makeModule('accommodation',  'Điều tiết',        ['⬤', '◉', '◎', '○', '◌', '⋅']));
+registerTestModule(accommodationModule); // id: 'accommodation'
 
 // ================================================================
 //  Render
@@ -845,6 +866,12 @@ function renderStep() {
   const mod = getTestModule(state.currentTest);
   if (!mod) return;
 
+  // Phòng hờ: nếu bài hiện tại dùng điều khiển chuẩn mà UniversalInput đang bị
+  // kẹt suspend từ module trước, trả lại phím ngay trước khi render.
+  if (universalInput && mod.customControls !== true) {
+    universalInput.resume();
+  }
+
   const board = document.getElementById('display-board');
   if (board) {
     board.style.background = '';
@@ -881,6 +908,9 @@ function setupSidebar() {
       if (testId === state.currentTest) {
         const sidebar = document.getElementById('sidebar');
         if (sidebar) sidebar.classList.add('sidebar-hidden');
+        // Cùng lỗi "phím chết": đóng menu bằng cách bấm lại bài đang mở cũng
+        // phải tắt moduleSwitching, nếu không arrows bị UniversalInput bỏ qua.
+        if (universalInput) universalInput.disableModuleSwitching();
         updateDistanceIndicator();
         return;
       }
@@ -900,6 +930,7 @@ function setupSidebar() {
       // Rút gọn: ẩn menu sau khi chọn xong bảng thị lực, chỉ hiện vùng đo.
       const sidebar = document.getElementById('sidebar');
       if (sidebar) sidebar.classList.add('sidebar-hidden');
+      if (universalInput) universalInput.disableModuleSwitching();
       blurSidebarFocus();
       updateDistanceIndicator();
     });
@@ -1833,7 +1864,20 @@ let calibrator = null;
 function setupCalibrator() {
   calibrator = new DisplayCalibrator({ autoLoad: true });
   // Rào cản #1: Hiệu chuẩn vật lý bằng thẻ tín dụng (chính xác nhất)
-  const ccCal = new CreditCardCalibrator({ calibrator });
+  const ccCal = new CreditCardCalibrator({
+    calibrator,
+    onSave: () => {
+      const cb = window.__afterCalibration;
+      window.__afterCalibration = null;
+      if (typeof cb === 'function') {
+        try { cb(); } catch (e) { console.warn('[Calibration] after-calibration callback failed:', e); }
+      }
+    },
+    onClose: (reason) => {
+      // Người dùng huỷ modal → bỏ yêu cầu mở lại bài test đang chờ.
+      if (reason === 'cancel') window.__afterCalibration = null;
+    }
+  });
 
   // Nút riêng trên header sidebar — mở trực tiếp, không cần qua settings.
   // Đảm bảo DOM đã load xong
@@ -1955,6 +1999,21 @@ function ensureDiagnosticWorkspace() {
   if (board) {
     board.style.display = 'block';
     board.classList.remove('hidden');
+  }
+}
+
+/**
+ * Ép UI về khu vực Luyện tập (Therapeutic) và đảm bảo workspace hiển thị.
+ * Dùng trước khi mở game trị liệu từ Sidebar khi người dùng đang ở màn Khám.
+ */
+function ensureTherapeuticWorkspace() {
+  if (currentWorkspace !== 'therapeutic') {
+    toggleWorkspace();
+  }
+  const therapeuticEl = document.getElementById('workspace-therapeutic');
+  if (therapeuticEl) {
+    therapeuticEl.classList.add('active');
+    therapeuticEl.style.display = 'flex';
   }
 }
 
@@ -2106,18 +2165,12 @@ function init() {
     }
   });
 
-  // 2. Màu kính Anaglyph (vision_color_calibration) — dự phòng cho __anaglyphColors
-  try {
-    const savedColors = localStorage.getItem('vision_color_calibration');
-    if (savedColors) {
-      const c = JSON.parse(savedColors);
-      if (c && c.red && c.cyan) {
-        window.__anaglyphColors = { red: c.red, cyan: c.cyan };
-        document.documentElement.style.setProperty('--calibrated-red', c.red);
-        document.documentElement.style.setProperty('--calibrated-cyan', c.cyan);
-      }
-    }
-  } catch (e) { /* ignore */ }
+  // 2. Màu kính Anaglyph (vision_color_calibration) — nạp tập trung từ
+  //    crosstalk.js (SettingsStore + CSS vars). exam_session_manager.js cũng
+  //    nạp khi khởi động; gọi lại ở đây để chắc chắn module test có màu đúng
+  //    ngay cả khi thứ tự script thay đổi.
+  loadAnaglyphColors();
+  window.loadAnaglyphColors = loadAnaglyphColors;
 
   // 3. Khôi phục Workspace (Khám / Luyện tập) — không văng về mặc định
   const savedWorkspace = localStorage.getItem('currentWorkspace');
@@ -2276,6 +2329,7 @@ function init() {
     startCombo();
     const sidebar = document.getElementById('sidebar');
     if (sidebar) sidebar.classList.add('sidebar-hidden');
+    if (universalInput) universalInput.disableModuleSwitching();
     updateDistanceIndicator();
   });
 
@@ -2757,6 +2811,7 @@ if (typeof window !== 'undefined') {
     // workspace về Phòng khám khi người dùng thoát game/đóng Lobby huấn luyện —
     // tránh màn hình "chỉ còn sảnh luyện tập, mất top menu, nền sáng".
     window.ensureDiagnosticWorkspace = ensureDiagnosticWorkspace;
+    window.ensureTherapeuticWorkspace = ensureTherapeuticWorkspace;
 }
 
 // ================================================================
@@ -2785,8 +2840,11 @@ if (typeof window !== 'undefined') {
         if (offlineBadge || !document.body) return;
         offlineBadge = document.createElement('div');
         offlineBadge.id = 'pwa-offline-badge';
-        offlineBadge.textContent = 'Ngoại tuyến - Dữ liệu lưu nội bộ';
-        offlineBadge.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;background:#dc2626;color:#fff;padding:8px 18px;border-radius:999px;font:600 13px system-ui,sans-serif;box-shadow:0 4px 16px rgba(220,38,38,0.4);white-space:nowrap;';
+        offlineBadge.className = 'pwa-offline-badge';
+        offlineBadge.textContent = '● Ngoại tuyến';
+        offlineBadge.title = 'Ngoại tuyến - Dữ liệu lưu nội bộ trên thiết bị này';
+        // Style nằm trong css/style.css (.pwa-offline-badge) — góc trên trái,
+        // z-index thấp hơn sidebar, không đè vật tiêu 12 giờ của bài test.
         document.body.appendChild(offlineBadge);
     }
     function hideOfflineBadge() {

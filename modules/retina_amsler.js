@@ -19,6 +19,10 @@ const amslerGrid = {
   _darkMode: true,
   _keyHandler: null,
   _wheelHandler: null,
+  _marks: [],              // [{x,y,type:'distortion'|'scotoma'}] theo ô 0–19
+  _markMode: 'distortion', // 'distortion' | 'scotoma' | 'erase'
+  _painting: false,
+  _lastCellKey: null,
 
   render() {
     const board = document.getElementById('display-board');
@@ -29,7 +33,7 @@ const amslerGrid = {
 
     board.innerHTML = `
       <div class="amsler-wrapper">
-        <div class="amsler-toolbar">
+        <div class="amsler-toolbar" style="flex-wrap:wrap;justify-content:center;">
           <span class="amsler-mode-label">${this._darkMode ? 'Nền đen / Kẻ trắng' : 'Nền trắng / Kẻ đen'}</span>
           <button class="amsler-toggle-btn" id="amslerToggleBtn" title="Chuyển đổi tương phản">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -38,7 +42,15 @@ const amslerGrid = {
             </svg>
             Chuyển đổi
           </button>
-          <span class="amsler-hint">(Phím cách / Con lăn chuột)</span>
+
+          <span style="width:1px;height:24px;background:#cbd5e1;"></span>
+          <span style="font-size:0.78rem;font-weight:700;color:#475569;">Đánh dấu:</span>
+          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="distortion" title="Tô vàng vùng méo hình / sóng lượn">🟨 Méo hình</button>
+          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="scotoma" title="Tô đỏ vùng ám điểm / mất lưới">🟥 Ám điểm</button>
+          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="erase" title="Xoá ô đã đánh dấu">🧽 Tẩy</button>
+          <button class="amsler-toggle-btn" id="amslerSaveBtn" title="Lưu tọa độ vùng tổn thương vào bệnh án" style="background:#15803d;color:#fff;border-color:#15803d;font-weight:700;">💾 Lưu vùng</button>
+          <button class="amsler-toggle-btn" id="amslerClearBtn" title="Xoá tất cả đánh dấu">↺ Xoá</button>
+          <span class="amsler-hint">(Phím cách / Con lăn: đổi nền)</span>
         </div>
         <div class="amsler-canvas-wrapper">
           <canvas id="amslerCanvas" class="amsler-canvas"></canvas>
@@ -103,10 +115,40 @@ const amslerGrid = {
     ctx.beginPath();
     ctx.arc(cx, cy, dotRadius, 0, 2 * Math.PI);
     ctx.fill();
+
+    // Vẽ lại các ô đánh dấu (méo hình / ám điểm) — lưu theo ô 0–19.
+    this._drawMarks(ctx, size, cells);
+  },
+
+  _drawMarks(ctx, size, cells) {
+    if (!this._marks || this._marks.length === 0) return;
+    const cell = size / cells;
+    ctx.save();
+    this._marks.forEach((m) => {
+      if (m.x < 0 || m.y < 0 || m.x >= cells || m.y >= cells) return;
+      ctx.fillStyle = m.type === 'scotoma'
+        ? 'rgba(239, 68, 68, 0.45)'
+        : 'rgba(234, 179, 8, 0.45)';
+      ctx.fillRect(m.x * cell, m.y * cell, cell, cell);
+    });
+    ctx.restore();
   },
 
   _wireEvents() {
     document.getElementById('amslerToggleBtn')?.addEventListener('click', () => this._toggle());
+    document.getElementById('amslerSaveBtn')?.addEventListener('click', () => this._saveMarks());
+    document.getElementById('amslerClearBtn')?.addEventListener('click', () => {
+      this._marks = [];
+      this._drawGrid();
+    });
+
+    document.querySelectorAll('.amsler-mark-btn').forEach((btn) => {
+      this._syncMarkButton(btn);
+      btn.addEventListener('click', () => {
+        this._markMode = btn.dataset.mode || 'distortion';
+        document.querySelectorAll('.amsler-mark-btn').forEach((b) => this._syncMarkButton(b));
+      });
+    });
 
     // Mouse wheel toggles on canvas
     const canvas = document.getElementById('amslerCanvas');
@@ -116,6 +158,52 @@ const amslerGrid = {
         this._toggle();
       };
       canvas.addEventListener('wheel', this._wheelHandler, { passive: false });
+
+      const cellFromEvent = (e) => {
+        const r = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - r.left) / (r.width / 20));
+        const y = Math.floor((e.clientY - r.top) / (r.height / 20));
+        if (x < 0 || y < 0 || x >= 20 || y >= 20) return null;
+        return { x, y };
+      };
+      const paint = (e) => {
+        const cell = cellFromEvent(e);
+        if (!cell) return;
+        const key = `${cell.x},${cell.y}`;
+        if (key === this._lastCellKey) return;
+        this._lastCellKey = key;
+
+        if (this._markMode === 'erase') {
+          this._marks = this._marks.filter((m) => !(m.x === cell.x && m.y === cell.y));
+        } else {
+          const existing = this._marks.find((m) => m.x === cell.x && m.y === cell.y);
+          if (existing) existing.type = this._markMode;
+          else this._marks.push({ x: cell.x, y: cell.y, type: this._markMode });
+        }
+        this._drawGrid();
+      };
+      this._pointerDownHandler = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        e.preventDefault();
+        this._painting = true;
+        this._lastCellKey = null;
+        paint(e);
+        canvas.setPointerCapture?.(e.pointerId);
+      };
+      this._pointerMoveHandler = (e) => {
+        if (!this._painting) return;
+        e.preventDefault();
+        paint(e);
+      };
+      this._pointerUpHandler = () => {
+        this._painting = false;
+        this._lastCellKey = null;
+      };
+      canvas.addEventListener('pointerdown', this._pointerDownHandler);
+      canvas.addEventListener('pointermove', this._pointerMoveHandler);
+      canvas.addEventListener('pointerup', this._pointerUpHandler);
+      canvas.addEventListener('pointercancel', this._pointerUpHandler);
+      canvas.addEventListener('pointerleave', this._pointerUpHandler);
     }
 
     // Barrier 2: redraw on viewport / DPR change so the grid never blurs
@@ -134,6 +222,39 @@ const amslerGrid = {
     }
   },
 
+  _syncMarkButton(btn) {
+    const active = btn.dataset.mode === this._markMode;
+    btn.style.background = active ? '#1d4ed8' : '#fff';
+    btn.style.color = active ? '#fff' : '#333';
+    btn.style.borderColor = active ? '#1d4ed8' : '#ccc';
+  },
+
+  _saveMarks() {
+    const distortion = this._marks.filter((m) => m.type === 'distortion');
+    const scotoma = this._marks.filter((m) => m.type === 'scotoma');
+    if (this._marks.length === 0) {
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa có ô nào được đánh dấu trên lưới Amsler.', 'warning');
+      }
+      return;
+    }
+    const fmt = (arr) => arr.map((m) => `(${m.x},${m.y})`).join(' ');
+    const payload = {
+      test_type: 'Amsler Grid (Macular Mapping)',
+      clinical_metrics: {
+        'Nền lưới': this._darkMode ? 'Đen/trắng' : 'Trắng/đen',
+        'Số ô méo hình': distortion.length,
+        'Số ô ám điểm': scotoma.length,
+        'Tọa độ méo hình (ô 0–19)': fmt(distortion) || '—',
+        'Tọa độ ám điểm (ô 0–19)': fmt(scotoma) || '—',
+      },
+    };
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast('Đã lưu vùng tổn thương Amsler vào bệnh án.', 'success');
+    }
+  },
+
   _toggle() {
     this._darkMode = !this._darkMode;
     this.render();
@@ -149,6 +270,21 @@ const amslerGrid = {
       if (canvas) canvas.removeEventListener('wheel', this._wheelHandler);
       this._wheelHandler = null;
     }
+    const canvas = document.getElementById('amslerCanvas');
+    if (canvas) {
+      if (this._pointerDownHandler) canvas.removeEventListener('pointerdown', this._pointerDownHandler);
+      if (this._pointerMoveHandler) canvas.removeEventListener('pointermove', this._pointerMoveHandler);
+      if (this._pointerUpHandler) {
+        canvas.removeEventListener('pointerup', this._pointerUpHandler);
+        canvas.removeEventListener('pointercancel', this._pointerUpHandler);
+        canvas.removeEventListener('pointerleave', this._pointerUpHandler);
+      }
+    }
+    this._pointerDownHandler = null;
+    this._pointerMoveHandler = null;
+    this._pointerUpHandler = null;
+    this._painting = false;
+    this._lastCellKey = null;
     if (this._resizeHandler) {
       window.removeEventListener('resize', this._resizeHandler);
       this._resizeHandler = null;

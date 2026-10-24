@@ -6,7 +6,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v7';
+const CACHE_NAME = 'vision-emr-cache-v8';
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
@@ -66,6 +66,12 @@ const urlsToCache = [
   '/modules/dynamic_vergence.js',
   '/modules/maddox_grid_module.js',
   '/modules/distance_va.js',
+  '/modules/accommodation_test.js',
+
+  /* Tài liệu y khoa OKN (offline trong iframe) */
+  '/docs/okn_clinical_guide.html',
+  '/docs/css/docs.css',
+  '/docs/js/sidebar.js',
 
   /* Modules phụ trợ (transitive dependencies) */
   '/modules/drthe_optotype_loader.js',

@@ -9,6 +9,8 @@
  * Kết quả được cache để không tải lại.
  */
 
+import { NUMBER_PATHS } from './optotype_paths.js';
+
 const BASE = 'generated/drthe_optotype/';
 const VIEWBOX = '0 0 500 500';
 
@@ -28,6 +30,19 @@ function extractOptotypePath(svgText) {
 }
 
 /**
+ * Fallback nội bộ cho từng nhóm optotype khi file ngoài không tải được.
+ * - numbers: vector 7 đoạn, TUYỆT ĐỐI không dùng chữ Sloan.
+ * - sloan/Auckland: không có fallback (trả rỗng để dễ phát hiện lỗi asset).
+ * @param {string} group
+ * @param {string} name
+ * @returns {string}
+ */
+function builtinFallback(group, name) {
+  if (group === 'numbers' && NUMBER_PATHS[name]) return NUMBER_PATHS[name];
+  return '';
+}
+
+/**
  * Tải một optotype theo nhóm và tên.
  * @param {string} group  'numbers' | 'sloan' | 'Auckland'
  * @param {string} name   '0'..'9' | 'C' | 'butterfly' ...
@@ -42,12 +57,19 @@ export async function loadOptotype(group, name) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     const path = extractOptotypePath(text);
+    if (!path && group === 'numbers') {
+      console.warn(`[drthe_loader] ${key}: SVG rỗng/không có path — dùng vector số dự phòng.`);
+      const fallback = builtinFallback(group, name);
+      _cache[key] = fallback;
+      return fallback;
+    }
     _cache[key] = path;
     return path;
   } catch (e) {
     console.warn(`[drthe_loader] failed ${key}:`, e.message);
-    _cache[key] = '';
-    return '';
+    const fallback = builtinFallback(group, name);
+    _cache[key] = fallback;
+    return fallback;
   }
 }
 

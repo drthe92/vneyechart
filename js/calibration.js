@@ -91,6 +91,30 @@ function getOptotypeSize(logmarValue, calib = null) {
 }
 
 /**
+ * Lấy px/mm hợp lệ cho các bài test cần kích thước vật lý.
+ * Ưu tiên instance window.__calibrator (được reload từ storage ngay lúc gọi),
+ * fallback đọc trực tiếp SettingsStore/localStorage.
+ * @returns {number} px/mm > 0, hoặc 0 nếu chưa hiệu chuẩn
+ */
+function getValidPxPerMm() {
+  try {
+    if (typeof window !== 'undefined' && window.__calibrator) {
+      const cal = window.__calibrator;
+      if (typeof cal.reloadFromStorage === 'function') cal.reloadFromStorage();
+      const fromCal = parseFloat(cal.pxPerMm);
+      if (!isNaN(fromCal) && fromCal > 0) return fromCal;
+    }
+    const raw = (typeof window !== 'undefined' && window.SettingsStore)
+      ? window.SettingsStore.get(STORAGE_KEYS.ccPxPerMm)
+      : localStorage.getItem(STORAGE_KEYS.ccPxPerMm);
+    const fromStorage = parseFloat(raw);
+    return (!isNaN(fromStorage) && fromStorage > 0) ? fromStorage : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/**
  * Đọc thông số hiệu chỉnh từ localStorage.
  * @returns {{ distanceM: number, ppi: number } | null}
  * @private
@@ -244,6 +268,35 @@ class DisplayCalibrator {
     } catch (e) {
       // ignore
     }
+  }
+
+  /**
+   * Đọc lại tức thời px/mm + PPI từ storage (nguồn: hiệu chuẩn thẻ tín dụng).
+   * Dùng sau khi CreditCardCalibrator lưu giá trị mới, hoặc trước khi kiểm tra
+   * trạng thái hiệu chuẩn — tránh trường hợp instance trong RAM còn giữ 0
+   * trong khi localStorage đã có px/mm hợp lệ (lỗi "Yêu cầu hiệu chuẩn" oan).
+   * @returns {DisplayCalibrator}
+   */
+  reloadFromStorage() {
+    try {
+      const store = () => (typeof window !== 'undefined' && window.SettingsStore) || null;
+      const raw = store() ? store().get(STORAGE_KEYS.ccPxPerMm) : localStorage.getItem(STORAGE_KEYS.ccPxPerMm);
+      const pxPerMm = parseFloat(raw);
+      if (!isNaN(pxPerMm) && pxPerMm > 0) {
+        this.pxPerMm = pxPerMm;
+        this.ppi = pxPerMm * MM_PER_INCH;
+      }
+    } catch (e) { /* ignore */ }
+    return this;
+  }
+
+  /**
+   * Đã hiệu chuẩn vật lý hợp lệ chưa (px/mm > 0)?
+   * @returns {boolean}
+   */
+  isCalibrated() {
+    this.reloadFromStorage();
+    return typeof this.pxPerMm === 'number' && this.pxPerMm > 0;
   }
 
   /**
@@ -597,4 +650,4 @@ class DisplayCalibrator {
 //  Export
 // ================================================================
 export default DisplayCalibrator;
-export { DisplayCalibrator, getOptotypeSize, getActiveNearDistanceM };
+export { DisplayCalibrator, getOptotypeSize, getActiveNearDistanceM, getValidPxPerMm };

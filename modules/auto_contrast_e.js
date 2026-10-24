@@ -115,6 +115,10 @@ const autoContrastEModule = {
     this._state = 'intro';
     this._results = { OD: null, OS: null };
     this._currentEye = 'OD';
+    // Module tự xử lý bàn phím (D-Pad/Blank) → tạm khóa UniversalInput để
+    // Space không bị hiểu là SHUFFLE (reset staircase) và Backspace không
+    // bị hiểu là BACK. ESC được module chủ động phát app:back bên dưới.
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
     this._bindKeydown();
     this._renderIntro();
   },
@@ -124,9 +128,10 @@ const autoContrastEModule = {
       window.speechSynthesis.cancel();
     }
     if (this._boundKeydown) {
-      document.removeEventListener('keydown', this._boundKeydown);
+      document.removeEventListener('keydown', this._boundKeydown, true);
       this._boundKeydown = null;
     }
+    try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
   },
 
   _renderIntro() {
@@ -145,7 +150,7 @@ const autoContrastEModule = {
       </div>
     `;
     const btn = board.querySelector('#bcva-start-btn');
-    if (btn) btn.addEventListener('click', () => this._startTest());
+    if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
   },
 
   _renderPrepScreen(eye) {
@@ -269,7 +274,46 @@ const autoContrastEModule = {
       <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;height:100%;">${svg}</div>
       <div style="position:absolute; right:16px; bottom:16px; font-size:0.85em; color:#666; background:rgba(255,255,255,.85); padding:6px 12px; border-radius:6px; border:1px solid #ddd;">
         ${this._currentEye} · LogCS: ${this._currentLogCS.toFixed(2)}
+      </div>
+      <div id="ac-e-pad" role="group" aria-label="Chọn hướng chữ E hoặc Không nhìn thấy"
+           style="position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; z-index:5;">
+        <div style="display:flex; gap:8px;">
+          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="up" title="E hướng Lên (ArrowUp)" style="${this._padBtnStyle()}">⬆️ Lên</button>
+          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="left" title="E hướng Trái (ArrowLeft)" style="${this._padBtnStyle()}">⬅️ Trái</button>
+          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="right" title="E hướng Phải (ArrowRight)" style="${this._padBtnStyle()}">➡️ Phải</button>
+          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="down" title="E hướng Xuống (ArrowDown)" style="${this._padBtnStyle()}">⬇️ Xuống</button>
+        </div>
+        <button type="button" tabindex="-1" id="ac-e-blank" title="Không nhìn thấy / đoán không được (Space, 0 hoặc Backspace)"
+                style="min-height:40px; min-width:170px; padding:7px 18px; border:1px solid #cfcfcf; border-radius:8px; background:rgba(255,255,255,0.82); color:#555; font-size:0.9rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+          Không nhìn thấy (Blank)
+        </button>
       </div>`;
+
+    // Nút bấm màn hình cho chuột bay GS10 / màn hình cảm ứng.
+    // tabindex="-1": không cướp focus bàn phím; click vẫn hoạt động.
+    board.querySelectorAll('.ac-e-dir').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof btn.blur === 'function') btn.blur();
+        this._handleResponse(this._orientation === btn.dataset.dir);
+      });
+    });
+    const blankBtn = board.querySelector('#ac-e-blank');
+    if (blankBtn) {
+      blankBtn.addEventListener('click', () => {
+        if (typeof blankBtn.blur === 'function') blankBtn.blur();
+        // "Không nhìn thấy" = trả lời sai tại mức tương phản hiện tại.
+        this._handleResponse(false);
+      });
+    }
+
+    // Trả focus về body để phím Space không kích hoạt lại nút vừa bấm.
+    const ae = document.activeElement;
+    if (ae && typeof ae.blur === 'function' && board.contains(ae)) ae.blur();
+  },
+
+  /** Style dùng chung cho 4 nút hướng — dịu, không gây lóa trên nền trắng. */
+  _padBtnStyle() {
+    return 'min-width:74px; min-height:44px; padding:8px 14px; border:1px solid #cfcfcf; border-radius:8px; background:rgba(255,255,255,0.82); color:#444; font-size:0.95rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;';
   },
 
   _handleResponse(correct) {
@@ -317,30 +361,62 @@ const autoContrastEModule = {
 
   _bindKeydown() {
     if (this._boundKeydown) return;
+    // Capture phase: chặn UniversalInput (bubble) xử lý trùng phím.
+    // Trước đây Space bị main.js hiểu là SHUFFLE → renderStep() reset toàn bộ
+    // staircase; Backspace bị hiểu là BACK → thoát bài. Với capture +
+    // stopImmediatePropagation, các phím của bài test chỉ do module xử lý.
     this._boundKeydown = (e) => {
-      if (this._state === 'intro' && e.key === 'Enter') {
+      if (e.repeat) return;
+      const key = e.key;
+
+      // ESC luôn thoát bài (UniversalInput đang suspend nên phải tự phát).
+      if (key === 'Escape') {
         e.preventDefault();
-        this._renderPrepScreen('OD');
+        e.stopImmediatePropagation();
+        document.dispatchEvent(new CustomEvent('app:back'));
         return;
       }
-      if ((this._state === 'prep_od' || this._state === 'prep_os') && e.key === 'Enter') {
-        e.preventDefault();
-        this._startTest();
+
+      if (this._state === 'intro') {
+        if (key === 'Enter' || key === ' ') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this._renderPrepScreen('OD');
+        }
         return;
       }
+      if (this._state === 'prep_od' || this._state === 'prep_os') {
+        if (key === 'Enter' || key === ' ') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this._startTest();
+        }
+        return;
+      }
+
       const testState = this._currentEye === 'OD' ? 'test_od' : 'test_os';
       if (this._state !== testState) return;
 
+      // "Không nhìn thấy (Blank)" — Space / 0 / Backspace
+      if (key === ' ' || key === '0' || key === 'Backspace') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this._handleResponse(false);
+        return;
+      }
+
       const expected = ORIENTATIONS[this._orientation];
-      if (e.key === expected) {
+      if (key === expected) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         this._handleResponse(true);
-      } else if (Object.values(ORIENTATIONS).includes(e.key)) {
+      } else if (Object.values(ORIENTATIONS).includes(key)) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         this._handleResponse(false);
       }
     };
-    document.addEventListener('keydown', this._boundKeydown);
+    document.addEventListener('keydown', this._boundKeydown, true);
   },
 };
 

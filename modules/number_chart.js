@@ -66,8 +66,10 @@ const numberChart = {
   label: 'Chữ số (0–9)',
   steps: [0, 1], // 2 phần, chuyển đổi bằng chuột/phím — yêu cầu 3
   _partRows: PARTS.map((part) => part.map((r) => pickDigits(r.count))),
+  _renderToken: 0,
 
   async render(index = 0) {
+    const token = ++this._renderToken;
     const partIndex = Math.max(0, Math.min(PARTS.length - 1, index | 0));
     const ROWS = PARTS[partIndex];
     this._partRows[partIndex] = ROWS.map((r) => pickDigits(r.count));
@@ -98,6 +100,9 @@ const numberChart = {
     rows.forEach((row) => row.forEach((d) => specs.push(['numbers', d])));
     const paths = {};
     await Promise.all(specs.map(async ([g, n]) => { paths[`${g}/${n}`] = await loadOptotype(g, n); }));
+
+    // Chống race: nếu người dùng đã chuyển bài trong lúc tải SVG thì bỏ kết quả cũ.
+    if (token !== this._renderToken) return;
 
     const parts = [];
     parts.push(`<svg class="etdrs-chart number-chart" viewBox="0 0 ${VB_W} ${vbH}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">`);
@@ -149,6 +154,10 @@ const numberChart = {
   randomize() {
     this._partRows = PARTS.map((part) => part.map((r) => pickDigits(r.count)));
     this.render(state_stepIndex());
+  },
+
+  cleanup() {
+    this._renderToken++;
   },
 };
 

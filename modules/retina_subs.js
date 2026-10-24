@@ -327,8 +327,8 @@ const ishiharaTest = {
     parts.push('</div>');
     // Navigation arrows
     parts.push('<div class="ishihara-slider-nav">');
-    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaPrevBtn" ${index === 0 ? 'disabled' : ''}>❮ Trước</button>`);
-    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaNextBtn" ${index === this.steps.length - 1 ? 'disabled' : ''}>Sau ❯</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaPrevBtn" ${index === 0 ? 'disabled' : ''}>← Trước</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaNextBtn" ${index === this.steps.length - 1 ? 'disabled' : ''}>Sau →</button>`);
     parts.push('</div>');
     return parts.join('');
   },
@@ -523,8 +523,8 @@ const pelliRobson = {
     parts.push('</table>');
 
     parts.push('<div class="pelli-nav" style="text-align: center; margin-top: 20px;">');
-    parts.push(`  <button class="ishihara-nav-btn" id="pelliPrev" ${index === 0 ? 'disabled' : ''}>❮ Trước</button>`);
-    parts.push(`  <button class="ishihara-nav-btn" id="pelliNext" ${index === 3 ? 'disabled' : ''}>Sau ❯</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="pelliPrev" ${index === 0 ? 'disabled' : ''}>← Trước</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="pelliNext" ${index === 3 ? 'disabled' : ''}>Sau →</button>`);
     parts.push('</div>');
     parts.push('<div style="text-align: center; margin-top: 10px; font-size: 0.85rem; color: #888;">(Hỗ trợ: Phím Mũi tên, Con lăn chuột, Vuốt cảm ứng)</div>');
 

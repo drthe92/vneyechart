@@ -48,8 +48,13 @@ const ishiharaTest = {
 
     // Also wire the toggle button after building DOM
     document.getElementById('ishiharaViewToggle')?.addEventListener('click', () => {
+      const st = window.__state;
+      const currentIdx = st && typeof st.stepIndex === 'number' ? st.stepIndex : index;
       this._viewMode = this._viewMode === 'grid' ? 'slider' : 'grid';
-      this.render(this._viewMode === 'slider' ? 0 : 0);
+      // Giữ đúng vị trí đang xem khi chuyển Grid ↔ Slider (trước đây luôn về 0).
+      this.render(this._viewMode === 'slider'
+        ? Math.max(0, Math.min(this.steps.length - 1, currentIdx))
+        : currentIdx);
     });
   },
 
@@ -64,7 +69,10 @@ const ishiharaTest = {
     this.steps.forEach((file, i) => {
       const imgPath = `generated/ishihara_color_test/${file}`;
       parts.push('  <figure class="ishihara-figure">');
-      parts.push(`    <img src="${imgPath}" alt="Ishihara hình ${i + 1}" class="ishihara-img" loading="lazy" crossorigin="anonymous">`);
+      // eager + async: chỉ 8 ảnh, cần hiện đủ ngay khi mở Grid. Trước đây
+      // loading="lazy" trong vùng cuộn khiến các đĩa hàng dưới (Hình 6–8)
+      // chưa tải kịp → ô trắng trên Kiosk/Android Box.
+      parts.push(`    <img src="${imgPath}" alt="Ishihara hình ${i + 1}" class="ishihara-img" loading="eager" decoding="async" crossorigin="anonymous">`);
       parts.push(`    <figcaption class="ishihara-caption">Hình ${i + 1}</figcaption>`);
       parts.push('  </figure>');
     });
@@ -89,14 +97,29 @@ const ishiharaTest = {
     parts.push('</div>');
     // Navigation arrows
     parts.push('<div class="ishihara-slider-nav">');
-    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaPrevBtn" ${index === 0 ? 'disabled' : ''}>❮ Trước</button>`);
-    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaNextBtn" ${index === this.steps.length - 1 ? 'disabled' : ''}>Sau ❯</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaPrevBtn" ${index === 0 ? 'disabled' : ''}>← Trước</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="ishiharaNextBtn" ${index === this.steps.length - 1 ? 'disabled' : ''}>Sau →</button>`);
     parts.push('</div>');
     return parts.join('');
   },
 
   _wireGrid() {
-    // The toggle is wired in render()
+    // Ảnh lỗi/mất file: hiện thông báo rõ thay vì ô trắng im lặng.
+    document.querySelectorAll('.ishihara-grid .ishihara-img').forEach((img) => {
+      const showError = () => {
+        const fig = img.closest('.ishihara-figure');
+        if (!fig || fig.querySelector('.ishihara-img-error-note')) return;
+        img.setAttribute('aria-hidden', 'true');
+        img.style.display = 'none';
+        const note = document.createElement('div');
+        note.className = 'ishihara-img-error-note';
+        note.textContent = '⚠️ Không tải được hình';
+        note.title = img.getAttribute('src') || '';
+        fig.insertBefore(note, fig.firstChild);
+      };
+      img.addEventListener('error', showError, { once: true });
+      if (img.complete && img.naturalWidth === 0) showError();
+    });
   },
 
   _wireSlider(index) {

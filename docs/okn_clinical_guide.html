@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nghiệm pháp OKN Test — Tài liệu Lâm sàng</title>
+    <link rel="stylesheet" href="css/docs.css">
+    <style>
+        :root {
+            --primary: #1e3a8a;
+            --primary-dark: #172554;
+            --accent: #0d9488;
+            --amber-bg: #fffbeb;
+            --amber-border: #f59e0b;
+            --amber-text: #92400e;
+            --blue-bg: #eff6ff;
+            --blue-border: #bfdbfe;
+            --slate-50: #f8fafc;
+            --slate-100: #f1f5f9;
+            --slate-200: #e2e8f0;
+            --slate-600: #475569;
+            --slate-700: #334155;
+            --slate-800: #1e293b;
+        }
+        .okn-doc .card {
+            margin: 30px 0 0;
+            padding: 0;
+            background: transparent;
+            border: 0;
+            box-shadow: none;
+        }
+        .okn-doc .card > h2:first-child { margin-top: 0; }
+        .okn-doc .callout-blue {
+            background: var(--blue-bg);
+            padding: 14px 18px;
+            border-radius: 8px;
+            border-left: 4px solid var(--doc-accent);
+            margin: 14px 0;
+        }
+        .okn-doc .callout-blue p { margin-bottom: 6px; }
+        .okn-doc .callout-amber {
+            background: var(--amber-bg);
+            padding: 14px 18px;
+            border-radius: 8px;
+            border-left: 4px solid var(--amber-border);
+            color: var(--amber-text);
+            margin: 14px 0;
+        }
+        .okn-doc .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .okn-doc .metric-box {
+            background: #ffffff;
+            padding: 14px;
+            border-radius: 8px;
+            border: 1px solid var(--blue-border);
+            text-align: center;
+        }
+        .okn-doc .metric-box .label {
+            display: block;
+            font-size: 0.78rem;
+            color: var(--doc-text-muted);
+            text-transform: uppercase;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .okn-doc .metric-box .val {
+            font-size: 1.05rem;
+            font-weight: 800;
+            color: var(--doc-accent);
+        }
+        .okn-doc .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 14px;
+            margin-top: 12px;
+        }
+        .okn-doc .subcard {
+            padding: 14px 16px;
+            background: var(--doc-bg);
+            border-radius: 8px;
+            border: 1px solid var(--doc-border);
+        }
+        .okn-doc .subcard h4 {
+            margin: 0 0 6px 0;
+            color: var(--doc-accent);
+            font-size: 1rem;
+        }
+        .okn-doc .subcard p { margin: 0; font-size: 0.92rem; }
+        .okn-doc .table-wrap {
+            overflow-x: auto;
+            margin-top: 14px;
+            border: 1px solid var(--doc-border);
+            border-radius: 8px;
+        }
+        .okn-doc table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+            min-width: 700px;
+        }
+        .okn-doc thead tr {
+            background: var(--doc-accent);
+            color: #ffffff;
+        }
+        .okn-doc th, .okn-doc td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--doc-border);
+            vertical-align: top;
+        }
+        .okn-doc tbody tr:nth-child(even) { background: var(--slate-50); }
+        .okn-doc .formula-box {
+            background: #0f172a;
+            color: #f8fafc;
+            padding: 16px 18px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            line-height: 1.65;
+            margin: 14px 0;
+            overflow-x: auto;
+        }
+        .okn-doc .metric-box span[style] { color: var(--doc-text-muted) !important; }
+        .okn-doc .doc-back { margin-top: 30px; }
+        @media (max-width: 640px) {
+            .okn-doc .grid-2 { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="badge" style="background: var(--doc-accent-soft); color: var(--doc-accent);">Nhãn khoa Nhi &amp; Thần kinh Nhãn khoa</span>
+            <h1>Nghiệm pháp OKN Test (Optokinetic Nystagmus)</h1>
+            <p class="docs-subtitle">Nguyên lý sinh lý, bảng quy đổi cpd → thị lực khách quan theo lứa tuổi, chẩn đoán Ciancia, Cogan, COMA và hội chứng Parinaud.</p>
+            <a class="back-link" href="index.html" style="display:inline-block; margin-top:4px;">← Trung tâm Tài liệu</a>
+        </header>
+
+        <div class="okn-doc">
+
+    <!-- Section I -->
+    <section class="card">
+      <h2>I. Khái niệm &amp; Nguyên lý Sinh lý học của OKN Test</h2>
+      <h3>1. Bản chất phản xạ OKN</h3>
+      <p>Phản xạ OKN (Rung giật nhãn cầu quang động) là một phản xạ vận nhãn vô thức kết hợp giữa hai hệ thống vận động nhãn cầu (<strong>Pursuit — Dõi theo mượt</strong> và <strong>Saccade — Giật tái định vị nhanh</strong>) nhằm giữ ổn định hình ảnh trên võng mạc khi toàn bộ trường thị giác di chuyển.</p>
+      <div class="callout-blue">
+        <p style="font-weight:700; color:var(--slate-800); margin-bottom:6px;">Chu kỳ cử động OKN bao gồm 2 pha chính:</p>
+        <ul style="margin-bottom:0;">
+          <li><strong>Pha chậm (Slow / Pursuit phase):</strong> Nhãn cầu di chuyển chậm trôi theo đúng hướng di chuyển của dải sọc mục tiêu để duy trì định thị trên hoàng điểm.</li>
+          <li><strong>Pha nhanh (Fast / Saccadic reset phase):</strong> Khi nhãn cầu trôi đến giới hạn hốc mắt, mắt tự động giật ngược cực nhanh về phía ngược lại để bắt lấy dải sọc tiếp theo. <em>Chiều của rung giật nhãn cầu OKN trên lâm sàng thường được gọi theo chiều của pha nhanh, hoặc ghi rõ chiều di chuyển của trống/dải sọc.</em></li>
+        </ul>
+      </div>
+
+      <h3>2. Nguyên lý đo thị lực khách quan bằng OKN ở trẻ nhỏ chưa biết nói (Preverbal Infants)</h3>
+      <p>Trẻ sơ sinh và trẻ nhũ nhi (0–24 tháng) chưa thể đọc bảng thị lực chữ (Snellen, LogMAR) hay chỉ hình (LEA, Tumbling E). Tuy nhiên, đường dẫn truyền thị giác từ võng mạc qua thể gối ngoài (LGN) tới vỏ não thị giác sơ cấp (V1) và phức hợp nhân đường thị giác phụ (AOS / NOT) đã tạo ra phản xạ tự động theo dõi các họa tiết sọc đen - trắng chuyển động.</p>
+      <ul>
+        <li><strong>Kỹ thuật thực hiện:</strong> Cho trình chiếu các dải sọc đen - trắng xen kẽ có độ tương phản cực đại (~100%) di chuyển ngang trước mắt trẻ ở cự ly chuẩn <strong>50 cm (40–60 cm)</strong> để bao phủ trường nhìn rộng (&ge; 30°–45°).</li>
+        <li><strong>Cơ chế xác định ngưỡng thị lực (Grating Acuity Threshold):</strong> Nếu võng mạc và vỏ não thị giác của trẻ phân giải được độ rộng của dải sọc, phản xạ giật nhãn cầu OKN sẽ lập tức xuất hiện. Bác sĩ tăng dần <strong>Tần số không gian (Spatial Frequency — cpd)</strong> bằng cách thu hẹp dần độ rộng dải sọc cho đến khi phản xạ OKN biến mất (mắt trẻ nhìn trơn như nhìn vào một mảng xám đồng nhất). Mốc dải sọc nhỏ nhất vẫn kích phát được phản xạ OKN chính là <strong>Thị lực quy đổi khách quan (OKN Visual Acuity Equivalent)</strong> của trẻ.</li>
+      </ul>
+
+      <div style="background:var(--blue-bg); padding:16px; border-radius:10px; margin-top:16px;">
+        <p style="font-weight:700; color:var(--primary); margin-bottom:8px;">Mốc thị lực quy đổi &amp; Tần số không gian chuẩn theo độ tuổi bằng OKN:</p>
+        <div class="grid-3">
+          <div class="metric-box">
+            <span class="label">Trẻ sơ sinh (0–1 tháng)</span>
+            <span class="val">&approx; 20/400 (6/120)</span>
+            <span style="display:block; font-size:0.82rem; color:var(--slate-600); margin-top:4px;">LogMAR 1.30 &bull; <strong>1.5 cpd</strong></span>
+          </div>
+          <div class="metric-box">
+            <span class="label">Trẻ 6 tháng tuổi</span>
+            <span class="val">&approx; 20/200 (6/60)</span>
+            <span style="display:block; font-size:0.82rem; color:var(--slate-600); margin-top:4px;">LogMAR 1.00 &bull; <strong>3.0 cpd</strong></span>
+          </div>
+          <div class="metric-box">
+            <span class="label">Trẻ 12 tháng tuổi</span>
+            <span class="val">&approx; 20/60 (6/18)</span>
+            <span style="display:block; font-size:0.82rem; color:var(--slate-600); margin-top:4px;">LogMAR 0.48 &bull; <strong>10.0 cpd</strong></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section II -->
+    <section class="card">
+      <h2>II. Bất Đối Xứng OKN &amp; Ứng Dụng Chẩn Đoán Lác / Nhược Thị Bẩm Sinh</h2>
+      <p>Một trong những ứng dụng lâm sàng giá trị nhất của OKN là phát hiện sớm các bất thường về phát triển thị giác hai mắt (Binocularity) trong 6 tháng đầu đời.</p>
+
+      <h3>1. Hiện tượng bất đối xứng sinh lý Mũi – Thái dương ở trẻ dưới 3–4 tháng tuổi</h3>
+      <p>Ở trẻ sơ sinh dưới 3–4 tháng tuổi, khi che từng mắt để thử OKN đơn nhãn (Monocular OKN), phản xạ OKN có sự bất đối xứng sinh lý đặc trưng:</p>
+      <ul>
+        <li><strong>Chiều Thái dương &rarr; Mũi (Temporal-to-Nasal, T&rarr;N):</strong> Phản xạ OKN xuất hiện <strong>rất mạnh và đều đặn</strong> (với Mắt Phải OD là sọc chạy từ Phải sang Trái; với Mắt Trái OS là sọc chạy từ Trái sang Phải).</li>
+        <li><strong>Chiều Mũi &rarr; Thái dương (Nasal-to-Temporal, N&rarr;T):</strong> Phản xạ OKN <strong>bị yếu, giật ngắt quãng hoặc mất hẳn</strong> (với Mắt Phải OD là sọc chạy từ Trái sang Phải; với Mắt Trái OS là sọc chạy từ Phải sang Trái).</li>
+      </ul>
+      <p>Đến giai đoạn <strong>4–6 tháng tuổi</strong>, khi các đường dẫn truyền từ vỏ não thị giác (V1/MT/MST) xuống nhân đường thị giác (NOT) phát triển hoàn thiện cùng với sự hình thành hợp thị hai mắt và thị giác hình nổi (Stereopsis), sự bất đối xứng này biến mất và phản xạ OKN trở nên <strong>đối xứng ở cả hai chiều</strong>.</p>
+
+      <h3>2. Dấu hiệu bệnh lý: Sự tồn tại dai dẳng của bất đối xứng Mũi – Thái dương (Nasotemporal Asymmetry)</h3>
+      <p>Nếu trẻ mắc <strong>Lác trong bẩm sinh (Infantile Esotropia)</strong>, đục thủy tinh thể bẩm sinh một bên hoặc nhược thị sớm trước 6 tháng tuổi làm gián đoạn quá trình hợp thị vỏ não, sự bất đối xứng OKN Mũi – Thái dương sẽ <strong>tồn tại suốt đời</strong> như một dấu ấn sinh lý thần kinh.</p>
+      <div class="callout-amber">
+        <strong>Giá trị chẩn đoán lâm sàng (Hội chứng Ciancia):</strong> Khi che một mắt ở trẻ trên 6 tháng tuổi (hoặc người lớn) và cho dải sọc chạy theo chiều từ <strong>Mũi &rarr; Thái dương (N&rarr;T)</strong> trước mắt đang mở mà nhãn cầu không giật hoặc giật yếu rõ rệt so với chiều <strong>Thái dương &rarr; Mũi (T&rarr;N)</strong>, điều này khẳng định bệnh nhân có <em>rối loạn hợp thị hai mắt khởi phát sớm trong giai đoạn nhũ nhi (Infantile Esotropia / Hội chứng Ciancia / Nhược thị bẩm sinh)</em>.
+      </div>
+    </section>
+
+    <!-- Section III -->
+    <section class="card">
+      <h2>III. Các Ứng Dụng Lâm Sàng Chuyên Sâu Trong Thần Kinh Nhãn Khoa</h2>
+      <p>Bên cạnh đo thị lực nhũ nhi và chẩn đoán lác bẩm sinh, nghiệm pháp OKN là công cụ định khu tổn thương thần kinh trung ương cực kỳ nhạy bén:</p>
+      <div class="grid-2">
+        <div class="subcard">
+          <h4>1. Phát hiện Vờ mù / Giảm thị lực chức năng (Malingering)</h4>
+          <p>Ở bệnh nhân khai báo mù hoàn toàn một hoặc hai mắt nhưng khám thực thể và phản xạ đồng tử bình thường: trình chiếu dải sọc OKN trường rộng (0.5–1.5 cpd). Vì OKN là phản xạ không tự chủ, nếu xuất hiện giật nhãn cầu OKN sẽ chứng minh đường dẫn truyền thị giác tới vỏ não V1 vẫn nguyên vẹn (thị lực tối thiểu đạt &ge; 20/400 đến 20/60 tùy cỡ sọc).</p>
+        </div>
+        <div class="subcard">
+          <h4>2. Mất vận nhãn bẩm sinh (COMA — Cogan Ocular Motor Apraxia)</h4>
+          <p>Trẻ bị mất khả năng khởi phát cử động mắt nhìn nhanh tự ý theo phương ngang (Saccade Failure). Khi kích thích bằng dải sọc OKN ngang, nhãn cầu bị kéo trôi theo pha chậm về tận góc hốc mắt và <strong>kẹt lại ở đó (Locking-up)</strong> do mất hoàn toàn pha nhanh giật ngược (Saccadic reset).</p>
+        </div>
+        <div class="subcard">
+          <h4>3. Tổn thương Thùy Đỉnh sâu (Dấu hiệu Cogan — Cogan's Parietal Rule)</h4>
+          <p>Khi có khối u hoặc nhồi máu vùng <strong>sâu thùy đỉnh - chẩm (Deep Parieto-occipital lobe)</strong> tổn thương bó sợi vận nhãn đỉnh - cầu não: phản xạ OKN sẽ <strong>giảm hoặc mất khi dải sọc di chuyển VỀ PHÍA bán cầu đại não bị tổn thương</strong> (ngược với tổn thương thùy trán).</p>
+        </div>
+        <div class="subcard">
+          <h4>4. Hội chứng Parinaud (Hội chứng Trung não lưng — Dorsal Midbrain)</h4>
+          <p>Ở bệnh nhân u tuyến tùng hoặc giãn não thất chèn ép củ não sinh tư trên: cho dải sọc OKN chạy theo <strong>chiều dọc từ TRÊN XUỐNG DƯỚI (Downward-moving stripes)</strong> sẽ đòi hỏi mắt thực hiện pha nhanh giật ngược lên trên, lập tức bộc lộ rõ triệu chứng <strong>Rung giật quy tụ - rút nhãn cầu (Convergence-Retraction Nystagmus)</strong>.</p>
+        </div>
+      </div>
+      <div class="subcard" style="margin-top:16px;">
+        <h4>5. Đánh giá Đảo ngược phản xạ OKN (Paradoxical OKN Inversion) trong Rung giật nhãn cầu bẩm sinh (INS)</h4>
+        <p>Ở bệnh nhân Rung giật nhãn cầu bẩm sinh (Infantile Nystagmus Syndrome) hoặc Bạch tạng (Albinism), khi cho sọc OKN chạy ngang, pha chậm của mắt đôi khi di chuyển <strong>ngược chiều với dải sọc</strong> (còn pha nhanh lại giật cùng chiều dải sọc). Đây là dấu hiệu đặc hiệu của INS giúp phân biệt với rung giật nhãn cầu mắc phải.</p>
+      </div>
+    </section>
+
+    <!-- Section IV -->
+    <section class="card">
+      <h2>IV. Công Thức Toán Học Quang Học &amp; Bảng Thông Số Kỹ Thuật Chuẩn</h2>
+      <p>Để nghiệm pháp OKN trên màn hình kỹ thuật số đạt độ chính xác y khoa và không gây hiện tượng nhòe/đảo chiều giả (Stroboscopic Aliasing) trên màn hình tần số quét 60Hz, phần mềm tuân thủ nghiêm ngặt 3 phương trình quang học – sinh lý sau:</p>
+
+      <div class="formula-box">
+        1. Quy đổi Tần số không gian (f_s - cpd) &harr; Góc phân giải tối thiểu (MAR - phút góc):<br>
+           1 chu kỳ (1 cycle) = 1 sọc Đen + 1 sọc Trắng = 2 &times; MAR (arcmin)<br>
+           &rArr; MAR (arcmin) = 30 / f_s (cpd) &nbsp;&harr;&nbsp; f_s (cpd) = 30 / MAR = 600 / [Mẫu số Snellen 20/X]<br>
+           &rArr; LogMAR = log10(30 / f_s)<br><br>
+        2. Liên hệ Tần số thời gian (f_t - Hz), Tần số không gian (f_s - cpd) và Vận tốc góc (v - &deg;/s):<br>
+           f_t (Hz) = f_s (cpd) &times; v (&deg;/s)<br>
+           * Ngưỡng vàng sinh lý kích phát OKN: f_t = 2.0 Hz &ndash; 6.0 Hz (3&ndash;6 nhịp giật nhãn cầu/giây).<br>
+           * Giới hạn an toàn chống nhòe 60Hz &amp; chống động kinh ánh sáng: f_t &le; 10.0 Hz.
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mốc Lâm Sàng / Lứa Tuổi</th>
+              <th>Thị Lực Quy Đổi (Snellen / Mét)</th>
+              <th>LogMAR / MAR</th>
+              <th>Tần Số Không Gian (f_s)</th>
+              <th>Vận Tốc Góc Khuyến Nghị (v)</th>
+              <th>Tần Số Thời Gian (f_t)</th>
+              <th>Bề Rộng 1 Sọc (ở 50 cm)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Khám Thần kinh / Trống OKN chuẩn</strong></td>
+              <td>&ge; 20/1200 (Đếm ngón tay)</td>
+              <td>1.78 (60')</td>
+              <td><strong>0.5 cpd</strong></td>
+              <td>10.0 – 12.0 &deg;/s</td>
+              <td>5.0 – 6.0 Hz</td>
+              <td>8.73 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Sơ sinh (0 – 1 tháng)</strong></td>
+              <td><strong>&approx; 20/400</strong> (6/120)</td>
+              <td>1.30 (20')</td>
+              <td><strong>1.5 cpd</strong></td>
+              <td>4.0 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>2.91 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Nhũ nhi 2 – 3 tháng</strong></td>
+              <td><strong>&approx; 20/300</strong> (6/90)</td>
+              <td>1.18 (15')</td>
+              <td><strong>2.0 cpd</strong></td>
+              <td>3.0 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>2.18 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Nhũ nhi 4 – 6 tháng</strong></td>
+              <td><strong>&approx; 20/200</strong> (6/60)</td>
+              <td>1.00 (10')</td>
+              <td><strong>3.0 cpd</strong></td>
+              <td>2.0 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>1.45 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Trẻ 9 tháng tuổi</strong></td>
+              <td><strong>&approx; 20/100</strong> (6/30)</td>
+              <td>0.70 (5.0')</td>
+              <td><strong>6.0 cpd</strong></td>
+              <td>1.0 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>0.73 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Trẻ 12 tháng tuổi</strong></td>
+              <td><strong>&approx; 20/60</strong> (6/18)</td>
+              <td>0.48 (3.0')</td>
+              <td><strong>10.0 cpd</strong></td>
+              <td>0.6 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>0.44 mm</td>
+            </tr>
+            <tr>
+              <td><strong>Trẻ 18 – 24 tháng tuổi</strong></td>
+              <td><strong>&approx; 20/40</strong> (6/12)</td>
+              <td>0.30 (2.0')</td>
+              <td><strong>15.0 cpd</strong></td>
+              <td>0.4 &deg;/s</td>
+              <td>6.0 Hz</td>
+              <td>0.29 mm (Đo ở 1m)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section V -->
+    <section class="card">
+      <h2>V. Các Tác Giả Nổi Bật &amp; So Sánh Phương Pháp Đo Thị Lực Khách Quan</h2>
+      <ul>
+        <li><strong>Schor &amp; Levi (1980s):</strong> Phân tích cơ chế bất đối xứng OKN đơn nhãn và mối liên hệ trực tiếp với sự thiếu hụt phát triển thị giác hai mắt ở trẻ lác và nhược thị.</li>
+        <li><strong>Tychsen &amp; Lisberger (1986):</strong> Công trình kinh điển trên <em>Journal of Neuroscience</em> chứng minh sự phát triển bất thường của hệ thống xử lý chuyển động vỏ não (vùng MT/MST) ở bệnh nhân lác nhũ nhi gây ra bất đối xứng Nasotemporal OKN kéo dài.</li>
+        <li><strong>Ciancia (1962):</strong> Mô tả Hội chứng Ciancia (lác trong bẩm sinh góc lớn, định thị chéo, tư thế vẹo cổ khóa rung giật nhãn cầu và bất đối xứng OKN chiều Mũi &rarr; Thái dương).</li>
+        <li><strong>Teller, Dobson, Atkinson &amp; Braddick (1970s – 1980s):</strong> Nhóm tác giả chuẩn hóa và đối chiếu 3 phương pháp đo thị lực khách quan ở trẻ nhũ nhi: OKN, Nhìn ưu tiên (FPL - Teller Acuity Cards) và Điện thế gợi thị giác (Sweep VEP).</li>
+      </ul>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Phương pháp</th>
+              <th>Độ tuổi áp dụng tốt nhất</th>
+              <th>Nguyên lý sinh lý chính</th>
+              <th>Thị lực quy đổi ở trẻ 6 tháng</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>OKN Test (Rung giật quang động)</strong></td>
+              <td>Sơ sinh – 12 tháng (và khám vờ mù mọi lứa tuổi)</td>
+              <td>Phản xạ giật nhãn cầu vô thức theo dải sọc chuyển động</td>
+              <td><strong>&approx; 20/200 (3.0 cpd)</strong></td>
+            </tr>
+            <tr>
+              <td><strong>FPL (Thẻ Teller Acuity Cards)</strong></td>
+              <td>3 tháng – 3 tuổi</td>
+              <td>Phản xạ tự nhiên thích nhìn vùng có sọc hơn mảng xám</td>
+              <td><strong>&approx; 20/150 (4.0 cpd)</strong></td>
+            </tr>
+            <tr>
+              <td><strong>VEP (Điện thế gợi thị giác)</strong></td>
+              <td>Sơ sinh – mọi lứa tuổi</td>
+              <td>Ghi sóng điện thế vỏ não vùng chẩm (V1)</td>
+              <td><strong>&approx; 20/40 (15.0 cpd)</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+            <div class="doc-back">
+                <a class="back-link" href="index.html">← Quay lại Trung tâm Tài liệu</a>
+            </div>
+        </div>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

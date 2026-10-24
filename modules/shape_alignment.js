@@ -60,6 +60,7 @@ class ShapeAlignmentGame extends BinocularGameEngine {
         // --- Trạng thái phiên ---
         this.streak = 0;          // Số lần khớp liên tiếp hiện tại
         this.attempts = 0;        // Tổng số lần khớp đã thực hiện (giới hạn phiên)
+        this.healthyAlpha = 0.3;  // Tương phản khởi đầu của mắt lành (khối kéo)
         this.state = 'PLAYING';   // 'PLAYING' | 'ENDED'
         this.alignState = 'SEEKING'; // 'SEEKING' (chưa vào khung) | 'HOLDING' (đang đếm giữ)
         this.holdStart = 0;       // timestamp bắt đầu hold
@@ -88,6 +89,9 @@ class ShapeAlignmentGame extends BinocularGameEngine {
         this.weakEye = (config && config.weakEye === 'L') ? 'L' : 'R';
         this.weakColor = this.weakEye === 'L' ? this.colors.right : this.colors.left;
         this.healthyColor = this.weakEye === 'L' ? this.colors.left : this.colors.right;
+        // Tương phản mắt lành (khối kéo) — mặc định 30% theo phác đồ chống ức chế.
+        const fellow = parseInt(config && config.fellowContrast, 10);
+        this.healthyAlpha = !isNaN(fellow) ? Math.max(0.15, Math.min(1.0, fellow / 100)) : 0.3;
         this._randomizeTargetPosition();
         super.start();
         this.canvas.style.cursor = 'none';
@@ -326,6 +330,7 @@ class ShapeAlignmentGame extends BinocularGameEngine {
         ctx.font = '12px Arial, sans-serif';
         ctx.textBaseline = 'top';
         ctx.fillText(`Khung ${targetSize}px | Giữ ${(this.holdTimeMs / 1000).toFixed(1)}s | Nền: ${M2_NOISE_LABELS[this.noise] || 'Trơn'}`, 15, 66);
+        ctx.fillText(`Tương phản mắt lành: ${Math.round(this.healthyAlpha * 100)}%`, 15, 84);
 
         // Hướng dẫn ESC mờ ở góc phải
         ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
@@ -357,10 +362,13 @@ class ShapeAlignmentGame extends BinocularGameEngine {
 
         // --- D. Vẽ Mắt Lành (Player) ---
         // Player (khối kéo) = mắt LÀNH (kênh còn lại).
+        // globalAlpha giảm theo slider "Tương phản mắt lành" để phá ức chế.
+        ctx.globalAlpha = this.healthyAlpha;
         ctx.fillStyle = this.healthyColor || this.colors.right;
         const px = this.playerPos.x - playerSize / 2;
         const py = this.playerPos.y - playerSize / 2;
         ctx.fillRect(px, py, playerSize, playerSize);
+        ctx.globalAlpha = 1.0;
     }
 
     /**
@@ -402,6 +410,7 @@ class ShapeAlignmentGame extends BinocularGameEngine {
             sizePx: this.sizePx,
             holdTimeMs: this.holdTimeMs,
             noiseLevel: this.noise,
+            fellowContrast: Math.round(this.healthyAlpha * 100),
             visualAngleDeg: visualAngleDeg,
             nextLevelUnlocked: unlockedNew,
             graduated: graduated

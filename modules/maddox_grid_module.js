@@ -192,10 +192,15 @@ class MaddoxGridModule {
             </div>
 
             <div style="margin-top: 4px; padding-top: 8px; border-top: 1px solid #1f2937;">
+                <div style="margin-bottom: 4px; font-size: 10px; color: #6b7280; line-height: 1.35;">
+                    AC/A = IPD(cm) + (H<sub>n</sub> − H<sub>d</sub>)/ΔD<br>
+                    Eso (+), Exo (−); ΔD = 1/gần − 1/xa
+                </div>
                 <div style="margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
                     <span style="font-size: 11px; color: #4b5563;">AC/A: </span>
                     <span id="maddox-aca-result" style="font-size: 14px; color: #10b981; font-weight: bold;">--</span>
                 </div>
+                <div id="maddox-aca-interp" style="display:none;margin-bottom:8px;font-size:10.5px;font-weight:700;line-height:1.35;padding:6px 8px;border-radius:5px;"></div>
                 <button id="btn-submit-maddox" tabindex="6" style="width: 100%; background: #064e3b; color: #6ee7b7; border: 1px solid #047857; padding: 6px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold;">LƯU KẾT QUẢ</button>
             </div>
         `;
@@ -425,9 +430,17 @@ class MaddoxGridModule {
         document.getElementById('btn-submit-maddox').onclick = () => {
             const ipd_mm = parseFloat(document.getElementById('maddox-ipd').value);
             
-            // Ưu tiên internal state, fallback về DOM value nếu chưa có
-            const hd = this._hdValue !== undefined ? this._hdValue : parseFloat(document.getElementById('maddox-hd').value);
-            const hn = this._hnValue !== undefined ? this._hnValue : parseFloat(document.getElementById('maddox-hn').value);
+            // Ưu tiên internal state, fallback về DOM value nếu chưa có.
+            // Lưu ý: state có thể là null lúc mới mở; khi đó phải đọc DOM,
+            // nếu không phép tính dùng null → 0 và bỏ qua số bác sĩ đã nhập.
+            const hdState = this._hdValue;
+            const hnState = this._hnValue;
+            const hd = (hdState !== undefined && hdState !== null && !isNaN(hdState))
+                ? hdState
+                : parseFloat(document.getElementById('maddox-hd').value);
+            const hn = (hnState !== undefined && hnState !== null && !isNaN(hnState))
+                ? hnState
+                : parseFloat(document.getElementById('maddox-hn').value);
             
             // Dropdown values: far = meters × 100 (600 = 6m), near = cm (40 = 40cm)
             const farDistMeters = parseInt(document.getElementById('sel-far-dist').value) / 100;
@@ -463,6 +476,35 @@ class MaddoxGridModule {
             const acaRounded = Math.round(aca * 10) / 10;
             
             document.getElementById('maddox-aca-result').innerText = `${acaRounded} Δ/D`;
+
+            // Nhãn đánh giá AC/A (ngưỡng tham chiếu 3–5 Δ/D; 5–6 giới hạn trên)
+            let acaInterp;
+            let acaColor;
+            let acaBg;
+            if (acaRounded < 3) {
+                acaInterp = 'AC/A Thấp (< 3:1) — gợi ý Thiểu năng hội tụ nếu Exo gần cao';
+                acaColor = '#fca5a5';
+                acaBg = 'rgba(127,29,29,0.35)';
+            } else if (acaRounded > 6) {
+                acaInterp = 'AC/A Cao (> 6:1) — gợi ý Hội tụ quá mức nếu Eso gần cao';
+                acaColor = '#fca5a5';
+                acaBg = 'rgba(127,29,29,0.35)';
+            } else if (acaRounded > 5) {
+                acaInterp = 'AC/A giới hạn trên (5–6:1) — theo dõi';
+                acaColor = '#fcd34d';
+                acaBg = 'rgba(120,53,15,0.35)';
+            } else {
+                acaInterp = 'AC/A Bình thường (3:1 – 5:1 Δ/D)';
+                acaColor = '#6ee7b7';
+                acaBg = 'rgba(6,78,59,0.35)';
+            }
+            const interpEl = document.getElementById('maddox-aca-interp');
+            if (interpEl) {
+                interpEl.style.display = 'block';
+                interpEl.style.color = acaColor;
+                interpEl.style.background = acaBg;
+                interpEl.textContent = acaInterp;
+            }
             
             // Phát sự kiện lưu tương thích EMR Core (Omni-Payload)
             // Lưu khoảng cách chuẩn hóa: farDistM (mét), nearDistCm (cm)
@@ -477,6 +519,7 @@ class MaddoxGridModule {
                 result: `AC/A: ${acaRounded} Δ/D`,
                 clinical_metrics: {
                     acaRatio: acaRounded,
+                    acaInterpretation: acaInterp,
                     ipd: ipd_mm,
                     phoriaDist: hd,
                     phoriaNear: hn,

@@ -26,6 +26,7 @@ class VergenceTrackerGame extends BinocularGameEngine {
         // --- Trạng thái trò chơi ---
         this.round = 1;
         this.maxRounds = 4;
+        this.level = 1; // Level đo 1..10 — ảnh hưởng tốc độ tách khối
         this.mode = 'Base-Out'; // Bắt đầu bằng Hội tụ
         this.splitDistance = 0;
         this.speed = 0.15; // Tách 0.15px mỗi frame (Giảm tốc độ để mắt tái dung hợp)
@@ -44,8 +45,13 @@ class VergenceTrackerGame extends BinocularGameEngine {
     /**
      * Bắt đầu trò chơi
      * Gọi super.start(), ẩn chuột, lắng nghe sự kiện bàn phím
+     * @param {Object} config - { level } từ Lobby (M3 Level 1..10)
      */
-    start() {
+    start(config = {}) {
+        // Level chỉ đổi TỐC ĐỘ tách khối (không khóa tiến trình): M3 là bài đo
+        // dự trữ hợp thị, bác sĩ cần chọn được mọi mức.
+        this.level = Math.max(1, Math.min(10, parseInt(config && config.level, 10) || 1));
+        this.speed = 0.08 + (this.level - 1) * (0.22 / 9); // 0.08 → 0.30 px/frame
         super.start();
         this.canvas.style.cursor = 'none';
         window.addEventListener('keydown', this.handleSpacebar);
@@ -143,7 +149,9 @@ class VergenceTrackerGame extends BinocularGameEngine {
 
         // Tính Lăng kính hiện tại và hiển thị HUD
         const currentDiopters = this.pixelsToDiopter(this.splitDistance * 2);
-        ctx.fillText('Nhu cầu vận nhãn: ' + currentDiopters.toFixed(1) + ' Δ', 15, 65);
+        ctx.fillText('Nhu cầu vận nhãn: ' + currentDiopters.toFixed(1) + ' Δ', 20, 80);
+        ctx.font = 'bold 16px Arial, sans-serif';
+        ctx.fillText(`Cấp độ: ${this.level}/10`, 20, 110);
 
         // Hiển thị thông báo trạng thái nghỉ (đang định thị)
 
@@ -152,7 +160,7 @@ class VergenceTrackerGame extends BinocularGameEngine {
         ctx.font = '12px Arial, sans-serif';
         const pxMm = this.calibration?.pixelsPerMm ? this.calibration.pixelsPerMm.toFixed(2) : 'N/A';
         const dist = this.calibration?.viewingDistanceCm || 'N/A';
-        ctx.fillText(`[Hardware: ${pxMm} px/mm | Khoảng cách: ${dist} cm]`, 15, 85);
+        ctx.fillText(`[Hardware: ${pxMm} px/mm | Khoảng cách: ${dist} cm]`, 20, 138);
 
         // Text hướng dẫn mờ ở góc phải
         ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
@@ -210,7 +218,8 @@ class VergenceTrackerGame extends BinocularGameEngine {
         // Đóng gói dữ liệu đo lường
         this.sessionMetrics.customData = { 
             avgBaseOut: parseFloat(avgBO.toFixed(1)), 
-            avgBaseIn: parseFloat(avgBI.toFixed(1)) 
+            avgBaseIn: parseFloat(avgBI.toFixed(1)),
+            level: this.level
         };
         
         // Kết thúc session (Hệ thống sẽ tự kích hoạt Global Modal qua event)

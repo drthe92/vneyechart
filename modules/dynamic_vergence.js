@@ -14,6 +14,8 @@
  * Module id = 'dynamic-vergence'
  */
 
+import { getValidPxPerMm } from '../js/calibration.js';
+
 // ================================================================
 //  Constants
 // ================================================================
@@ -40,16 +42,16 @@ const TEST_LETTERS = ['E', 'T', 'V'];
 const dynamicVergence = {
   id: 'dynamic-vergence',
   label: 'Biên độ Hợp thị Động',
-  customControls: true, 
+  customControls: true,
   steps: ['test'],
 
   _board: null,
-  _redLayer: null,   
-  _cyanLayer: null,  
+  _redLayer: null,
+  _cyanLayer: null,
 
   _currentPrism: 0,
   _direction: 'BO', // 'BO' (Base-Out/Quy tụ) hoặc 'BI' (Base-In/Phân kỳ)
-  
+
   _stepIndex: 0,
   _results: {},
 
@@ -58,14 +60,15 @@ const dynamicVergence = {
 
   _calcChannelOffset() {
     const cal = window.__calibrator;
-    if (!cal || cal.pxPerMm <= 0) return 0;
+    const pxPerMm = getValidPxPerMm();
+    if (!pxPerMm) return 0;
 
-    const distanceM = cal.distanceM > 0 ? cal.distanceM : 1.0; 
-    
+    const distanceM = cal && cal.distanceM > 0 ? cal.distanceM : 1.0;
+
     // 1 Prism (Δ) = 10mm lệch tại 1m
     const totalDeviationMm = this._currentPrism * 10 * distanceM;
-    const totalDeviationPx = totalDeviationMm * cal.pxPerMm;
-    
+    const totalDeviationPx = totalDeviationMm * pxPerMm;
+
     return totalDeviationPx / 2; // Chia đôi lượng tịnh tiến cho 2 mắt
   },
 
@@ -152,7 +155,7 @@ const dynamicVergence = {
 
       <div style="flex-grow: 1;">
         <div style="font-size: 14px; font-weight: bold; color: #555; margin-bottom: 12px;">KẾT QUẢ ĐO LƯỜNG:</div>
-        
+
         <div style="margin-bottom: 10px; padding: 10px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid #f1c40f;">
           <div style="display: flex; justify-content: space-between;">
             <span style="font-weight: 600;">Điểm Mờ (Blur):</span>
@@ -160,7 +163,7 @@ const dynamicVergence = {
           </div>
           <div style="font-size: 11px; color: #7f8c8d; margin-top: 4px; line-height: 1.3;">Hình bắt đầu nhòe (Bệnh nhân mất khả năng dung hợp tinh vi).</div>
         </div>
-        
+
         <div style="margin-bottom: 10px; padding: 10px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid #e74c3c;">
           <div style="display: flex; justify-content: space-between;">
             <span style="font-weight: 600;">Điểm Vỡ (Break):</span>
@@ -168,7 +171,7 @@ const dynamicVergence = {
           </div>
           <div style="font-size: 11px; color: #7f8c8d; margin-top: 4px; line-height: 1.3;">Thấy 2 hình tách rời (Mất hoàn toàn dung hợp thô, xuất hiện song thị).</div>
         </div>
-        
+
         <div style="margin-bottom: 15px; padding: 10px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid #2ecc71;">
           <div style="display: flex; justify-content: space-between;">
             <span style="font-weight: 600;">Phục Hồi (Rec):</span>
@@ -199,7 +202,7 @@ const dynamicVergence = {
         background: #28a745; color: white; border: none; border-radius: 8px;
         cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.15); display: none; margin-top: 15px;
       ">Lưu & Hoàn thành</button>
-      
+
       <button id="dv-reset-btn" style="
         width: 100%; padding: 10px; font-size: 13px; font-weight: 600;
         background: transparent; color: #666; border: 1px solid #ccc; border-radius: 8px;
@@ -214,7 +217,7 @@ const dynamicVergence = {
     document.getElementById('btn-inc-prism').addEventListener('click', () => this._adjustPrism(1));
     document.getElementById('btn-toggle-dir').addEventListener('click', () => this._toggleDirection());
     document.getElementById('btn-record-step').addEventListener('click', () => this._recordStep());
-    
+
     // Các nút chức năng
     document.getElementById('dv-save-btn').addEventListener('click', () => this._dispatchResult());
     document.getElementById('dv-reset-btn').addEventListener('click', () => this._resetTest());
@@ -224,7 +227,7 @@ const dynamicVergence = {
     const pVal = document.getElementById('dv-prism-val');
     const toggleBtn = document.getElementById('btn-toggle-dir');
     const recordBtn = document.getElementById('btn-record-step');
-    
+
     if (pVal) pVal.textContent = `${this._currentPrism}Δ`;
     if (toggleBtn) {
       toggleBtn.textContent = this._direction === 'BO' ? '[Space] Đổi: Đáy Ngoài (BO)' : '[Space] Đổi: Đáy Trong (BI)';
@@ -267,14 +270,14 @@ const dynamicVergence = {
 
   _toggleDirection() {
     this._direction = this._direction === 'BO' ? 'BI' : 'BO';
-    this._currentPrism = 0; 
+    this._currentPrism = 0;
     this._updateLayers();
     this._updateHUD();
   },
 
   _recordStep() {
     if (this._stepIndex >= RECORD_STEPS.length) return;
-    
+
     const stepName = RECORD_STEPS[this._stepIndex];
     this._results[stepName] = this._currentPrism;
     this._stepIndex++;
@@ -287,13 +290,13 @@ const dynamicVergence = {
     this._results = {};
     const saveBtn = document.getElementById('dv-save-btn');
     const recordBtn = document.getElementById('btn-record-step');
-    
+
     if (saveBtn) saveBtn.style.display = 'none';
     if (recordBtn) {
       recordBtn.style.background = '#0056b3';
       recordBtn.style.cursor = 'pointer';
     }
-    
+
     this._updateLayers();
     this._updateHUD();
   },
@@ -317,12 +320,32 @@ const dynamicVergence = {
   _showCalibrationWarning() {
     this._board.innerHTML = `
       <div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #f8f9fa;">
-        <div style="text-align: center; background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 500px;">
+        <div style="text-align: center; background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 520px;">
           <h2 style="color: #d32f2f; margin-bottom: 15px;">⚠️ Yêu Cầu Hiệu Chuẩn</h2>
-          <p style="color: #555; line-height: 1.6;">Bài test Hợp thị Động yêu cầu đo lường kích thước pixel (PPD) và khoảng cách khám để tính toán chính xác lượng Lăng kính (Prism Diopters).</p>
+          <p style="color: #555; line-height: 1.6; margin-bottom: 22px;">Bài test Hợp thị Động yêu cầu đo lường kích thước pixel (PPD) và khoảng cách khám để tính toán chính xác lượng Lăng kính (Prism Diopters).</p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            <button id="dv-warn-back" style="padding: 10px 18px; border: 1px solid #ccc; background: #fff; color: #444; border-radius: 6px; font-weight: 600; cursor: pointer;">← Đóng (ESC)</button>
+            <button id="dv-warn-calib" style="padding: 10px 18px; border: none; background: #0056b3; color: #fff; border-radius: 6px; font-weight: 700; cursor: pointer;">▶ Hiệu chỉnh ngay</button>
+          </div>
         </div>
       </div>
     `;
+
+    const backBtn = document.getElementById('dv-warn-back');
+    if (backBtn) backBtn.addEventListener('click', () => document.dispatchEvent(new CustomEvent('app:back')));
+    const calibBtn = document.getElementById('dv-warn-calib');
+    if (calibBtn) calibBtn.addEventListener('click', () => {
+      if (window.__ccCal && typeof window.__ccCal.showModal === 'function') window.__ccCal.showModal();
+      else if (window.__calibrator && typeof window.__calibrator.showModal === 'function') window.__calibrator.showModal();
+    });
+
+    this._boundWarnKeydown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        document.dispatchEvent(new CustomEvent('app:back'));
+      }
+    };
+    document.addEventListener('keydown', this._boundWarnKeydown);
   },
 
   _onKeydown(e) {
@@ -335,7 +358,7 @@ const dynamicVergence = {
         e.preventDefault();
         this._adjustPrism(1);
         break;
-      case ' ': 
+      case ' ':
         e.preventDefault();
         this._toggleDirection();
         break;
@@ -356,8 +379,7 @@ const dynamicVergence = {
     this._board = document.getElementById('display-board');
     if (!this._board) return;
 
-    const cal = window.__calibrator;
-    if (!cal || cal.pxPerMm <= 0) {
+    if (!getValidPxPerMm()) {
       this._showCalibrationWarning();
       return;
     }
@@ -376,13 +398,15 @@ const dynamicVergence = {
 
   cleanup() {
     if (this._boundKeydown) document.removeEventListener('keydown', this._boundKeydown);
+    if (this._boundWarnKeydown) document.removeEventListener('keydown', this._boundWarnKeydown);
     if (this._boundWheel) document.removeEventListener('wheel', this._boundWheel);
 
     this._boundKeydown = null;
+    this._boundWarnKeydown = null;
     this._boundWheel = null;
     this._redLayer = null;
     this._cyanLayer = null;
-    
+
     if (this._board) {
       this._board.innerHTML = '';
       this._board.style.backgroundColor = '';

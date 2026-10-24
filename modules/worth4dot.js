@@ -135,7 +135,8 @@ const worth4dot = {
         </div>
 
         <div style="font-size: 12.5px; color: #444; line-height: 1.4; margin-bottom: 8px; flex-grow: 1;">
-          <strong>Chỉ định:</strong> Mắt phải đeo kính Đỏ, mắt trái đeo kính Xanh. Báo cáo <strong>số lượng</strong> và <strong>hình dạng</strong> các khối đen nhìn thấy.
+          <strong>Chỉ định:</strong> Mắt phải đeo kính Đỏ, mắt trái đeo kính Xanh. Báo cáo <strong>số lượng</strong> các khối đen nhìn thấy.
+          <div style="font-size:11px;color:#666;margin-top:4px;">Trên = OD · Hai bên = OS · Dưới = cả 2 mắt</div>
           
           <div style="background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 8px; margin-top: 8px;">
             <div style="font-size: 11px; font-weight: bold; color: #666; margin-bottom: 4px;">ĐIỀU KHIỂN BÀN PHÍM</div>
@@ -162,7 +163,7 @@ const worth4dot = {
             border-radius: 4px;
             text-align: left;
           ">Hợp thị (4 hình)</button>
-          <button class="w4d-res-btn" data-res="Ức chế Mắt Phải (3 hình xanh)" style="
+          <button class="w4d-res-btn" data-res="Ức chế Mắt Phải (OD) – 3 hình (mất hình trên)" style="
             display: block;
             width: 100%;
             box-sizing: border-box;
@@ -174,8 +175,8 @@ const worth4dot = {
             background: #fff;
             border-radius: 4px;
             text-align: left;
-          ">Ức chế Mắt Phải (3 hình xanh)</button>
-          <button class="w4d-res-btn" data-res="Ức chế Mắt Trái (2 hình đỏ)" style="
+          ">Ức chế Mắt Phải (OD) – 3 hình (mất hình trên)</button>
+          <button class="w4d-res-btn" data-res="Ức chế Mắt Trái (OS) – 2 hình (mất 2 hình bên)" style="
             display: block;
             width: 100%;
             box-sizing: border-box;
@@ -187,7 +188,7 @@ const worth4dot = {
             background: #fff;
             border-radius: 4px;
             text-align: left;
-          ">Ức chế Mắt Trái (2 hình đỏ)</button>
+          ">Ức chế Mắt Trái (OS) – 2 hình (mất 2 hình bên)</button>
           <button class="w4d-res-btn" data-res="Song thị (5 hình)" style="
             display: block;
             width: 100%;

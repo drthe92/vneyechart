@@ -13,6 +13,8 @@
  * Module id = 'schober-heterophoria'
  */
 
+import { getValidPxPerMm } from '../js/calibration.js';
+
 // ================================================================
 //  Constants
 // ================================================================
@@ -126,7 +128,7 @@ const schoberTest = {
         ">👁️ Bắt Đầu Test (Ẩn Giao Diện)</button>
 
         <div style="font-size: 13px; font-weight: bold; color: #555; margin-bottom: 8px;">KẾT QUẢ ĐO LƯỜNG (Δ):</div>
-        
+
         <!-- TRẠNG THÁI MẮT -->
         <div style="margin-bottom: 10px; padding: 10px; background: #e8f4f8; border-radius: 6px; border: 1px solid #bce0fd;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px;">
@@ -146,7 +148,7 @@ const schoberTest = {
             <span id="schober-dir-h" style="font-size: 13px; font-weight: bold; color: #3498db;">Chính thị</span>
           </div>
         </div>
-        
+
         <div style="margin-bottom: 10px; padding: 12px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid #e67e22;">
           <div style="font-size: 11px; color: #7f8c8d; font-weight: bold; margin-bottom: 4px;">ĐỘ LỆCH ĐỨNG (VERTICAL)</div>
           <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -179,9 +181,9 @@ const schoberTest = {
     document.getElementById('btn-start-test').addEventListener('click', () => this._startTest());
     document.getElementById('btn-lock-res').addEventListener('click', () => this._lockResult());
     document.getElementById('schober-reset-btn').addEventListener('click', () => this._resetTest());
-    document.getElementById('btn-toggle-inv').addEventListener('click', () => { 
-      this._isInverted = !this._isInverted; 
-      this._draw(); 
+    document.getElementById('btn-toggle-inv').addEventListener('click', () => {
+      this._isInverted = !this._isInverted;
+      this._draw();
     });
 
     this._resizeCanvas();
@@ -278,11 +280,11 @@ const schoberTest = {
     ctx.lineWidth = 4;
     const outerR = Math.min(cx, cy) * 0.4;
     const innerR = Math.min(cx, cy) * 0.2;
-    
+
     ctx.beginPath();
     ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
     ctx.stroke();
-    
+
     ctx.beginPath();
     ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
     ctx.stroke();
@@ -290,15 +292,15 @@ const schoberTest = {
     // Chữ thập dành cho Mắt đo lác
     const crossX = cx + this._offsetX;
     const crossY = cy + this._offsetY;
-    
+
     ctx.strokeStyle = this._isInverted ? getTargetLeftEyeColor() : getTargetRightEyeColor();
     ctx.lineWidth = 4;
-    
+
     ctx.beginPath();
     ctx.moveTo(crossX - CROSSHAIR_SIZE, crossY);
     ctx.lineTo(crossX + CROSSHAIR_SIZE, crossY);
     ctx.stroke();
-    
+
     ctx.beginPath();
     ctx.moveTo(crossX, crossY - CROSSHAIR_SIZE);
     ctx.lineTo(crossX, crossY + CROSSHAIR_SIZE);
@@ -315,7 +317,7 @@ const schoberTest = {
 
     const elFixEye = document.getElementById('schober-fixing-eye');
     const elDevEye = document.getElementById('schober-deviating-eye');
-    
+
     const elPrismH = document.getElementById('schober-prism-h');
     const elDirH = document.getElementById('schober-dir-h');
     const elPrismV = document.getElementById('schober-prism-v');
@@ -350,7 +352,7 @@ const schoberTest = {
       } else {
         // Tọa độ Y Canvas: đi xuống (+)
         // Bệnh nhân đẩy chữ thập lên trên (-) -> Nhãn cầu thực tế lác lên trên (Hyper).
-        const isHyper = this._offsetY < 0; 
+        const isHyper = this._offsetY < 0;
         elDirV.textContent = isHyper ? `${devEyeName}: Lác Lên (Hyper)` : `${devEyeName}: Lác Xuống (Hypo)`;
         elDirV.style.color = isHyper ? "#8e44ad" : "#e67e22";
       }
@@ -359,12 +361,13 @@ const schoberTest = {
 
   _calcPrismDiopter(pixelOffset) {
     const cal = window.__calibrator;
-    if (!cal || cal.pxPerMm <= 0) return 0;
-    
-    const distanceM = cal.distanceM > 0 ? cal.distanceM : 3.0; 
-    const offsetMm = pixelOffset / cal.pxPerMm;
+    const pxPerMm = getValidPxPerMm();
+    if (!pxPerMm) return 0;
+
+    const distanceM = cal && cal.distanceM > 0 ? cal.distanceM : 3.0;
+    const offsetMm = pixelOffset / pxPerMm;
     const offsetCm = offsetMm / 10.0;
-    return offsetCm / distanceM; 
+    return offsetCm / distanceM;
   },
 
   _lockResult() {
@@ -407,7 +410,7 @@ const schoberTest = {
     this._offsetY = 0;
     this._isLocked = false;
     this._testActive = false;
-    
+
     const btnLock = document.getElementById('btn-lock-res');
     const btnReset = document.getElementById('schober-reset-btn');
     const btnStart = document.getElementById('btn-start-test');
@@ -427,12 +430,32 @@ const schoberTest = {
     const board = document.getElementById('display-board');
     board.innerHTML = `
       <div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #f8f9fa;">
-        <div style="text-align: center; background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 500px;">
+        <div style="text-align: center; background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 520px;">
           <h2 style="color: #d32f2f; margin-bottom: 15px;">⚠️ Yêu Cầu Hiệu Chuẩn</h2>
-          <p style="color: #555; line-height: 1.6;">Module Schober yêu cầu đo lường kích thước pixel (PPD) và khoảng cách khám để tính toán chính xác Lăng kính (Prism Diopters).</p>
+          <p style="color: #555; line-height: 1.6; margin-bottom: 22px;">Module Schober yêu cầu đo lường kích thước pixel (PPD) và khoảng cách khám để tính toán chính xác Lăng kính (Prism Diopters).</p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            <button id="schober-warn-back" style="padding: 10px 18px; border: 1px solid #ccc; background: #fff; color: #444; border-radius: 6px; font-weight: 600; cursor: pointer;">← Đóng (ESC)</button>
+            <button id="schober-warn-calib" style="padding: 10px 18px; border: none; background: #0056b3; color: #fff; border-radius: 6px; font-weight: 700; cursor: pointer;">▶ Hiệu chỉnh ngay</button>
+          </div>
         </div>
       </div>
     `;
+
+    const backBtn = document.getElementById('schober-warn-back');
+    if (backBtn) backBtn.addEventListener('click', () => document.dispatchEvent(new CustomEvent('app:back')));
+    const calibBtn = document.getElementById('schober-warn-calib');
+    if (calibBtn) calibBtn.addEventListener('click', () => {
+      if (window.__ccCal && typeof window.__ccCal.showModal === 'function') window.__ccCal.showModal();
+      else if (window.__calibrator && typeof window.__calibrator.showModal === 'function') window.__calibrator.showModal();
+    });
+
+    this._boundWarnKeydown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        document.dispatchEvent(new CustomEvent('app:back'));
+      }
+    };
+    document.addEventListener('keydown', this._boundWarnKeydown);
   },
 
   _onKeydown(e) {
@@ -445,18 +468,18 @@ const schoberTest = {
         case 'ArrowDown': e.preventDefault(); this._offsetY += MOVEMENT_STEP; updated = true; break;
         case 'ArrowLeft': e.preventDefault(); this._offsetX -= MOVEMENT_STEP; updated = true; break;
         case 'ArrowRight': e.preventDefault(); this._offsetX += MOVEMENT_STEP; updated = true; break;
-        case ' ': 
-          e.preventDefault(); 
-          this._isInverted = !this._isInverted; 
-          updated = true; 
+        case ' ':
+          e.preventDefault();
+          this._isInverted = !this._isInverted;
+          updated = true;
           break;
-        case 'Enter': 
-          e.preventDefault(); 
-          this._endTest(true); 
+        case 'Enter':
+          e.preventDefault();
+          this._endTest(true);
           return;
-        case 'Escape': 
-          e.preventDefault(); 
-          this._endTest(false); 
+        case 'Escape':
+          e.preventDefault();
+          this._endTest(false);
           return;
       }
       if (updated) this._draw();
@@ -473,8 +496,7 @@ const schoberTest = {
   },
 
   render(idx) {
-    const cal = window.__calibrator;
-    if (!cal || cal.pxPerMm <= 0) {
+    if (!getValidPxPerMm()) {
       this._showCalibrationWarning();
       return;
     }
@@ -497,13 +519,15 @@ const schoberTest = {
     }
 
     if (this._boundKeydown) document.removeEventListener('keydown', this._boundKeydown);
+    if (this._boundWarnKeydown) document.removeEventListener('keydown', this._boundWarnKeydown);
     if (this._boundResize) window.removeEventListener('resize', this._boundResize);
-    
+
     this._boundKeydown = null;
+    this._boundWarnKeydown = null;
     this._boundResize = null;
     this._canvas = null;
     this._ctx = null;
-    
+
     const board = document.getElementById('display-board');
     if (board) {
       board.innerHTML = '';

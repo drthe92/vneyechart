@@ -26,7 +26,8 @@
             title: "3. Các Module Chuyên biệt",
             items: [
                 ["m06_divergence.html", "Module 6: Mở rộng Phân kỳ (Base-In)"],
-                ["m13_convergence.html", "Module 13: Mở rộng Hội tụ (Base-Out)"]
+                ["m13_convergence.html", "Module 13: Mở rộng Hội tụ (Base-Out)"],
+                ["okn_clinical_guide.html", "Nghiệm pháp OKN Test (Nhãn khoa Nhi & Thần kinh Nhãn khoa)"]
             ]
         },
         {

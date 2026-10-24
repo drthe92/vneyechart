@@ -155,6 +155,7 @@ const pelliRobson = {
   _wheelHandler: null,
   _touchStartHandler: null,
   _touchEndHandler: null,
+  _scoreState: null,
 
   _getLetters() {
     if (this._letters) return this._letters;
@@ -204,6 +205,7 @@ const pelliRobson = {
 
     const parts = [];
 
+    parts.push('<div class="pelli-scroll-wrap" style="width:100%;height:100%;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-bottom:12px;box-sizing:border-box;">');
     parts.push('<div class="pelli-title">Pelli‑Robson Contrast Sensitivity Chart</div>');
     parts.push(`<div class="pelli-subtitle">Slide ${index + 1} / 4 — Cố định Tần số không gian (0.5 - 1 cpd) — Khoảng cách 0.9m</div>`);
 
@@ -236,14 +238,44 @@ const pelliRobson = {
     parts.push('</div>');
 
     parts.push('<div class="pelli-nav" style="text-align: center; margin-top: 20px;">');
-    parts.push(`  <button class="ishihara-nav-btn" id="pelliPrev" ${index === 0 ? 'disabled' : ''}>❮ Trước</button>`);
-    parts.push(`  <button class="ishihara-nav-btn" id="pelliNext" ${index === 3 ? 'disabled' : ''}>Sau ❯</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="pelliPrev" ${index === 0 ? 'disabled' : ''}>← Trước</button>`);
+    parts.push(`  <button class="ishihara-nav-btn" id="pelliNext" ${index === 3 ? 'disabled' : ''}>Sau →</button>`);
     parts.push('</div>');
     parts.push('<div style="text-align: center; margin-top: 10px; font-size: 0.85rem; color: #888;">(Hỗ trợ: Phím Mũi tên, Con lăn chuột, Vuốt cảm ứng)</div>');
+
+    // ===== CHẤM ĐIỂM TỪNG CHỮ (0.05 LogCS) =====
+    const pid = localStorage.getItem('currentPatientId') || 'anonymous';
+    if (this._scoreStatePid !== pid) {
+      this._scoreState = null;
+      this._scoreStatePid = pid;
+    }
+    const st = this._scoreState || (this._scoreState = { tripletIdx: null, correct: 2, age: this._defaultAge() });
+    const tripletOptions = LogCS_VALUES.map((v, i) => `<option value="${i}" ${st.tripletIdx === i ? 'selected' : ''}>LogCS ${v.toFixed(2)}</option>`).join('');
+    parts.push(`
+      <div id="pelli-score-panel" style="margin:14px auto 0;width:min(760px,96%);background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-family:'Segoe UI',system-ui,sans-serif;">
+        <span style="font-size:0.82rem;font-weight:700;color:#334155;">Chấm bộ 3 chữ cuối cùng:</span>
+        <select id="pelli-triplet" style="padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a;font-weight:600;">
+          <option value="">— Chọn —</option>
+          ${tripletOptions}
+        </select>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <button type="button" id="pelli-correct-minus" style="width:34px;height:34px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-weight:800;cursor:pointer;">−</button>
+          <span id="pelli-correct-val" style="min-width:42px;text-align:center;font-weight:800;color:#0f172a;">${st.correct}/3</span>
+          <button type="button" id="pelli-correct-plus" style="width:34px;height:34px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-weight:800;cursor:pointer;">+</button>
+        </div>
+        <label style="font-size:0.8rem;font-weight:600;color:#334155;">Tuổi
+          <input id="pelli-age" type="number" min="5" max="100" step="1" value="${st.age ?? ''}" style="width:64px;padding:6px 7px;border:1px solid #cbd5e1;border-radius:7px;margin-left:4px;">
+        </label>
+        <div id="pelli-score-result" style="font-size:0.82rem;font-weight:700;color:#475569;"></div>
+        <button type="button" id="pelli-save" style="padding:9px 16px;border:none;border-radius:8px;background:#15803d;color:#fff;font-weight:700;cursor:pointer;">💾 Lưu kết quả</button>
+      </div>
+    `);
+    parts.push('</div>');
 
     board.innerHTML = parts.join('');
 
     this._wireEvents(index);
+    this._wireScorePanel();
   },
 
   _wireEvents(currentIndex) {
@@ -266,6 +298,116 @@ const pelliRobson = {
     // Note: Keyboard and wheel events are now handled by UniversalInput
     // NEXT/PREV actions will be handled by the main.js event listeners
     // This module only needs button click handlers for its internal navigation
+  },
+
+  _defaultAge() {
+    try {
+      const yob = parseInt(localStorage.getItem('currentPatientYob'), 10);
+      if (yob > 1900 && yob <= new Date().getFullYear()) return new Date().getFullYear() - yob;
+      const age = parseInt(localStorage.getItem('currentPatientAge'), 10);
+      if (age > 0 && age < 120) return age;
+    } catch (e) { /* ignore */ }
+    return null;
+  },
+
+  _wireScorePanel() {
+    const sel = document.getElementById('pelli-triplet');
+    const minus = document.getElementById('pelli-correct-minus');
+    const plus = document.getElementById('pelli-correct-plus');
+    const ageEl = document.getElementById('pelli-age');
+    const save = document.getElementById('pelli-save');
+    if (!sel || !minus || !plus || !save) return;
+
+    const st = this._scoreState;
+    sel.addEventListener('change', () => {
+      st.tripletIdx = sel.value === '' ? null : parseInt(sel.value, 10);
+      this._updatePelliScore();
+    });
+    minus.addEventListener('click', () => {
+      st.correct = Math.max(0, st.correct - 1);
+      this._updatePelliScore();
+    });
+    plus.addEventListener('click', () => {
+      st.correct = Math.min(3, st.correct + 1);
+      this._updatePelliScore();
+    });
+    ageEl.addEventListener('input', () => {
+      const v = parseInt(ageEl.value, 10);
+      st.age = (!isNaN(v) && v >= 5 && v <= 100) ? v : null;
+      this._updatePelliScore();
+    });
+    save.addEventListener('click', () => this._savePelliScore());
+
+    this._updatePelliScore();
+  },
+
+  _updatePelliScore() {
+    const st = this._scoreState;
+    const out = document.getElementById('pelli-score-result');
+    const val = document.getElementById('pelli-correct-val');
+    const save = document.getElementById('pelli-save');
+    if (!st || !out) return;
+    if (val) val.textContent = `${st.correct}/3`;
+
+    if (st.tripletIdx === null || st.tripletIdx === undefined || isNaN(st.tripletIdx)) {
+      out.textContent = 'Chọn bộ ba cuối cùng đọc được để tính LogCS.';
+      out.style.color = '#64748b';
+      if (save) { save.disabled = true; save.style.background = '#94a3b8'; save.style.cursor = 'not-allowed'; }
+      this._lastPelli = null;
+      return;
+    }
+
+    const base = LogCS_VALUES[st.tripletIdx] ?? 0;
+    const score = Math.max(0, Math.min(2.25, base + (st.correct - 2) * 0.05));
+    const age = st.age;
+    const ref = age === null || age === undefined ? 1.80 : (age >= 60 ? 1.65 : (age >= 50 ? 1.75 : 1.80));
+    let assessment;
+    let color;
+    if (score < 1.50) {
+      assessment = '⚠️ Suy giảm độ nhạy tương phản (< 1.50 LogCS)';
+      color = '#b91c1c';
+    } else if (score < ref) {
+      assessment = `Dưới ngưỡng tham chiếu theo tuổi (≥ ${ref.toFixed(2)} LogCS)`;
+      color = '#b45309';
+    } else {
+      assessment = `Trong giới hạn bình thường (≥ ${ref.toFixed(2)} LogCS)`;
+      color = '#15803d';
+    }
+    out.innerHTML = `LogCS: <strong style="font-size:1.05rem;color:#0f172a;">${score.toFixed(2)}</strong> · ${assessment}`;
+    out.style.color = color;
+    if (save) { save.disabled = false; save.style.background = '#15803d'; save.style.cursor = 'pointer'; }
+
+    this._lastPelli = {
+      tripletIdx: st.tripletIdx,
+      base,
+      correct: st.correct,
+      score: parseFloat(score.toFixed(2)),
+      age,
+      ref,
+      assessment,
+    };
+  },
+
+  _savePelliScore() {
+    const p = this._lastPelli;
+    if (!p) return;
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', {
+      detail: {
+        test_type: 'Retina Pelli-Robson',
+        clinical_metrics: {
+          'LogCS': p.score.toFixed(2),
+          'Bộ ba cuối (LogCS nền)': p.base.toFixed(2),
+          'Số chữ đúng': `${p.correct}/3`,
+          'Tuổi': p.age ?? 'N/A',
+          'Ngưỡng tham chiếu': `≥ ${p.ref.toFixed(2)} LogCS`,
+          'Nhận định': p.assessment,
+        },
+      },
+      bubbles: true,
+    }));
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast(`Đã lưu Pelli-Robson ${p.score.toFixed(2)} LogCS.`, 'success');
+    }
   },
 
   cleanup() {

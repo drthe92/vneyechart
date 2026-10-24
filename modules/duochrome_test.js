@@ -50,6 +50,7 @@ const duochromeModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
+    this._lastChoice = null;
     this._generateChartData();
     const rowsHtml = this._buildRowsHtml();
 
@@ -113,17 +114,95 @@ const duochromeModule = {
           width: 100%;
         }
       </style>
-      <div class="duo-container">
-        <div class="duo-half duo-red">
-          <div class="duo-label">ĐỎ</div>
-          <div class="duo-chart">${rowsHtml}</div>
+      <div style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0;">
+        <div class="duo-container" style="flex:1;min-height:0;">
+          <div class="duo-half duo-red">
+            <div class="duo-label">ĐỎ</div>
+            <div class="duo-chart">${rowsHtml}</div>
+          </div>
+          <div class="duo-half duo-green">
+            <div class="duo-label">XANH</div>
+            <div class="duo-chart">${rowsHtml}</div>
+          </div>
         </div>
-        <div class="duo-half duo-green">
-          <div class="duo-label">XANH</div>
-          <div class="duo-chart">${rowsHtml}</div>
+
+        <!-- Thanh ghi nhận nhanh + gợi ý chỉnh cầu -->
+        <div style="flex-shrink:0;background:#f8fafc;border-top:1px solid #cbd5e1;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-family:'Segoe UI',system-ui,sans-serif;">
+          <button type="button" class="duo-choice-btn" data-choice="red" style="padding:10px 16px;border:2px solid #dc2626;border-radius:9px;background:#fff;color:#b91c1c;font-weight:700;font-size:0.92rem;cursor:pointer;">🔴 Đỏ rõ hơn</button>
+          <button type="button" class="duo-choice-btn" data-choice="equal" style="padding:10px 16px;border:2px solid #0f766e;border-radius:9px;background:#fff;color:#0f766e;font-weight:700;font-size:0.92rem;cursor:pointer;">⚖️ Đỏ – Xanh rõ bằng nhau</button>
+          <button type="button" class="duo-choice-btn" data-choice="green" style="padding:10px 16px;border:2px solid #15803d;border-radius:9px;background:#fff;color:#166534;font-weight:700;font-size:0.92rem;cursor:pointer;">🟢 Xanh rõ hơn</button>
+          <button type="button" id="duo-save-btn" style="display:none;padding:10px 16px;border:none;border-radius:9px;background:#15803d;color:#fff;font-weight:700;font-size:0.92rem;cursor:pointer;">💾 Lưu kết quả</button>
         </div>
+        <div id="duo-suggestion" aria-live="polite" style="flex-shrink:0;min-height:34px;padding:4px 14px 10px;background:#f8fafc;border-top:1px dashed #e2e8f0;color:#475569;font-size:0.86rem;text-align:center;font-family:'Segoe UI',system-ui,sans-serif;"></div>
       </div>
     `;
+
+    this._bindChoices();
+  },
+
+  _bindChoices() {
+    const suggestion = document.getElementById('duo-suggestion');
+    const saveBtn = document.getElementById('duo-save-btn');
+    const choices = {
+      red: {
+        label: 'Đỏ rõ hơn',
+        text: '🔴 Đỏ rõ hơn → Tiêu điểm trước võng mạc (Nhược chỉnh cận / Quá chỉnh viễn). Gợi ý: thêm −0.25 D DS rồi kiểm tra lại.',
+      },
+      green: {
+        label: 'Xanh rõ hơn',
+        text: '🟢 Xanh rõ hơn → Tiêu điểm sau võng mạc (Quá chỉnh cận / Nhược chỉnh viễn). Gợi ý: thêm +0.25 D DS rồi kiểm tra lại.',
+      },
+      equal: {
+        label: 'Đỏ – Xanh rõ bằng nhau',
+        text: '⚖️ Đỏ – Xanh rõ bằng nhau → Đã cân bằng cầu tối ưu. Có thể lưu kết quả vào bệnh án.',
+      },
+    };
+
+    document.querySelectorAll('.duo-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.choice;
+        const data = choices[choice];
+        if (!data) return;
+        this._lastChoice = choice;
+        document.querySelectorAll('.duo-choice-btn').forEach((b) => {
+          const active = b === btn;
+          b.style.background = active ? '#e0f2fe' : '#fff';
+          b.style.boxShadow = active ? '0 0 0 3px rgba(59,130,246,0.25)' : 'none';
+        });
+        if (suggestion) suggestion.innerHTML = `<strong>${data.text}</strong>`;
+        if (saveBtn) saveBtn.style.display = choice === 'equal' ? 'inline-block' : 'none';
+      });
+    });
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => this._saveResult());
+    }
+  },
+
+  _saveResult() {
+    const choiceLabels = {
+      red: 'Đỏ rõ hơn',
+      green: 'Xanh rõ hơn',
+      equal: 'Đỏ – Xanh rõ bằng nhau',
+    };
+    const suggestions = {
+      red: 'Thêm −0.25 D DS (tiêu điểm trước võng mạc)',
+      green: 'Thêm +0.25 D DS (tiêu điểm sau võng mạc)',
+      equal: 'Đã cân bằng cầu tối ưu',
+    };
+    const choice = this._lastChoice || 'equal';
+    const payload = {
+      test_type: 'Duochrome (Red-Green)',
+      clinical_metrics: {
+        'Kết quả': choiceLabels[choice] || choice,
+        'Gợi ý chỉnh cầu': suggestions[choice] || '',
+        'Trạng thái': choice === 'equal' ? 'Đã cân bằng' : 'Cần chỉnh cầu và kiểm tra lại',
+      },
+    };
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast('Đã lưu kết quả Duochrome vào bệnh án.', 'success');
+    }
   },
 
   // ================================================================
@@ -208,6 +287,7 @@ const duochromeModule = {
 
   cleanup() {
     this._chartData = [];
+    this._lastChoice = null;
   },
 
   randomize() {

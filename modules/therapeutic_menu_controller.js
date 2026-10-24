@@ -71,6 +71,11 @@ class TherapeuticMenuController {
                             { value: 'L', label: 'Mắt trái', selected: false }
                         ],
                         help: 'Mắt nhược thị nhận tín hiệu đầy đủ (hạt rơi); mắt lành bị giảm tín hiệu (thanh hứng mờ dần). Mặc định R = hành vi hiện tại.'
+                    },
+                    {
+                        id: 'catch-fellow-contrast', key: 'fellowContrast', label: 'Tương phản mắt lành', type: 'range',
+                        min: 15, max: 100, step: 5, value: 30, numeric: true,
+                        help: 'Mức tương phản khởi đầu của thanh hứng (mắt lành) trên nền trắng. 15–30% giúp phá ức chế mạnh hơn; 100% = tương phản đầy đủ. Trong phiên, cầu thang thích ứng vẫn tự tăng/giảm.'
                     }
                 ],
                 mandatoryWarning: '⚠️ CẢNH BÁO: Đeo kính Đỏ-Lục Lam (Mắt phải ĐỎ / Mắt trái XANH) trước khi chơi.'
@@ -101,6 +106,11 @@ class TherapeuticMenuController {
                             { value: 'L', label: 'Mắt trái', selected: false }
                         ],
                         help: 'Mắt nhược thị nhận khung đích đầy đủ; mắt lành điều khiển khối kéo. Mặc định R = hành vi hiện tại.'
+                    },
+                    {
+                        id: 'align-fellow-contrast', key: 'fellowContrast', label: 'Tương phản mắt lành', type: 'range',
+                        min: 15, max: 100, step: 5, value: 30, numeric: true,
+                        help: 'Độ tương phản của khối kéo (mắt lành) trên nền trắng. Giảm xuống 15–30% để mắt nhược thị phải tham gia nhiều hơn; khung đích của mắt nhược thị luôn giữ 100%.'
                     }
                 ],
                 mandatoryWarning: '⚠️ CẢNH BÁO: Đeo kính Đỏ-Lục Lam (Mắt phải ĐỎ / Mắt trái XANH) trước khi chơi.'
@@ -116,7 +126,16 @@ class TherapeuticMenuController {
                 indication: 'Lác ngoài (Exotropia) ẩn, mỏi mắt khi học bài, lờ đờ.',
                 contraindication: 'Đang bị liệt cơ vận nhãn.',
                 gameplay: 'Nhìn tập trung để 2 khối màu chập thành 1. Khi 2 khối bị tách làm đôi (vỡ hình), bấm ngay phím SPACE.',
-                goal: 'Đạt mức dự trữ Hội tụ (Base-Out) ≥ 15 Δ và Phân kỳ (Base-In) ≥ 8 Δ.',
+                goal: 'Đo điểm vỡ dung hợp (break point) ở cả Hội tụ (BO) và Phân kỳ (BI). Level càng cao, tốc độ tách khối càng nhanh — dùng để đo dự trữ hợp thị chính xác hơn, không khóa theo tiến trình điều trị.',
+                settings: [
+                    {
+                        id: 'vergence-level', key: 'level', label: 'Cấp độ', type: 'levels',
+                        min: 1, max: 10,
+                        storageKey: 'vision-therapy-m3-max-level',
+                        unlockAll: true,
+                        help: 'M3 là bài ĐO dự trữ hợp thị: mọi Level 1–10 luôn chọn được. Level càng cao, tốc độ tách 2 khối càng nhanh (L1 ≈ 0,08 px/frame → L10 ≈ 0,30 px/frame) để đo break point sát hơn.'
+                    }
+                ],
                 mandatoryWarning: '⚠️ CẢNH BÁO: Đeo kính Đỏ-Lục Lam (Mắt phải ĐỎ / Mắt trái XANH) trước khi chơi.'
             },
             {
@@ -396,11 +415,11 @@ class TherapeuticMenuController {
                 icon: '🎢',
                 classRef: DichopticPursuitGame,
                 stage: 'Giai đoạn 3 · Hợp thị Vận động & Theo vết (Motor Oculomotor)',
-                parentTranslation: 'Rèn cho hai mắt biết "bám đuôi" một vật mượt mà không nhảy hình. Qua kính Đỏ-Lục Lam, não buộc phải dung hợp hai ảnh thành một đường ray sáng để Tàu luôn đi đúng vệt.',
+                parentTranslation: 'Rèn cho hai mắt biết "bám đuôi" một vật mượt mà không nhảy hình. Trên nền trắng, mắt nhược thị nhìn Tàu, mắt lành nhìn đường ray mờ hơn để buộc hai mắt phối hợp.',
                 medicalPurpose: 'Rèn luyện cử động nhãn cầu theo vết (Smooth Pursuit) kết hợp triệt tiêu ức chế vỏ não qua môi trường phân thị.',
                 indication: 'Hợp thị đã ổn định, cần tăng chất lượng vận nhãn theo vết (theo dõi vật động).',
                 contraindication: 'Động kinh ánh sáng (do đường ray nhấp nháy qua kính).',
-                gameplay: 'Di chuyển chuột / vuốt để lái Tàu Lục Lam bám sát đường ray Đỏ trôi dọc màn hình. Giữ Tàu trong băng đường ray càng lâu càng tốt.',
+                gameplay: 'Di chuyển chuột / vuốt để lái Tàu (màu của mắt nhược thị) bám sát đường ray (màu của mắt lành, giảm tương phản) trôi dọc màn hình. Giữ Tàu trong băng đường ray càng lâu càng tốt.',
                 goal: 'Chính xác bám đuôi > 85% (tàu nằm an toàn trong đường ray trên 85% thời lượng) để mở khóa Level kế tiếp.',
                 settings: [
                     {
@@ -408,6 +427,19 @@ class TherapeuticMenuController {
                         min: 1, max: 10,
                         storageKey: 'vision-therapy-m12-max-level',
                         help: 'Đường ray Rộng→Rất hẹp | Tốc độ Chậm→Siêu nhanh | Thoải→Chữ S→Zic-zac từ Level 7. Mỗi phiên 90 giây. Vượt > 85% để mở khóa Level tiếp theo.'
+                    },
+                    {
+                        id: 'pursuit-weak-eye', key: 'weakEye', label: 'Mắt nhược thị', numeric: false,
+                        options: [
+                            { value: 'R', label: 'Mắt phải (mặc định)', selected: true },
+                            { value: 'L', label: 'Mắt trái', selected: false }
+                        ],
+                        help: 'Mắt nhược thị nhận Tàu (mục tiêu cần bám); mắt lành nhận đường ray và bị giảm tương phản. Đổi nếu bệnh nhân nhược thị mắt trái.'
+                    },
+                    {
+                        id: 'pursuit-fellow-contrast', key: 'fellowContrast', label: 'Tương phản mắt lành', type: 'range',
+                        min: 15, max: 100, step: 5, value: 30, numeric: true,
+                        help: 'Độ tương phản của đường ray (mắt lành) trên nền trắng. 15–30% giúp phá ức chế; Tàu của mắt nhược thị luôn giữ 100%.'
                     }
                 ],
                 mandatoryWarning: '⚠️ BẮT BUỘC: ĐEO KÍNH ĐỎ (MẮT PHẢI) - LỤC LAM (MẮT TRÁI) TRONG SUỐT QUÁ TRÌNH TẬP.'
@@ -623,11 +655,16 @@ class TherapeuticMenuController {
                 } else {
                     stored = parseInt(localStorage.getItem(setting.storageKey || '') || '', 10);
                 }
-                const maxUnlocked = !isNaN(stored) ? Math.max(min, Math.min(max, stored)) : min;
+                const maxUnlocked = setting.unlockAll
+                    ? max
+                    : (!isNaN(stored) ? Math.max(min, Math.min(max, stored)) : min);
                 // [CẢI THIỆN SPLASH] Hiển thị trạng thái đang đồng bộ level từ máy chủ
                 const syncPending = window.__levelSyncPending === true;
                 // Ưu tiên Level đang được chọn trước đó trong phiên, mặc định = Level cao nhất đã mở khóa
-                const current = Math.max(min, Math.min(max, maxUnlocked));
+                // unlockAll (bài ĐO): mặc định Level 1 nếu chưa từng chọn; không tự nhảy lên 10.
+                const current = setting.unlockAll
+                    ? (isNaN(stored) ? min : Math.max(min, Math.min(max, stored)))
+                    : Math.max(min, Math.min(max, maxUnlocked));
 
                 let levelBtns = '';
                 for (let lv = min; lv <= max; lv++) {
@@ -646,6 +683,29 @@ class TherapeuticMenuController {
                         </div>
                         <input type="hidden" id="${setting.id}" value="${current}">
                         <p id="${setting.id}-pending" style="display:${syncPending ? 'block' : 'none'};font-size:12px;color:#fbbf24;margin:6px 0 0 0;text-align:center;">⏳ Đang đồng bộ cấp độ từ máy chủ...</p>
+                        <p style="font-size:12px;color:#64748b;margin:6px 0 0 0;">${setting.help || ''}</p>
+                    </div>
+                `;
+                continue;
+            }
+
+            // === THANH TRƯỢT (Range) — vd Tương phản mắt lành ===
+            if (setting.type === 'range') {
+                const min = setting.min ?? 0;
+                const max = setting.max ?? 100;
+                const step = setting.step ?? 1;
+                const val = setting.value ?? max;
+                html += `
+                    <div style="margin-bottom:12px;">
+                        <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#cbd5e1;margin-bottom:6px;" for="${setting.id}">
+                            <span>${setting.label}:</span>
+                            <output id="${setting.id}-out" style="font-weight:700;color:#7dd3fc;">${val}%</output>
+                        </label>
+                        <input type="range" id="${setting.id}" min="${min}" max="${max}" step="${step}" value="${val}"
+                               style="width:100%;accent-color:#3b82f6;cursor:pointer;">
+                        <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:2px;">
+                            <span>${min}%</span><span>${max}%</span>
+                        </div>
                         <p style="font-size:12px;color:#64748b;margin:6px 0 0 0;">${setting.help || ''}</p>
                     </div>
                 `;
@@ -796,13 +856,11 @@ class TherapeuticMenuController {
                     <!-- CỘT PHẢI (40%): ĐIỀU KHIỂN & HÀNH ĐỘNG (STICKY) -->
                     <div style="flex: 4; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-left: 10px;">
 
-                        <!-- FORM CÀI ĐẶT ĐỘNG (theo từng game) — Ẩn với M3 (không cần cấu hình) -->
-                        ${module.id !== 'vergence' ? `
+                        <!-- FORM CÀI ĐẶT ĐỘNG (theo từng game) -->
                         <div style="background: #1e293b; padding: 16px; border-radius: 8px;">
                             <h4 style="color: #38bdf8; margin: 0 0 10px 0; font-size: 14px;">⚙️ CÀI ĐẶT BÀI TẬP:</h4>
                             ${this.renderSettingsForm(module)}
                         </div>
-                        ` : ''}
 
                         <!-- CẢNH BÁO Y KHOA ĐỘNG -->
                         <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; padding: 12px; border-radius: 6px; text-align: center; margin-top: auto;">
@@ -857,6 +915,15 @@ class TherapeuticMenuController {
                     b.style.color = active ? '#fff' : (b.disabled ? '#475569' : '#e2e8f0');
                 });
             });
+        });
+
+        // Thanh trượt (range): cập nhật nhãn output ngay khi kéo.
+        document.querySelectorAll('input[type="range"]').forEach((range) => {
+            const out = document.getElementById(`${range.id}-out`);
+            if (!out) return;
+            const sync = () => { out.textContent = `${range.value}%`; };
+            range.addEventListener('input', sync);
+            sync();
         });
 
         // Bật/tắt nhóm "Cấu hình nâng cao" (M6/M13): hiện/ẩn các select bác sĩ tự nhập Δ
@@ -928,7 +995,38 @@ class TherapeuticMenuController {
      * @param {Object} module - Game module with classRef
      * @param {Object} config - Cấu hình đã được đọc từ form cài đặt động
      */
+    /**
+     * Kiểm tra nhanh dữ liệu hiệu chuẩn bắt buộc trước khi vào fullscreen.
+     * Dùng chung nguồn với BinocularGameEngine (px/mm + khoảng cách gần).
+     * @returns {boolean}
+     */
+    _hasRequiredCalibration() {
+        let pxPerMm = 0;
+        try {
+            pxPerMm = (typeof window.getCalibrationPxPerMm === 'function')
+                ? window.getCalibrationPxPerMm()
+                : parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+        } catch (e) { /* ignore */ }
+        if (!(pxPerMm > 0)) {
+            const cal = window.__calibrator;
+            if (cal && cal.pxPerMm > 0) pxPerMm = cal.pxPerMm;
+            else if (cal && cal.ppi > 0) pxPerMm = cal.ppi / 25.4;
+        }
+        const cal = window.__calibrator;
+        let nearM = cal && cal.distanceNearM > 0 ? cal.distanceNearM : 0;
+        if (!(nearM > 0)) {
+            const raw = parseFloat(localStorage.getItem('vision_distance_near_m'));
+            nearM = (!isNaN(raw) && raw > 0) ? raw : 0.4;
+        }
+        return pxPerMm > 0 && nearM > 0;
+    }
+
     _startFullscreenGame(module, config = {}) {
+        // Phòng hờ custom launcher gọi thẳng: đảm bảo workspace Luyện tập active
+        // trước khi requestFullscreen / đo kích thước canvas.
+        if (typeof window.ensureTherapeuticWorkspace === 'function') {
+            window.ensureTherapeuticWorkspace();
+        }
         // [LÍNH GÁC: BẢO VỆ CUSTOM LAUNCHERS M6/M13 & MỌI MODULE]
         if (!localStorage.getItem('currentPatientId')) {
             if (window.examSessionManager && typeof window.examSessionManager.showToast === 'function') {
@@ -937,6 +1035,41 @@ class TherapeuticMenuController {
             const startBtn = document.getElementById('start-exam-btn');
             if (startBtn) startBtn.click();
             return; // Chặn khởi chạy game
+        }
+
+        // [PREFLIGHT HIỆU CHUẨN — TRƯỚC KHI FULLSCREEN]
+        // Nếu thiếu px/mm hoặc khoảng cách, dialog phải hiện khi app còn ở
+        // chế độ cửa sổ bình thường. Trước đây dialog được tạo SAU
+        // requestFullscreen(#workspace-therapeutic); theo Fullscreen API,
+        // phần tử ngoài fullscreen element (dialog, modal thẻ tín dụng) không
+        // hiển thị/không click được → người dùng chỉ thấy nền trắng và tưởng
+        // ứng dụng treo.
+        if (!this._hasRequiredCalibration()) {
+            const openCalibration = () => {
+                window.__afterCalibration = () => this._startFullscreenGame(module, config);
+                if (window.__ccCal && typeof window.__ccCal.showModal === 'function') {
+                    window.__ccCal.showModal();
+                } else if (window.__calibrator && typeof window.__calibrator.showModal === 'function') {
+                    window.__calibrator.showModal();
+                }
+            };
+            if (typeof window.showGlobalConfirm === 'function') {
+                window.showGlobalConfirm(
+                    'Bài tập huấn luyện bắt buộc có hiệu chuẩn màn hình (px/mm) và khoảng cách khám ' +
+                    'để tính góc thị giác và lăng kính chính xác.\n\n' +
+                    'Vui lòng hiệu chỉnh thẻ tín dụng và cài đặt khoảng cách khám trước khi bắt đầu.',
+                    {
+                        title: 'Bắt buộc hiệu chuẩn trước khi tập',
+                        confirmText: '▶ Hiệu chỉnh ngay',
+                        cancelText: 'Đóng',
+                        type: 'warning',
+                        onConfirm: openCalibration
+                    }
+                );
+            } else {
+                alert('Vui lòng hiệu chuẩn màn hình và khoảng cách khám trước khi tập.');
+            }
+            return;
         }
 
         // Gỡ bỏ sự kiện keydown ESC khi bước vào game (tránh false trigger)
@@ -982,6 +1115,10 @@ class TherapeuticMenuController {
             // xử lý bằng popup chuyên nghiệp — đóng Lobby + không đè alert thô.
             if (error && error.message === 'CALIBRATION_REQUIRED') {
                 this.workspaceContainer.innerHTML = '';
+                // Sau khi người dùng lưu hiệu chuẩn thành công, mở lại đúng
+                // Lobby của bài tập vừa chọn (giữ nguyên cấu hình Level/mắt
+                // nhược thị và cảnh báo an toàn trước khi bắt đầu).
+                window.__afterCalibration = () => this.launchGame(module);
                 return;
             }
             console.error("[LỖI ENGINE NGHIÊM TRỌNG]:", error);
@@ -1020,6 +1157,12 @@ window.therapeuticMenu = new TherapeuticMenuController();
  * @param {string} id - Mã hiệu module (vd: 'M7')
  */
 window.startTherapyModule = function(id) {
+    // Đảm bảo đang ở workspace Luyện tập trước khi mở game — nếu người dùng
+    // bấm module từ Sidebar khi đang ở màn Khám, workspace phải active để
+    // canvas có kích thước thật (tránh canvas 0×0 / màn trắng).
+    if (typeof window.ensureTherapeuticWorkspace === 'function') {
+        window.ensureTherapeuticWorkspace();
+    }
     // [SỬA LỖI CỰ LY KHÁM] Ép buộc mốc Nhìn Gần trước khi khởi tạo game:
     // Phác đồ huấn luyện (M1-M13) diễn ra ở cự ly gần (đọc sách/thiết bị) nên
     // mọi tính toán Góc thị giác, kích thước px và Lăng kính (Δ) phải dựa trên

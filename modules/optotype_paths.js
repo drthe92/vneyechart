@@ -25,6 +25,43 @@ export const SR_STRAIGHT = 'shape-rendering="crispEdges"';
 export const SR_CURVE    = 'shape-rendering="geometricPrecision"';
 
 // ================================================================
+//  NUMBER FALLBACK (0–9, viewBox 500×500 — cùng hệ với generated/)
+// ----------------------------------------------------------------
+//  Dùng khi file generated/drthe_optotype/numbers/N.svg không tải được
+//  (PWA cache lỗi, thiếu asset, mất mạng). TUYỆT ĐỐI không fallback
+//  sang chữ Sloan: bảng "Chữ số" phải luôn là chữ số.
+//  Kiểu 7 đoạn, nét tròn, đủ tương phản để đo ở khoảng cách xa.
+// ================================================================
+
+const DIGIT_SEGMENTS = {
+  A: 'M 90,70 L 410,70',
+  B: 'M 410,70 L 410,250',
+  C: 'M 410,250 L 410,430',
+  D: 'M 90,430 L 410,430',
+  E: 'M 90,250 L 90,430',
+  F: 'M 90,70 L 90,250',
+  G: 'M 90,250 L 410,250',
+};
+
+function makeDigitPath(segments) {
+  const d = segments.map((s) => DIGIT_SEGMENTS[s]).join(' ');
+  return `<path d="${d}" fill="none" stroke="#000000" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`;
+}
+
+export const NUMBER_PATHS = {
+  '0': makeDigitPath(['A', 'B', 'C', 'D', 'E', 'F']),
+  '1': makeDigitPath(['B', 'C']),
+  '2': makeDigitPath(['A', 'B', 'G', 'E', 'D']),
+  '3': makeDigitPath(['A', 'B', 'G', 'C', 'D']),
+  '4': makeDigitPath(['F', 'G', 'B', 'C']),
+  '5': makeDigitPath(['A', 'F', 'G', 'C', 'D']),
+  '6': makeDigitPath(['A', 'F', 'E', 'G', 'C', 'D']),
+  '7': makeDigitPath(['A', 'B', 'C']),
+  '8': makeDigitPath(['A', 'B', 'C', 'D', 'E', 'F', 'G']),
+  '9': makeDigitPath(['A', 'B', 'C', 'D', 'F', 'G']),
+};
+
+// ================================================================
 //  SLOAN LETTERS (10 ký tự, stroke‑based)
 // ================================================================
 

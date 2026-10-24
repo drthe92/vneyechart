@@ -30,6 +30,10 @@ class CreditCardCalibrator {
    */
   constructor(options = {}) {
     this.calibrator = options.calibrator || null;
+    /** @type {((pxPerMm:number)=>void)|null} Gọi sau khi người dùng bấm xác nhận lưu. */
+    this.onSave = typeof options.onSave === 'function' ? options.onSave : null;
+    /** @type {((reason:'confirm'|'cancel')=>void)|null} Gọi khi modal đóng. */
+    this.onClose = typeof options.onClose === 'function' ? options.onClose : null;
     this._overlay = null;
     this._pxPerMm = 0;
     this._boundKeydown = this._onKeydown.bind(this);
@@ -58,7 +62,7 @@ class CreditCardCalibrator {
     const overlay = document.createElement('div');
     overlay.className = 'cc-modal-overlay';
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) this.hideModal();
+      if (e.target === overlay) this.hideModal('cancel');
     });
 
     const box = document.createElement('div');
@@ -131,11 +135,15 @@ class CreditCardCalibrator {
       this._saveAndSync(parseFloat(slider.value));
     });
 
-    // Close/Confirm buttons (data already saved in real-time)
+    // Close/Confirm buttons (data saved in real-time)
     box.querySelector('.cc-modal-close')
-      .addEventListener('click', () => this.hideModal());
+      .addEventListener('click', () => this.hideModal('cancel'));
+    // "Đóng & Hoàn tất": LUÔN lưu giá trị hiện tại, kể cả khi người dùng
+    // không kéo thanh trượt (nếu chưa từng hiệu chuẩn, mặc định 400 px).
+    // Trước đây nút này chỉ đóng modal nên px/mm vẫn = 0 → các bài test báo
+    // "Yêu cầu hiệu chuẩn" oan dù người dùng đã bấm hoàn tất.
     box.querySelector('.cc-btn-confirm')
-      .addEventListener('click', () => this.hideModal());
+      .addEventListener('click', () => this._confirmAndClose(slider));
 
     document.addEventListener('keydown', this._boundKeydown);
   }
@@ -151,6 +159,16 @@ class CreditCardCalibrator {
     if (readout) {
       readout.textContent =
         `${w.toFixed(0)} px = ${CREDIT_CARD_WIDTH_MM} mm  →  ${ppm.toFixed(3)} px/mm  (${ (ppm * 25.4).toFixed(1) } PPI)  |  DPR: ${dpr}`;
+    }
+  }
+
+  /** @private */
+  _confirmAndClose(slider) {
+    const pxWidth = slider ? parseFloat(slider.value) : 0;
+    if (pxWidth > 0) this._saveAndSync(pxWidth);
+    this.hideModal('confirm');
+    if (typeof this.onSave === 'function') {
+      try { this.onSave(this._pxPerMm); } catch (e) { console.warn('[CC] onSave error:', e); }
     }
   }
 
@@ -176,6 +194,9 @@ class CreditCardCalibrator {
     if (!window.__calibrator) window.__calibrator = {};
     window.__calibrator.ppi = this._pxPerMm * 25.4;
     window.__calibrator.pxPerMm = this._pxPerMm;
+    if (typeof window.__calibrator.reloadFromStorage === 'function') {
+      window.__calibrator.reloadFromStorage();
+    }
 
     if (this.calibrator) {
       this.calibrator.ppi = this.ppi;
@@ -183,21 +204,28 @@ class CreditCardCalibrator {
       this.calibrator._inputMode = 'cc';
       this.calibrator._saveToStorage();
       this.calibrator._recalculate();
+      if (typeof this.calibrator.reloadFromStorage === 'function') {
+        this.calibrator.reloadFromStorage();
+      }
     }
     // Trigger event để hệ thống re-render bảng thị lực ngay lập tức
     document.dispatchEvent(new CustomEvent('app:calibration_updated'));
+    document.dispatchEvent(new CustomEvent('calibration:updated', { detail: { pxPerMm: this._pxPerMm } }));
   }
 
-  hideModal() {
+  hideModal(reason = 'cancel') {
     if (!this._overlay) return;
     document.removeEventListener('keydown', this._boundKeydown);
     this._overlay.remove();
     this._overlay = null;
+    if (typeof this.onClose === 'function') {
+      try { this.onClose(reason); } catch (e) { console.warn('[CC] onClose error:', e); }
+    }
   }
 
   _onKeydown(e) {
     if (e.key === 'Escape') {
-      this.hideModal();
+      this.hideModal('cancel');
       return;
     }
     
