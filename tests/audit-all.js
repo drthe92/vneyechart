@@ -141,13 +141,29 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
         };
       });
       const beforeStep = rendered.step;
+
+      // Module customControls (vd astigmatism) dùng ←/→ để xoay dial, không tăng
+      // step. Với các module này, kiểm phản hồi qua nội dung board thay vì step.
+      const customControls = await page.evaluate((id) => {
+        const mod = window.__getTestModule && window.__getTestModule(id);
+        return !!(mod && mod.customControls);
+      }, item.id);
+      const boardTextBefore = customControls
+        ? await page.evaluate(() => (document.getElementById('display-board').innerText || ''))
+        : '';
+
       await page.keyboard.press('ArrowRight');
       await page.waitForTimeout(650);
       const afterStep = await page.evaluate(() => window.__state.stepIndex);
+      const boardTextAfter = customControls
+        ? await page.evaluate(() => (document.getElementById('display-board').innerText || ''))
+        : '';
 
       const okRender = rendered.test === item.id && (rendered.svg + rendered.canvas + rendered.img > 0 ||
         rendered.children > 0 || rendered.textLen > 5);
-      const advanced = rendered.steps <= 1 ? null : afterStep > beforeStep;
+      const customResponded = customControls && boardTextAfter !== boardTextBefore;
+      const advanced = rendered.steps <= 1 ? null
+        : (customControls ? (customResponded || afterStep > beforeStep) : afterStep > beforeStep);
       const errs = errSlice(consoleErrors, errFrom);
       const pass = okRender && (advanced !== false) && errs.filter(e => !/Firebase|Firestore|auth|network|Failed to fetch|ERR_FAILED/i.test(e)).length === 0;
       const rec = { id: item.id, label: item.label, pass, render: rendered, advanced, dialog: dialogText, errors: errs };
