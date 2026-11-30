@@ -1972,9 +1972,14 @@ if (nmEl) nmEl.disabled = false;
         let od = null, os = null;
         for (const [k, v] of Object.entries(metrics || {})) {
             const ku = String(k).toUpperCase();
-            const num = (typeof v === 'number')
-                ? (isFinite(v) ? v : null)
-                : (v != null ? (parseFloat(String(v)) || null) : null);
+            let num = null;
+            if (typeof v === 'number') {
+                num = isFinite(v) ? v : null;
+            } else if (v != null) {
+                // LogMAR 0.00 (20/20) là giá trị hợp lệ — không được nuốt thành null.
+                const n = parseFloat(String(v));
+                num = isNaN(n) ? null : n;
+            }
             if (num === null) continue;
             if (ku.includes('OD') || ku.includes('MẮT PHẢI')) od = num;
             else if (ku.includes('OS') || ku.includes('MẮT TRÁI')) os = num;
@@ -1997,7 +2002,8 @@ if (nmEl) nmEl.disabled = false;
         'Auto Contrast E': 'retina-auto-contrast-e',
         'Auto Stereo Random Dot': 'binocular-auto-stereo-random-dot',
         'Tumbling E': 'far-vision-tumbling-e',
-        'Near LogMAR': 'near-vision-logmar'
+        'Near LogMAR': 'near-vision-logmar',
+        'ETDRS Distance VA': 'far-vision-etdrs'
     };
 
     /**
@@ -4426,8 +4432,8 @@ document.addEventListener('click', function(e) {
             let evalPass = passed
                 ? '<span style="color: #00e676; font-weight: bold;">ĐẠT</span>'
                 : '<span style="color: #f87171; font-weight: bold;">CHƯA ĐẠT (cần giữ hợp thị ở mức đích 20 giây)</span>';
-            if (passed && graduated) evalPass += ' — <span style="color: #fbbf24; font-weight: bold;">🏆 TỐT NGHIỆP 10 Level!</span>';
-            else if (passed && unlocked) evalPass += ` — <span style="color: #fbbf24; font-weight: bold;">Đã mở khóa Level ${(parseInt(level, 10) || 1) + 1}!</span>`;
+            // Tốt nghiệp đã có dòng dùng chung bên dưới — không lặp.
+            if (!graduated && passed && unlocked) evalPass += ` — <span style="color: #fbbf24; font-weight: bold;">Đã mở khóa Level ${(parseInt(level, 10) || 1) + 1}!</span>`;
             clinicalText = `
                 <div style="font-size: 15px; line-height: 1.8; text-align: left; padding: 0 10px;">
                     Dự trữ Hợp thị Phân kỳ (NFV): <strong style="color: #fff;">${diopter} &Delta;</strong> (${evalPass})<br>
@@ -4444,8 +4450,8 @@ document.addEventListener('click', function(e) {
             let evalPass = passed
                 ? '<span style="color: #00e676; font-weight: bold;">ĐẠT</span>'
                 : '<span style="color: #f87171; font-weight: bold;">CHƯA ĐẠT (cần giữ hợp thị ở mức đích 20 giây)</span>';
-            if (passed && graduated) evalPass += ' — <span style="color: #fbbf24; font-weight: bold;">🏆 TỐT NGHIỆP 10 Level!</span>';
-            else if (passed && unlocked) evalPass += ` — <span style="color: #fbbf24; font-weight: bold;">Đã mở khóa Level ${(parseInt(level, 10) || 1) + 1}!</span>`;
+            // Tốt nghiệp đã có dòng dùng chung bên dưới — không lặp.
+            if (!graduated && passed && unlocked) evalPass += ` — <span style="color: #fbbf24; font-weight: bold;">Đã mở khóa Level ${(parseInt(level, 10) || 1) + 1}!</span>`;
             clinicalText = `
                 <div style="font-size: 15px; line-height: 1.8; text-align: left; padding: 0 10px;">
                     Dự trữ Hợp thị Hội tụ (PFV): <strong style="color: #fff;">${diopter} &Delta;</strong> (${evalPass})<br>
@@ -4613,16 +4619,33 @@ document.addEventListener('click', function(e) {
                 </div>
             `;
         } else if (gId === 'M1' || (detail.gameName && detail.gameName.includes('M1'))) {
-            // M1: Hứng hạt — Tỷ lệ hoàn thành + Level đã chinh phục
-            const completion = detail.metrics?.completionRate ?? detail.metrics?.customData?.completionRate ?? 0;
+            // M1: Hứng hạt — ĐẠT duy nhất theo tỷ lệ trúng >= 80%.
+            const cRatio = detail.metrics?.finalAlpha ?? detail.metrics?.customData?.finalAlpha;
+            const hits = detail.metrics?.hits ?? detail.metrics?.customData?.hits ?? 0;
+            const misses = detail.metrics?.misses ?? detail.metrics?.customData?.misses ?? 0;
             const level = detail.metrics?.level ?? detail.metrics?.customData?.level ?? '-';
-            const evalPass = completion >= 80
+            const unlocked = detail.metrics?.nextLevelUnlocked ?? detail.metrics?.customData?.nextLevelUnlocked ?? false;
+            const graduated = detail.metrics?.graduated ?? detail.metrics?.customData?.graduated ?? false;
+            const passApi = (typeof window !== 'undefined') ? window.__therapyPassCriterion : null;
+            const rawRate = detail.metrics?.completionRate ?? detail.metrics?.customData?.completionRate;
+            const completion = (rawRate !== undefined && rawRate !== null)
+                ? Number(rawRate)
+                : (passApi ? passApi.computeCompletionRate(hits, misses) : 0);
+            const passed = detail.metrics?.passed ?? detail.metrics?.customData?.passed
+                ?? (passApi ? passApi.isCatchPassed(completion) : completion >= 80);
+            const evalPass = passed
                 ? '<span style="color: #00e676; font-weight: bold;">ĐẠT</span>'
                 : '<span style="color: #f87171; font-weight: bold;">CHƯA ĐẠT (cần ≥ 80%)</span>';
+            // Tốt nghiệp đã có dòng dùng chung bên dưới (graduationLine) — không lặp.
+            const unlockLine = (!graduated && passed && unlocked)
+                ? `<br><span style="color:#fbbf24;font-weight:bold;">Đã mở khóa Level ${(parseInt(level, 10) || 1) + 1}!</span>`
+                : '';
             clinicalText = `
                 <div style="font-size: 15px; line-height: 1.8; text-align: left; padding: 0 10px;">
                     Tỷ lệ hứng trúng: <strong style="color: #fff;">${completion.toFixed(1)}%</strong> (${evalPass})<br>
-                    Level đã chinh phục: <strong style="color: #22d3ee;">Level ${level}</strong>
+                    Hứng trúng/trượt: <strong style="color: #fff;">${hits} / ${misses}</strong><br>
+                    Ngưỡng tương phản dung hợp (C-Ratio): <strong style="color: #fff;">${cRatio !== undefined && cRatio !== null ? (Number(cRatio) * 100).toFixed(0) + '%' : 'N/A'}</strong><br>
+                    Level đã chơi: <strong style="color: #22d3ee;">Level ${level}</strong>${unlockLine}
                 </div>
             `;
         } else {

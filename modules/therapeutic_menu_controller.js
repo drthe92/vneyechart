@@ -53,7 +53,7 @@ class TherapeuticMenuController {
                 stage: 'Giai đoạn 2 · Phá vỡ ức chế hợp thị cảm giác (Phân thị Anaglyph)',
                 parentTranslation: 'Dạy não bộ không được "bỏ rơi" mắt yếu. Game sẽ làm mờ hình ở mắt khỏe và làm rõ hình ở mắt yếu để bắt 2 mắt phải làm việc đều nhau.',
                 medicalPurpose: 'Phá vỡ ức chế, khôi phục hợp thị thô.',
-                indication: 'Trẻ đã nhìn khá hơn (> 2/10) nhưng khi mở cả 2 mắt vẫn hay nheo một mắt.',
+                indication: 'Trẻ đã nhìn khá hơn (≥ 2/10) nhưng khi mở cả 2 mắt vẫn hay nheo một mắt.',
                 contraindication: 'Đeo ngược kính (Bắt buộc: Phải Đỏ - Trái Xanh).',
                 gameplay: 'Di chuyển thanh ngang để hứng hạt rơi. Hứng trúng +1, trượt -1.',
                 goal: 'Hoàn thành Level hiện tại với tỷ lệ hứng trúng ≥ 80% để mở khóa Level kế tiếp.',
@@ -801,24 +801,50 @@ class TherapeuticMenuController {
         const docHref = this._docHrefFor(module.id);
 
         const lobbyHtml = `
-            <div style="position: fixed; inset: 0; z-index: 2147483000; background: rgba(15, 23, 42, 0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; font-family: sans-serif;">
+            <style>
+                /* Thuộc tính bố cục đặt ở class để @media đè được (inline style
+                   thắng specificity và từng làm banner bị đẩy khỏi vùng cuộn). */
+                #therapeutic-lobby {
+                    -webkit-overflow-scrolling: touch;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 20px;
+                    overflow-y: auto;
+                }
+                @media (max-width: 768px) {
+                    #therapeutic-lobby { padding: 58px 12px 20px; justify-content: flex-start; }
+                    #therapeutic-lobby .therapy-lobby-split {
+                        flex-direction: column; gap: 16px; width: 100%;
+                        min-height: 0; padding: 16px; box-sizing: border-box;
+                    }
+                    #therapeutic-lobby .therapy-lobby-left {
+                        border-right: none; border-bottom: 1px solid #1e293b;
+                        padding-right: 0; padding-bottom: 16px; overflow: visible;
+                    }
+                    #therapeutic-lobby .therapy-lobby-right { padding-left: 0; }
+                    #therapeutic-lobby .therapy-lobby-title { font-size: 18px; line-height: 1.35; }
+                    #therapeutic-lobby .therapy-lobby-warning { margin-top: 0 !important; }
+                    #btn-close-lobby { top: 8px; right: 8px; }
+                }
+            </style>
+            <div id="therapeutic-lobby" role="dialog" aria-modal="true" aria-label="Hướng dẫn bài tập" style="position: fixed; inset: 0; z-index: 2147483000; background: rgba(15, 23, 42, 0.97); display: flex; flex-direction: column; font-family: sans-serif;">
 
                 <!-- NÚT TẮT (ĐÓNG) LOBBY: cố định góc màn hình, ngoài Split-Pane -->
-                <button id="btn-close-lobby" title="Nhấn ESC để thoát" style="position: fixed; top: 24px; right: 24px; width: 44px; height: 44px; font-size: 20px; background: rgba(255,255,255,0.1); border: none; color: #cbd5e1; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s; z-index: 2147483001;">
+                <button id="btn-close-lobby" aria-label="Đóng hướng dẫn bài tập" title="Nhấn ESC để thoát" style="position: fixed; top: 24px; right: 24px; width: 44px; height: 44px; font-size: 20px; background: rgba(255,255,255,0.1); border: none; color: #cbd5e1; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s; z-index: 2147483001;">
                     ✖
                 </button>
 
                 <!-- BANNER KHOẢNG CÁCH BẮT BUỘC -->
-                <div style="width: 100%; max-width: 1200px; margin-bottom: 14px; padding: 10px 14px; background: #fee2e2; border-left: 4px solid #ef4444; color: #991b1b; font-weight: bold; font-size: 14px; border-radius: 6px;">
+                <div data-test="lobby-banner" style="width: 100%; max-width: 1200px; margin-bottom: 14px; padding: 10px 14px; background: #fee2e2; border-left: 4px solid #ef4444; color: #991b1b; font-weight: bold; font-size: 14px; border-radius: 6px;">
                     ⚠️ YÊU CẦU BẮT BUỘC: Bệnh nhân ngồi cách màn hình chính xác ${distCm} cm.
                 </div>
 
                 <!-- SPLIT-PANE CONTAINER -->
-                <div style="position: relative; display: flex; gap: 24px; width: 90%; max-width: 1200px; min-height: 70vh; background: #0f172a; padding: 32px; border-radius: 12px; border: 1px solid #1e293b; color: #cbd5e1; text-align: left;">
+                <div class="therapy-lobby-split" style="position: relative; display: flex; gap: 24px; width: 90%; max-width: 1200px; min-height: 70vh; background: #0f172a; padding: 32px; border-radius: 12px; border: 1px solid #1e293b; color: #cbd5e1; text-align: left;">
 
                     <!-- CỘT TRÁI (60%): THÔNG TIN LÂM SÀNG (SCROLLABLE) -->
-                    <div style="flex: 6; min-width: 0; overflow-y: auto; padding-right: 15px; border-right: 1px solid #1e293b;">
-                        <h2 style="color: #38bdf8; margin-top: 0; font-size: 22px; border-bottom: 1px solid #1e293b; padding-bottom: 10px;">${game.title}<a href="${docHref}" target="_blank" rel="noopener" title="Xem tài liệu y khoa của module này (mở tab mới)" style="display:inline-flex; align-items:center; gap:6px; margin-left:12px; padding:4px 14px; border-radius:20px; background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; font-size:13px; font-weight:bold; text-decoration:none; vertical-align:middle; transition: background 0.2s, color 0.2s;" onmouseover="this.style.background='rgba(56,189,248,0.35)'; this.style.color='#e0f2fe';" onmouseout="this.style.background='rgba(56,189,248,0.15)'; this.style.color='#7dd3fc';">📖 Tài liệu y khoa</a></h2>
+                    <div class="therapy-lobby-left" style="flex: 6; min-width: 0; overflow-y: auto; padding-right: 15px; border-right: 1px solid #1e293b;">
+                        <h2 class="therapy-lobby-title" style="color: #38bdf8; margin-top: 0; font-size: 22px; border-bottom: 1px solid #1e293b; padding-bottom: 10px;">${game.title}<a href="${docHref}" target="_blank" rel="noopener" title="Xem tài liệu y khoa của module này (mở tab mới)" style="display:inline-flex; align-items:center; gap:6px; margin-left:12px; padding:4px 14px; border-radius:20px; background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; font-size:13px; font-weight:bold; text-decoration:none; vertical-align:middle; transition: background 0.2s, color 0.2s;" onmouseover="this.style.background='rgba(56,189,248,0.35)'; this.style.color='#e0f2fe';" onmouseout="this.style.background='rgba(56,189,248,0.15)'; this.style.color='#7dd3fc';">📖 Tài liệu y khoa</a></h2>
 
                         <p style="font-size: 12px; color: #a78bfa; margin: 0 0 16px 0; font-weight: bold;">${game.stage}</p>
 
@@ -854,7 +880,7 @@ class TherapeuticMenuController {
                     </div>
 
                     <!-- CỘT PHẢI (40%): ĐIỀU KHIỂN & HÀNH ĐỘNG (STICKY) -->
-                    <div style="flex: 4; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-left: 10px;">
+                    <div class="therapy-lobby-right" style="flex: 4; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding-left: 10px;">
 
                         <!-- FORM CÀI ĐẶT ĐỘNG (theo từng game) -->
                         <div style="background: #1e293b; padding: 16px; border-radius: 8px;">
@@ -863,7 +889,7 @@ class TherapeuticMenuController {
                         </div>
 
                         <!-- CẢNH BÁO Y KHOA ĐỘNG -->
-                        <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; padding: 12px; border-radius: 6px; text-align: center; margin-top: auto;">
+                        <div class="therapy-lobby-warning" style="background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; padding: 12px; border-radius: 6px; text-align: center; margin-top: auto;">
                             <span style="color: #ef4444; font-weight: bold; font-size: 13px;">
                                 ${game.mandatory_warning_html}
                             </span>
@@ -1740,19 +1766,43 @@ window.syncM12ProgressFromFirebase = async function(patientId, moduleKey = 'M12'
 
         const snapshot = await _getPatientSessionsCached(pid);
 
-        let firebaseMax = 1;
+        // [FIX LEVEL] Firestore lưu "Level đã chinh phục" + cờ nextLevelUnlocked,
+        // còn localStorage lưu "Level cao nhất đã MỞ KHÓA". Phải quy đổi đúng:
+        //   interrupted / passed === false  → bỏ qua (không mở khóa gì)
+        //   nextLevelUnlocked === true      → mở khóa level + 1
+        //   còn lại                         → giữ level hiện tại
+        let firebaseUnlocked = 1;
         snapshot.forEach(doc => {
             const data = doc.data();
             const gName = String(data.gameName || '');
             // [FIX RÒ RỈ LEVEL] Khớp ĐÚNG mã module bằng prefix chuẩn 'M<n>:',
             // KHÔNG dùng includes(moduleKey): 'M1' sẽ khớp nhầm 'M10/M11/M12'
-            // → level của M12 bị rót vào level M1 (mở khóa sai level).
             const m = gName.match(/M\d+/);
             if (!m || m[0] !== moduleKey) return;
+
+            const metrics = data.metrics || {};
+            const custom = metrics.customData || {};
+            // Bỏ qua phiên bị ngắt giữa chừng — không phản ánh năng lực hoàn thành
+            const interrupted = metrics.interrupted === true || custom.interrupted === true
+                || metrics.endReason === 'interrupted' || custom.endReason === 'interrupted';
+            if (interrupted) return;
+
+            const passedFlag = custom.passed !== undefined ? custom.passed : metrics.passed;
+            if (passedFlag === false) return;
+
             // payload lưu metrics = customData (phẳng); đọc an toàn cả 2 cấu trúc
             const lvl = data.metrics?.level ?? data.metrics?.customData?.level;
             const num = parseInt(lvl, 10);
-            if (!isNaN(num) && num > firebaseMax) firebaseMax = num;
+            if (isNaN(num)) return;
+
+            let unlocked = Math.min(10, num);
+            const nextFlag = custom.nextLevelUnlocked !== undefined
+                ? custom.nextLevelUnlocked
+                : metrics.nextLevelUnlocked;
+            if (nextFlag === true) unlocked = Math.min(10, num + 1);
+            if (passedFlag === true && nextFlag === undefined) unlocked = Math.min(10, num + 1);
+
+            if (unlocked > firebaseUnlocked) firebaseUnlocked = unlocked;
         });
 
         // [FIX MẤT LEVEL] Gộp MAX với level local: không bao giờ hạ level.
@@ -1762,7 +1812,7 @@ window.syncM12ProgressFromFirebase = async function(patientId, moduleKey = 'M12'
         const localMax = (typeof window.getTherapyMaxLevel === 'function')
             ? window.getTherapyMaxLevel(moduleKey, 1, true)
             : (parseInt(localStorage.getItem(LEGACY_LEVEL_KEY) || '1', 10) || 1);
-        const maxLevel = Math.max(1, Math.min(10, Math.max(localMax, firebaseMax)));
+        const maxLevel = Math.max(1, Math.min(10, Math.max(localMax, firebaseUnlocked)));
 
         // Ghi vào khóa RIÊNG theo bệnh nhân (helper tự xử lý per-patient)
         if (typeof window.setTherapyMaxLevel === 'function') {

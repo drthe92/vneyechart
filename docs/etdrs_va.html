@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETDRS · Đo thị lực nhìn xa (LogMAR)</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+    <div class="docs-container">
+        <nav class="docs-sidebar">
+        </nav>
+
+        <main class="docs-content">
+
+            <h1>ETDRS: Đo thị lực nhìn xa theo LogMAR</h1>
+<p class="alert"><strong>Bắt buộc hiệu chuẩn màn hình</strong> (thẻ tín dụng 85,6 mm) và khoảng cách đo trước khi chấm điểm. Kết quả chỉ có giá trị lâm sàng khi hiệu chuẩn đúng; nếu chưa hiệu chuẩn, phần mềm hiển thị nhãn <em>“Chưa hiệu chuẩn — chế độ ước lượng/demo”</em>.</p>
+
+<h2>1. Vì sao dùng LogMAR / MAR thay vì Snellen?</h2>
+<p><strong>MAR (Minimum Angle of Resolution)</strong> là góc thị giác nhỏ nhất mà mắt còn phân biệt được. LogMAR = log<sub>10</sub>(MAR tính bằng phút cung). Một dòng ETDRS có 5 chữ Sloan, mỗi bước dòng thay đổi <strong>0,1 log đơn vị</strong> (tương đương hệ số 1,258 lần kích thước), tạo <strong>tiến triển logarit đều</strong> và cùng một “độ khó nhiệm vụ” ở mọi cỡ chữ.</p>
+<ul>
+    <li><strong>Ưu điểm so với Snellen:</strong> mỗi dòng đúng 5 chữ, khoảng cách chữ và khoảng cách dòng đồng nhất; có thể chấm từng chữ (0,02 log/chữ) nên đo được thay đổi nhỏ; cho phép đổi khoảng cách đo mà vẫn quy đổi được; giảm sai số do học thuộc bảng.</li>
+    <li><strong>Nhược điểm:</strong> cần bệnh nhân biết 10 chữ Sloan; cần kiểm soát ánh sáng, tương phản và khoảng cách chặt hơn Snellen; không dùng cho trẻ chưa biết chữ Latin.</li>
+</ul>
+
+<h2>2. Nền tảng và tiêu chuẩn</h2>
+<ul>
+    <li><strong>Bailey IL, Lovie JE (1976)</strong> — <em>New design principles for visual acuity letter charts.</em> Am J Optom Physiol Opt. <a href="https://pubmed.ncbi.nlm.nih.gov/998716/" target="_blank" rel="noopener">PubMed 998716</a>. Đề xuất 5 chữ/dòng, khoảng cách đều, tiến triển logarit.</li>
+    <li><strong>Ferris FL 3rd, Kassoff A, Bresnick GH, Bailey I (1982)</strong> — <em>New visual acuity charts for clinical research.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/7091289/" target="_blank" rel="noopener">PubMed 7091289</a>. Chuẩn hóa bảng ETDRS cho nghiên cứu lâm sàng.</li>
+    <li><strong>Beck RW và cộng sự (2003)</strong> — <em>A computerized method of visual acuity testing: adaptation of the ETDRS testing protocol.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/12566024/" target="_blank" rel="noopener">PubMed 12566024</a>. Cơ sở cho chấm điểm điện tử từng chữ.</li>
+    <li><strong>ISO 8596:2017</strong> — <em>Ophthalmic optics — Visual acuity testing — Standard and clinical optotypes and their presentation</em> (tiêu chuẩn quốc tế; không phải bài báo PubMed).</li>
+    <li><strong>ANSI Z80.21</strong> — tiêu chuẩn dụng cụ đo thị lực của Mỹ (American National Standards Institute).</li>
+    <li><strong>AAO Preferred Practice Pattern — Amblyopia</strong>: <a href="https://www.aao.org/preferred-practice-pattern/amblyopia-ppp" target="_blank" rel="noopener">AAO PPP</a>. Khuyến cáo đo thị lực chuẩn hóa, ghi nhận từng mắt và theo dõi thay đổi có ý nghĩa.</li>
+</ul>
+
+<h2>3. Chỉ định và giới hạn</h2>
+<ul>
+    <li><strong>UCVA (không kính):</strong> sàng lọc ban đầu, đánh giá thị lực chức năng khi không đeo kính.</li>
+    <li><strong>BCVA (kính tối ưu):</strong> đánh giá thị lực tốt nhất sau chỉnh khúc xạ — dùng để chẩn đoán nhược thị và theo dõi điều trị.</li>
+    <li><strong>Kính lỗ (pinhole):</strong> phân biệt giảm thị lực do tật khúc xạ với nguyên nhân thực thể/ nhược thị.</li>
+    <li><strong>Trẻ biết chữ Latin:</strong> khoảng 5–6 tuổi trở lên; trẻ nhỏ hơn nên dùng LEA symbols, HOTV hoặc Tumbling E.</li>
+    <li><strong>Hạn chế:</strong> không dùng khi bệnh nhân không hợp tác, không biết chữ, hoặc môi trường quá tối/chói; không thay thế đánh giá khúc xạ, sinh hiển vi và đáy mắt.</li>
+</ul>
+
+<h2>4. Quy trình trên phần mềm</h2>
+<ol>
+    <li><strong>Hiệu chuẩn:</strong> đặt thẻ tín dụng (85,6 mm) lên màn hình và kéo cho khớp; nhập khoảng cách đo. Chuẩn là <strong>4 m</strong>, phần mềm hỗ trợ <strong>2–6 m</strong> và tự quy đổi kích thước theo khoảng cách.</li>
+    <li><strong>Thứ tự mắt:</strong> đo <strong>OD → OS → OU</strong>. Che mắt không đo bằng miếng che không trong suốt; không để bệnh nhân nheo mắt qua khe tay.</li>
+    <li><strong>Chọn mắt và tình trạng kính</strong> trên panel chấm điểm: OD (Mắt phải) / OS (Mắt trái) / OU (Hai mắt); UCVA / BCVA / Kính lỗ.</li>
+    <li><strong>Đổi mắt:</strong> đổi lựa chọn Mắt sẽ tự <strong>Shuffle</strong> lại chữ của dòng hiện tại để tránh học thuộc. Có thể bấm nút Shuffle/đổi chữ bất cứ lúc nào (giữ nguyên LogMAR).</li>
+    <li><strong>Chấm chữ sai:</strong> bấm trực tiếp vào chữ bệnh nhân đọc sai (chữ mờ đi, không kích hoạt chuyển dòng), hoặc chọn số chữ đúng 0–5. Phím <strong>0–5</strong> chọn nhanh số chữ đúng; phím <strong>S</strong> lưu; mũi tên/remote đổi dòng; nút ◀ ▶ và “Tài liệu” dành cho cảm ứng.</li>
+    <li><strong>Lưu:</strong> chỉ lưu được khi đã chấm; nếu chưa mở phiên khám, phần mềm cảnh báo và hiện nút <strong>“Bắt đầu khám”</strong>, không báo lưu thành công giả. Sau khi lưu, nút chuyển “Đã lưu ✓” và khóa lưu lặp.</li>
+</ol>
+
+<h2>5. Quy đổi và cách chấm điểm</h2>
+<p><strong>Công thức chấm từng chữ:</strong> LogMAR = <strong>1,10 − 0,02 × tổng số chữ đọc đúng</strong>, kể cả các chữ đúng trên dòng dừng. Mỗi chữ đúng = <strong>0,02 LogMAR</strong>; mỗi dòng 5 chữ = <strong>0,10 LogMAR</strong>. Thay đổi có ý nghĩa lâm sàng thường được chấp nhận là <strong>≥ 0,10 LogMAR</strong> (tương đương ≥ 5 chữ hoặc 1 dòng).</p>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+    <thead>
+        <tr style="background:#f1f5f9;">
+            <th style="border:1px solid #cbd5e1;padding:7px;">LogMAR</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Thập phân</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Snellen (20 ft)</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Letter Score*</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">20/200</td><td style="border:1px solid #cbd5e1;padding:7px;">5</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,90</td><td style="border:1px solid #cbd5e1;padding:7px;">0,13</td><td style="border:1px solid #cbd5e1;padding:7px;">20/160</td><td style="border:1px solid #cbd5e1;padding:7px;">10</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,80</td><td style="border:1px solid #cbd5e1;padding:7px;">0,16</td><td style="border:1px solid #cbd5e1;padding:7px;">20/125</td><td style="border:1px solid #cbd5e1;padding:7px;">15</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,70</td><td style="border:1px solid #cbd5e1;padding:7px;">0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">20/100</td><td style="border:1px solid #cbd5e1;padding:7px;">20</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,60</td><td style="border:1px solid #cbd5e1;padding:7px;">0,25</td><td style="border:1px solid #cbd5e1;padding:7px;">20/80</td><td style="border:1px solid #cbd5e1;padding:7px;">25</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,50</td><td style="border:1px solid #cbd5e1;padding:7px;">0,32</td><td style="border:1px solid #cbd5e1;padding:7px;">20/63</td><td style="border:1px solid #cbd5e1;padding:7px;">30</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,40</td><td style="border:1px solid #cbd5e1;padding:7px;">0,40</td><td style="border:1px solid #cbd5e1;padding:7px;">20/50</td><td style="border:1px solid #cbd5e1;padding:7px;">35</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,30</td><td style="border:1px solid #cbd5e1;padding:7px;">0,50</td><td style="border:1px solid #cbd5e1;padding:7px;">20/40</td><td style="border:1px solid #cbd5e1;padding:7px;">40</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">0,63</td><td style="border:1px solid #cbd5e1;padding:7px;">20/32</td><td style="border:1px solid #cbd5e1;padding:7px;">45</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">0,80</td><td style="border:1px solid #cbd5e1;padding:7px;">20/25</td><td style="border:1px solid #cbd5e1;padding:7px;">50</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,00</td><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">20/20</td><td style="border:1px solid #cbd5e1;padding:7px;">55</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">1,26</td><td style="border:1px solid #cbd5e1;padding:7px;">20/16</td><td style="border:1px solid #cbd5e1;padding:7px;">60</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">1,58</td><td style="border:1px solid #cbd5e1;padding:7px;">20/12,5</td><td style="border:1px solid #cbd5e1;padding:7px;">65</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,30</td><td style="border:1px solid #cbd5e1;padding:7px;">2,00</td><td style="border:1px solid #cbd5e1;padding:7px;">20/10</td><td style="border:1px solid #cbd5e1;padding:7px;">70</td></tr>
+    </tbody>
+</table>
+</div>
+<p style="font-size:13px;color:#6b7280;">*Letter Score = tổng số chữ đúng tương ứng khi đọc đủ 5 chữ của dòng đó (tính từ mốc 1,10).</p>
+<p><strong>Bẫy thường gặp:</strong> chấm theo “dòng cuối đọc được” thay vì từng chữ; bỏ sót chữ đúng trên dòng dừng; đổi khoảng cách nhưng không quy đổi; ánh sáng phòng thay đổi giữa hai lần đo; để bệnh nhân học thuộc thứ tự chữ; dùng bảng in lệch tỷ lệ trên màn hình chưa hiệu chuẩn.</p>
+
+<h2>6. Quy tắc dừng, forced-choice và độ tin cậy</h2>
+<ul>
+    <li><strong>Forced-choice:</strong> bệnh nhân buộc phải chọn một chữ trong bộ 10 chữ Sloan ở mỗi lần trình bày; không cho “không biết” nếu vẫn còn khả năng phân biệt. Không gợi ý, không đọc mẫu chữ sắp hỏi.</li>
+    <li><strong>Quy tắc dừng:</strong> dừng khi bệnh nhân đọc <strong>sai 2 chữ trên một dòng 5 chữ</strong>; dòng đó là <strong>dòng dừng cuối cùng</strong> và vẫn tính các chữ đúng trên dòng này vào tổng.</li>
+    <li><strong>Test–retest:</strong> lặp lại cùng điều kiện (khoảng cách, ánh sáng, loại kính) để đánh giá biến thiên. Chênh lệch ≥ 0,10 LogMAR giữa hai lần đo mới được coi là thay đổi có ý nghĩa; dưới ngưỡng này có thể chỉ là dao động đo.</li>
+    <li><strong>Kiểm soát chất lượng:</strong> ghi rõ OD/OS/OU, UCVA/BCVA/kính lỗ, khoảng cách, người đo và thời điểm; nếu dùng chế độ demo/ước lượng, phải ghi chú rõ trong hồ sơ.</li>
+</ul>
+
+<h2>7. Thiết lập phòng khám / tại nhà và ghi hồ sơ</h2>
+<ul>
+    <li><strong>Phòng khám:</strong> đèn phòng không chiếu trực tiếp vào màn hình; tránh cửa sổ ngược sáng; giữ khoảng cách 4 m (hoặc 2–6 m đã khai báo); che mắt đúng cách; kiểm tra hiệu chuẩn mỗi khi đổi màn hình/độ phân giải.</li>
+    <li><strong>Tại nhà (tele-health):</strong> dùng cùng một thiết bị, cùng khoảng cách và cùng điều kiện ánh sáng cho các lần đo; người phụ huynh giữ thẻ hiệu chuẩn và che mắt hộ; ghi lại thiết bị/độ phân giải để phát hiện lệch chuẩn.</li>
+    <li><strong>Ghi EMR:</strong> lưu <strong>đủ OD + OS</strong> (kèm OU nếu đo hai mắt), loại thị lực (UCVA/BCVA/PH), LogMAR và thập phân, số chữ đúng và dòng dừng; không chỉ ghi một mắt. Kết quả ETDRS được đồng bộ vào phiên khám, Firestore và Dashboard để vẽ xu hướng.</li>
+    <li><strong>Cảnh báo:</strong> nếu màn hình không đủ chỗ cho 5 chữ/dòng, phần mềm hiển thị cảnh báo lâm sàng và ghi chú “không đủ 5 chữ/dòng” vào kết quả — không dùng kết quả đó để so sánh với lần đo chuẩn.</li>
+</ul>
+
+    <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #444;">
+        <a href="../index.html"
+           style="display: inline-block; background: #3b82f6; color: white; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);">
+           🎮 Mở phần mềm đo thị lực
+        </a>
+    </div>
+    </main>
+    </div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

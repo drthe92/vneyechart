@@ -14,46 +14,98 @@
         <main class="docs-content">
 
             <h1>M1: Hứng hạt (Dichoptic Contrast Balancing)</h1>
-<p class="alert"><strong>Nguyên tắc bắt buộc: GIAI ĐOẠN 2 (PHÂN THỊ ANAGLYPH)</strong> - Bệnh nhân bắt buộc đeo kính lọc màu Đỏ - Lục lam. Nguyên lý cốt lõi: <em>"Phạt mắt khỏe - Thưởng mắt yếu"</em> nhằm phá vỡ ức chế vỏ não, ép não bộ mở cửa nhận tín hiệu từ cả hai mắt cùng lúc.</p>
+<p class="alert"><strong>Nguyên tắc bắt buộc: GIAI ĐOẠN 2 (PHÂN THỊ ANAGLYPH)</strong> — Bệnh nhân bắt buộc đeo kính lọc màu Đỏ (mắt phải) / Lục lam (mắt trái). Nguyên lý cốt lõi: <em>“Pha loãng mắt khỏe — nâng đỡ mắt yếu”</em> để phá vỡ ức chế vỏ não, buộc não bộ nhận tín hiệu từ cả hai mắt cùng lúc.</p>
 
-<h2>1. Đặt vấn đề Y khoa (Bản chất tổn thương)</h2>
-<p>Sự ức chế vỏ não không phải là một trạng thái "Bật/Tắt" (On/Off) tuyệt đối, mà là một sự chênh lệch về <strong>Độ nhạy tương phản (Contrast Sensitivity)</strong>. Mắt ưu thế có dải tín hiệu quá mạnh, dập tắt dải tín hiệu yếu ớt từ mắt nhược thị. Nếu ép hai mắt cùng nhìn một vật thể có độ tương phản 100%, mắt nhược thị sẽ luôn thua cuộc.</p>
+<h2>1. Vai trò lâm sàng: Hợp thị cảm giác và khóa dung hợp ngoại vi</h2>
+<p>Ức chế vỏ não không phải trạng thái “bật/tắt” tuyệt đối mà là chênh lệch <strong>độ nhạy tương phản</strong> giữa hai mắt. Mắt ưu thế có tín hiệu quá mạnh, dập tắt tín hiệu yếu từ mắt nhược thị. Nếu ép hai mắt cùng nhìn một vật có tương phản 100%, mắt nhược thị luôn “thua cuộc” và não tiếp tục loại bỏ hình ảnh của mắt đó.</p>
+<p>Module tạo một <strong>môi trường phân thị (dichoptic)</strong> trên <strong>nền trắng</strong>: hạt rơi và thanh hứng là hai vật thể có màu bù trừ, mỗi mắt chỉ nhận một kênh màu qua kính lọc. Nhờ đó hai mắt buộc phải phối hợp để hoàn thành nhiệm vụ. <strong>Viền đen 10 px</strong> quanh màn hình là <em>khóa dung hợp ngoại vi</em> (peripheral binocular lock): vùng ngoại vi luôn nhìn thấy bởi cả hai mắt, tạo “neo” hợp thị và giảm hiện tượng ức chế lan rộng khi bệnh nhân tập trung vào trung tâm.</p>
+<p>Cơ chế lọc trừ màu (subtractive color mixing) chỉ hoạt động đúng trên nền trắng. Nếu màn hình bị ám vàng/xanh do Night Shift, True Tone hoặc bộ lọc ánh sáng xanh, kênh màu của một mắt có thể bị suy giảm hoặc lẫn sang mắt kia (crosstalk), làm sai toàn bộ ngưỡng tương phản.</p>
 
-<h2>2. Nền tảng Nghiên cứu</h2>
-<p>Module này ứng dụng trực tiếp các công trình nghiên cứu đột phá về điều trị nhược thị phân thị của Giáo sư Robert Hess và cộng sự tại Đại học McGill (Canada) cũng như trò chơi Tetris phân thị lừng danh.</p>
-<p>Nghiên cứu chỉ ra rằng: Nếu ta hạ độ đậm (tương phản) của hình ảnh ở mắt lành xuống một ngưỡng cân bằng (Balance point / C-Ratio) đủ thấp, não bộ sẽ thoát khỏi trạng thái ức chế và chập hai hình ảnh lại với nhau. Thông qua việc nâng dần độ tương phản của mắt lành theo thời gian thực, ranh giới ức chế sẽ bị đẩy lùi cho đến khi hai mắt hoạt động bình đẳng.</p>
-
-<h2>3. Phương thức Luyện tập</h2>
+<h2>2. Nền tảng nghiên cứu</h2>
 <ul>
-    <li><strong>Truyền thống:</strong> Các phương pháp vật lý (như đọc sách qua kính phân cực, thước lỗ) rất khó định lượng chính xác độ tương phản và không có tính tương tác thời gian thực.</li>
-    <li><strong>Số hóa (Module 1):</strong> Sử dụng kính Đỏ - Xanh (Cyan). Màn hình đen. Các vật thể rơi xuống (Hạt) có màu Đỏ, thanh hứng bên dưới có màu Xanh. Bằng cách sử dụng hệ màu quang học, phần mềm độc lập điều chỉnh độ sáng/tương phản của từng vật thể đi vào từng mắt. Thuật toán "Cầu thang tương phản" sẽ tự động làm mờ hình ảnh của mắt lành và điều chỉnh theo kết quả tương tác của bệnh nhân.</li>
+    <li><strong>Hess RF, Mansouri B, Thompson B (2010)</strong> — <em>A new binocular approach to the treatment of amblyopia in adults well beyond the critical period of visual development.</em> Restor Neurol Neurosci. <a href="https://pubmed.ncbi.nlm.nih.gov/21209494/" target="_blank" rel="noopener">PubMed 21209494</a>. Cho thấy cân bằng tương phản giữa hai mắt có thể mở lại cửa sổ nhận thức thị giác ở người lớn.</li>
+    <li><strong>Hess RF, Thompson B (2013)</strong> — <em>New insights into amblyopia: binocular therapy and noninvasive brain stimulation.</em> J AAPOS. <a href="https://pubmed.ncbi.nlm.nih.gov/23352385/" target="_blank" rel="noopener">PubMed 23352385</a>. Tổng quan cơ chế phân thị và các yếu tố quyết định đáp ứng.</li>
+    <li><strong>Li J, Thompson B, Deng D, Chan LYL, Yu M, Hess RF (2013)</strong> — <em>Dichoptic training enables the adult amblyopic brain to learn.</em> Curr Biol. <a href="https://pubmed.ncbi.nlm.nih.gov/23618662/" target="_blank" rel="noopener">PubMed 23618662</a>. Bằng chứng huấn luyện phân thị tạo học tập thị giác ở não trưởng thành.</li>
+    <li><strong>Holmes JM và cộng sự — ATS18 (2016)</strong> — <em>Effect of a Binocular iPad Game vs Part-time Patching in Children Aged 5 to 12 Years With Amblyopia: A Randomized Clinical Trial.</em> JAMA Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/27812703/" target="_blank" rel="noopener">PubMed 27812703</a>. Trò chơi phân thị có thể là lựa chọn thay thế bịt mắt ở một nhóm trẻ, nhưng hiệu quả không đồng nhất.</li>
+    <li><strong>Kelly KR và cộng sự (2016)</strong> — <em>Binocular iPad Game vs Patching for Treatment of Amblyopia in Children: A Randomized Clinical Trial.</em> JAMA Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/27832248/" target="_blank" rel="noopener">PubMed 27832248</a>.</li>
+    <li><strong>AAO Preferred Practice Pattern — Amblyopia</strong>: <a href="https://www.aao.org/preferred-practice-pattern/amblyopia-ppp" target="_blank" rel="noopener">AAO PPP</a>. Khung chỉ định, theo dõi và tiêu chí đánh giá nhược thị.</li>
 </ul>
+<p>Kết luận thực hành: phân thị là <strong>một phần của phác đồ</strong>, không thay thế chỉnh khúc xạ tối ưu, theo dõi thị lực và xử lý nguyên nhân (lác, sụp mi, đục thể thủy tinh…).</p>
 
-<h2>4. Chỉ định & Chống chỉ định</h2>
+<h2>3. Chỉ định, chống chỉ định và cảnh báo</h2>
 <ul>
-    <li><strong>Chỉ định:</strong> Bệnh nhân nhược thị đã qua Giai đoạn 1, thị lực mắt bệnh ≥ 2/10. Trẻ có biểu hiện nheo một mắt khi ra nắng hoặc khi tập trung nhìn gần.</li>
-    <li><strong style="color:red;">Chống chỉ định:</strong>
+    <li><strong>Chỉ định:</strong> Nhược thị đã qua Giai đoạn 1, thị lực mắt bệnh <strong>≥ 2/10</strong>; trẻ biết phân biệt màu đỏ/lục lam và hiểu nhiệm vụ hứng hạt; phụ huynh/therapist giám sát được buổi tập.</li>
+    <li><strong>Bắt buộc trước khi tập:</strong> chỉnh khúc xạ tối ưu (đeo kính đúng độ) cho cả hai mắt; kiểm tra kính lọc còn tốt, không xước, đeo đúng chiều <strong>Đỏ = mắt phải, Lục lam = mắt trái</strong>.</li>
+    <li><strong style="color:#b91c1c;">Chống chỉ định / dừng tập:</strong>
         <ul>
-            <li>Lác hiện (Manifest Strabismus) góc lệch quá lớn chưa can thiệp phẫu thuật (não bộ sẽ không thể hợp thị dù đã cân bằng tương phản).</li>
-            <li>Bệnh nhân chưa phân biệt được phương hướng cơ bản.</li>
+            <li>Lác hiện (manifest strabismus) góc lệch lớn chưa can thiệp — não không thể hợp thị dù đã cân bằng tương phản.</li>
+            <li>Song thị kéo dài hoặc chóng mặt, buồn nôn trong khi tập.</li>
+            <li>Mù màu đỏ–lục nặng (không phân biệt được hai kênh màu).</li>
+            <li>Động kinh ánh sáng: cần đánh giá chuyên khoa trước khi dùng bất kỳ bài tập nhấp nháy nào.</li>
         </ul>
     </li>
+    <li><strong>Cảnh báo thao tác:</strong> đeo ngược kính sẽ đảo vai trò hai mắt, làm <em>tăng</em> ức chế và cho kết quả C-Ratio sai. Trước mỗi phiên, kiểm tra nhanh: mắt phải nhìn qua kính đỏ chỉ thấy hạt rơi; mắt trái nhìn qua kính lục lam chỉ thấy thanh hứng.</li>
 </ul>
 
-<h2>5. Hướng dẫn Luyện tập trên Phần mềm</h2>
+<h2>4. Hướng dẫn trên phần mềm (khớp code hiện tại)</h2>
 <ul>
-    <li><strong>Cài đặt hệ thống:</strong> Bác sĩ cấu hình sao cho mắt Lành nhìn thấy vật thể có thể thay đổi tương phản, mắt Nhược thị nhìn thấy vật thể tương phản cao nhất.</li>
-    <li><strong>Nhiệm vụ:</strong> Người chơi dùng chuột/cảm ứng di chuyển thanh ngang ở đáy màn hình để hứng các "hạt" đang rơi từ trên xuống. Hứng trúng: +1 điểm. Trượt: -1 điểm.</li>
-    <li><strong>Cơ chế thích nghi (Thuật toán ẩn):</strong> Mỗi khi hứng trúng (chứng tỏ não đang không ức chế), phần mềm sẽ tự động <em>tăng</em> độ tương phản ở mắt lành lên (ví dụ: +5%), làm tăng độ khó của việc hợp thị. Nếu trượt, phần mềm sẽ <em>giảm</em> độ tương phản mắt lành xuống (ví dụ: -10%) để mắt nhược thị dễ thở hơn.</li>
-    <li><strong>Cài đặt độ khó:</strong> Chọn Cấp độ (Level 1–10). Level càng cao: hạt rơi nhanh hơn (3→7 px/frame), thanh hứng hẹp hơn (120→60px), hạt nhỏ hơn (34→20px), hạt sinh dày hơn (1s → 0.5s/hạt). Mỗi phiên kết thúc khi đủ 30 điểm.</li>
+    <li><strong>Hiệu chuẩn:</strong> bắt buộc hiệu chỉnh thẻ tín dụng (px/mm) và khoảng cách khám. Mọi bài huấn luyện M1–M13 chạy ở <strong>cự ly gần 40 cm</strong> (có thể chỉnh trong Cài đặt khoảng cách); sai hiệu chuẩn làm sai kích thước/góc thị giác.</li>
+    <li><strong>Chọn mắt nhược thị:</strong> R = mắt phải (mặc định) hoặc L = mắt trái. Hệ thống tự đảo kênh màu: mắt nhược thị nhận hạt rơi tương phản 100%, mắt lành nhận thanh hứng bị giảm tương phản.</li>
+    <li><strong>Tương phản mắt lành khởi đầu:</strong> slider 15–100%, mặc định 30%. Giá trị thấp giúp phá ức chế mạnh hơn nhưng khó hơn; trong phiên, cầu thang thích ứng tự điều chỉnh.</li>
+    <li><strong>Chiều cầu thang đã chốt:</strong> hứng trúng → <strong>tăng</strong> tương phản mắt lành <strong>+5%</strong> (tiến về cân bằng 1:1, khó hơn); hứng trượt → <strong>giảm</strong> <strong>−10%</strong> (dễ hơn). Sàn tương phản mắt lành <strong>15%</strong>, trần 100%.</li>
+    <li><strong>Nhiệm vụ:</strong> di chuyển thanh ngang ở đáy để hứng hạt. Trúng +1 điểm, trượt −1 điểm (không âm). Có đếm ngược 3–2–1 trước khi hạt rơi.</li>
+    <li><strong>Giới hạn an toàn:</strong> mỗi phiên tối đa <strong>180 giây hoặc 60 hạt</strong> (điều kiện nào tới trước), hoặc đạt 30 điểm. Tự động <strong>tạm dừng</strong> khi chuyển tab; có nút Tạm dừng/Tiếp tục và Tắt/Bật âm thanh.</li>
+    <li><strong>Điều khiển:</strong> chuột; cảm ứng (touchstart + touchmove, thanh hứng được nâng lên để ngón tay không che); phím ←/→ hoặc remote theo delta-time; P tạm dừng; M tắt tiếng.</li>
+    <li><strong>Môi trường:</strong> nền trắng, viền đen khóa dung hợp. Tắt Night Shift/True Tone/lọc ánh sáng xanh và giảm ánh sáng phòng trước khi tập.</li>
 </ul>
 
-<h2>6. Mục tiêu Luyện tập</h2>
-<p>Bài tập kết thúc khi bệnh nhân đạt đủ số điểm mục tiêu (30 điểm). Chỉ số lâm sàng quan trọng nhất là <strong>C-Ratio (Tỷ lệ tương phản)</strong> đạt được ở cuối bài. Mục tiêu là bệnh nhân vẫn hứng trúng ngay cả khi độ tương phản của hai mắt tiệm cận mức <strong>1:1</strong> (mức cân bằng hoàn hảo như người bình thường).</p>
-<p><strong>Tiêu chí mở khóa:</strong> Đạt tỷ lệ hứng trúng ≥ 80% (completionRate = số trúng / tổng lần thử) tại Level hiện tại để mở khóa Level kế tiếp. Tiến trình được lưu và đồng bộ qua Firebase giữa các thiết bị.</p>
+<h2>5. Đọc kết quả: C-Ratio, tỷ lệ trúng, Level và thời gian</h2>
+<p><strong>Tiêu chí ĐẠT duy nhất:</strong> tỷ lệ hứng trúng <strong>≥ 80%</strong> (completionRate = trúng / (trúng + trượt) × 100, làm tròn 1 chữ số thập phân). C-Ratio (finalAlpha, 0.15–1.00) là <em>số liệu lâm sàng</em> mô tả ngưỡng tương phản mắt lành cuối phiên, <strong>không</strong> dùng để xét ĐẠT/CHƯA ĐẠT.</p>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:collapse;font-size:14px;">
+    <thead>
+        <tr style="background:#f1f5f9;">
+            <th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">C-Ratio cuối phiên</th>
+            <th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">Diễn giải</th>
+            <th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">Hướng xử trí</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>≥ 80%</strong></td><td style="border:1px solid #cbd5e1;padding:8px;">Gần cân bằng 1:1, dung hợp tốt</td><td style="border:1px solid #cbd5e1;padding:8px;">Duy trì; tăng Level nếu tỷ lệ trúng vẫn ≥ 80%</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>50–79%</strong></td><td style="border:1px solid #cbd5e1;padding:8px;">Cân bằng trung bình, còn ức chế từng lúc</td><td style="border:1px solid #cbd5e1;padding:8px;">Giữ Level; theo dõi tỷ lệ trúng và mỏi mắt</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>30–49%</strong></td><td style="border:1px solid #cbd5e1;padding:8px;">Còn lệch tương phản rõ</td><td style="border:1px solid #cbd5e1;padding:8px;">Kiểm tra crosstalk/kính; cân nhắc giảm Level</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>15–29%</strong></td><td style="border:1px solid #cbd5e1;padding:8px;">Ức chế mạnh / mới bắt đầu</td><td style="border:1px solid #cbd5e1;padding:8px;">Tăng thời gian nghỉ, tập ngắn hơn; đánh giá lại chỉ định</td></tr>
+    </tbody>
+</table>
+</div>
+<p><strong>Cách đọc kết hợp:</strong> chỉ số có ý nghĩa khi đọc cùng (1) tỷ lệ trúng, (2) C-Ratio, (3) Level và (4) thời gian/trạng thái ngắt phiên.</p>
+<ul>
+    <li><strong>ĐẠT + C-Ratio tăng dần qua các phiên:</strong> tiến triển tốt — có thể tăng Level.</li>
+    <li><strong>ĐẠT nhưng C-Ratio thấp:</strong> bệnh nhân hứng giỏi ở tương phản thấp; vẫn ĐẠT theo tiêu chí, nhưng ghi nhận ngưỡng dung hợp thực tế.</li>
+    <li><strong>Không ĐẠT + C-Ratio cao:</strong> có thể đang quá tải, mỏi, hoặc sai hiệu chuẩn; kiểm tra môi trường trước khi kết luận.</li>
+    <li><strong>Phiên bị ngắt (interrupted):</strong> không dùng để mở khóa Level; dữ liệu chỉ mang tính tham khảo.</li>
+</ul>
+<p><strong>Mục bẫy:</strong> nhắm/liếc một mắt; bóng ma crosstalk do kính xước hoặc màn hình ám màu; đeo ngược kính; bật Night Shift/lọc ánh sáng xanh; lệch cỡ/độ phân giải màn hình giữa các thiết bị; người khác cầm chuột hộ.</p>
+
+<h2>6. Mục tiêu đào tạo của bài (cho bác sĩ/therapist)</h2>
+<ul>
+    <li><strong>Hiểu cơ chế cân bằng tương phản:</strong> không phải “tập cho mắt khỏe yếu đi” mà là làm hai kênh tiến gần 1:1 để não chấp nhận hợp thị.</li>
+    <li><strong>Chọn đúng weakEye và fellowContrast khởi đầu:</strong> mắt nhược thị nhận hạt 100%; mắt lành khởi đầu 15–30% nếu ức chế mạnh, cao hơn nếu trẻ dễ mất hợp thị.</li>
+    <li><strong>Kiểm tra crosstalk trước buổi tập:</strong> nhìn một vật trắng qua kính; mỗi mắt chỉ thấy một kênh, không thấy “bóng ma” của kênh còn lại.</li>
+    <li><strong>Nhận diện mỏi mắt/song thị để dừng:</strong> trẻ nhắm mắt, nghiêng đầu, chớp nhiều, kêu nhìn đôi hoặc đau đầu → tạm dừng, nghỉ 5–10 phút, giảm Level nếu tái diễn.</li>
+</ul>
+
+<h2>7. Phác đồ tại nhà và mốc chuyển giai đoạn</h2>
+<ul>
+    <li><strong>Tần suất:</strong> 4–5 buổi/tuần, mỗi buổi 10–15 phút (tối đa 1 phiên 3 phút/lần chơi, nghỉ giữa các lượt). Với trẻ nhỏ, chia 2–3 lượt ngắn/ngày.</li>
+    <li><strong>Dấu hiệu dừng và nghỉ:</strong> song thị kéo dài, đau đầu, buồn nôn, nhức mắt, giảm hợp thị rõ rệt giữa phiên. Nghỉ 10 phút; nếu còn triệu chứng, dừng buổi và báo bác sĩ.</li>
+    <li><strong>Tiêu chí chuyển Giai đoạn 2 → Giai đoạn 3:</strong> tỷ lệ trúng ≥ 80% ổn định ở Level hiện tại qua ít nhất 2–3 phiên; C-Ratio có xu hướng tăng; không còn hiện tượng ức chế rõ khi kiểm tra lâm sàng; đã sẵn sàng cho bài hợp thị vận động (M3/M6/M13).</li>
+    <li><strong>Đánh giá lại:</strong> dùng <strong>Combo 4 bài</strong> (Auto Distance VA, Auto Near VA, Auto Contrast E, Auto Stereo Random Dot) trước và sau mỗi 2–4 tuần để so sánh OD/OS và hình nổi; ghi đủ OD + OS vào EMR.</li>
+    <li><strong>An toàn dữ liệu:</strong> kết quả lưu vào phiên khám đang mở; nếu chưa “Bắt đầu khám”, phần mềm cảnh báo và không ghi nhận kết quả.</li>
+</ul>
 
     <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #444;">
-        <a href="../index.html?action=practice&module=M01" 
+        <a href="../index.html?action=practice&module=M01"
            style="display: inline-block; background: #3b82f6; color: white; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);">
            🎮 Thực hành Module này ngay
         </a>
@@ -62,3 +114,4 @@
     </div>
 <script src="js/sidebar.js"></script>
 </body>
+</html>

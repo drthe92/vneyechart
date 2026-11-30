@@ -387,6 +387,8 @@ function _aggregateByDay() {
 const VISION_TEST_ID_TO_METRIC = {
     'far-vision-tumbling-e':       { od: 'distance_OD',  os: 'distance_OS' },
     'far-vision-auto-distance-va': { od: 'distance_OD',  os: 'distance_OS' },
+    // ETDRS lưu LogMAR trong key OD/OS; trục y-va dùng Decimal → đổi khi vẽ.
+    'far-vision-etdrs':            { od: 'distance_OD',  os: 'distance_OS', logmar: true },
     'near-vision-logmar':          { od: 'near_OD',      os: 'near_OS' },
     'near-vision-auto-near-va':    { od: 'near_OD',      os: 'near_OS' }
 };
@@ -410,18 +412,30 @@ function _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics)
         || (rec.metrics && rec.metrics.customData)
         || rec.metrics
         || {};
-    const od = _coerceNumeric(
+    let od = _coerceNumeric(
         cm['OD (Mắt phải)'] ?? cm['OD (Thị lực nhìn gần mắt phải)'] ?? cm.OD
     );
-    const os = _coerceNumeric(
+    let os = _coerceNumeric(
         cm['OS (Mắt trái)'] ?? cm['OS (Thị lực nhìn gần mắt trái)'] ?? cm.OS
     );
+    // ETDRS: bản ghi giữ LogMAR gốc, biểu đồ dùng Decimal = 10^(−LogMAR).
+    if (map.logmar) {
+        const toDecimal = (v) => (v === null ? null : Math.pow(10, -v));
+        od = toDecimal(od);
+        os = toDecimal(os);
+    }
     const groupName = 'Combo Đánh Giá Nhược Thị';
     if (od !== null) _appendPoint(groupName, map.od, od, dateMs, durationSec, sessionMetrics);
     if (os !== null) _appendPoint(groupName, map.os, os, dateMs, durationSec, sessionMetrics);
     // Xoá key thô (OD/OS) khỏi sessionMetrics để vòng lặp chung không tạo series thừa
     ['OD (Mắt phải)', 'OS (Mắt trái)', 'OD (Thị lực nhìn gần mắt phải)', 'OS (Thị lực nhìn gần mắt trái)', 'OD', 'OS']
         .forEach(k => { delete sessionMetrics[k]; });
+    // ETDRS còn các chỉ số phụ (LogMAR gốc, số chữ, khoảng cách...) — không vẽ
+    // thành series generic, chỉ dùng 2 series Decimal ở trên.
+    if (tid === 'far-vision-etdrs') {
+        ['Thị lực LogMAR', 'Hệ thập phân', 'Số chữ đúng', 'Dòng dừng', 'Mắt đo', 'Tình trạng kính', 'Khoảng cách (m)', 'Lưu ý hiển thị']
+            .forEach(k => { delete sessionMetrics[k]; });
+    }
 }
 
 function VISION_TEST_GROUPS_VISION(tid) {
@@ -435,6 +449,7 @@ const HISTORY_TEST_TYPE_TO_ID = {
     'Auto Distance VA': 'far-vision-auto-distance-va',
     'Auto Near VA': 'near-vision-auto-near-va',
     'Tumbling E': 'far-vision-tumbling-e',
+    'ETDRS Distance VA': 'far-vision-etdrs',
     'Near LogMAR': 'near-vision-logmar'
 };
 

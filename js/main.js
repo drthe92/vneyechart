@@ -90,6 +90,9 @@ function loadTest(testId, steps) {
     const msg = 'Bài test ' + (testId || '') + ' cần hiệu chuẩn màn hình (thẻ tín dụng) để cho kết quả đo chính xác.\n\n'
       + 'Vui lòng đặt thẻ tín dụng/CCCD lên màn hình và hiệu chỉnh kích thước. Quá trình chỉ mất ~30 giây.';
     if (typeof window.showGlobalConfirm === 'function') {
+      // Đánh dấu đã có cổng hiệu chuẩn mềm → popup chào mừng lúc boot không
+      // mở chồng thêm một dialog thứ hai (tránh 2 overlay chặn click nhau).
+      window.__calibrationGateShown = true;
       window.showGlobalConfirm(msg, {
         title: 'Bắt buộc hiệu chuẩn trước khi đo',
         confirmText: '▶ Hiệu chỉnh ngay',
@@ -133,6 +136,9 @@ function loadTest(testId, steps) {
   state.currentTest = testId;
   state.steps       = steps;
   state.stepIndex   = 0;
+  // Áp khoảng cách đúng nhóm ngay cả khi vào bài từ boot/deep-link
+  // (không chỉ khi bấm menu) — tránh kế thừa khoảng cách Nhìn Gần 0.4m.
+  applyDistanceGroup(testId);
   renderStep();
 }
 
@@ -288,6 +294,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
  * Giá trị được lấy từ window.__calibrator.distanceFarM / distanceNearM
  * (2 cấu hình độc lập, lưu vĩnh viễn trong localStorage).
  * @param {string} testId
+ * @returns {boolean} true nếu đã đổi khoảng cách active
  */
 function applyDistanceGroup(testId) {
   if (!testId) return;
@@ -297,17 +304,21 @@ function applyDistanceGroup(testId) {
   // Đọc nhóm từ Map ID; không có trong map → nhóm FAR mặc định
   const group = TEST_DISTANCE_GROUPS[testId] || 'FAR';
 
+  let changed = false;
   if (group === 'NEAR') {
     const near = cal.distanceNearM || 0.4;
     if (Math.abs(cal.distanceM - near) > 0.001) {
       cal.applyNearVisionPreset();
+      changed = true;
     }
   } else {
     const far = cal.distanceFarM || 4;
     if (Math.abs(cal.distanceM - far) > 0.001) {
       cal.applyDistanceVisionPreset();
+      changed = true;
     }
   }
+  return changed;
 }
 
 /**
@@ -881,6 +892,11 @@ function renderStep() {
   if (state.stepIndex >= mod.steps.length) state.stepIndex = mod.steps.length - 1;
   if (state.stepIndex < 0) state.stepIndex = 0;
 
+  // [FIX ETDRS] Mọi lần render đều bảo đảm khoảng cách active đúng nhóm bài
+  // test. Nếu game Nhìn Gần (M1–M13) đã đặt 0.4m, bài Nhìn Xa phải trả lại
+  // khoảng cách Nhìn Xa trước khi tính cỡ optotype.
+  applyDistanceGroup(state.currentTest);
+
   mod.render(state.stepIndex);
   updateDistanceIndicator();
 }
@@ -911,6 +927,10 @@ function setupSidebar() {
         // Cùng lỗi "phím chết": đóng menu bằng cách bấm lại bài đang mở cũng
         // phải tắt moduleSwitching, nếu không arrows bị UniversalInput bỏ qua.
         if (universalInput) universalInput.disableModuleSwitching();
+        // Bấm lại đúng bài đang mở vẫn phải khôi phục khoảng cách đúng nhóm:
+        // game Luyện tập có thể đã đổi active distance sang 0.4m và bài Nhìn Xa
+        // (ETDRS) sẽ tính sai cỡ chữ/nhãn khoảng cách nếu không trả lại.
+        if (applyDistanceGroup(testId)) renderStep();
         updateDistanceIndicator();
         return;
       }
@@ -2097,6 +2117,11 @@ function toggleWorkspace() {
 
     currentWorkspace = 'diagnostic';
 
+    // Trở lại Khám: khôi phục khoảng cách đúng nhóm của bài đang mở. Game
+    // Luyện tập (M1–M13) chạy ở cự ly gần và có thể đã đổi active distance
+    // xuống 0.4m; ETDRS/Nhìn Xa phải quay lại khoảng cách Nhìn Xa.
+    if (applyDistanceGroup(state.currentTest)) renderStep();
+
     // Lưu vết workspace để F5 khôi phục đúng tab
     try { localStorage.setItem('currentWorkspace', currentWorkspace); } catch (e) { /* ignore */ }
   }
@@ -2129,6 +2154,9 @@ function setupWorkspaceToggle() {
 function init() {
   window.__state = state;
   window.__getTestModule = getTestModule;
+  // Cho module (vd ETDRS resize) đi qua cùng cơ chế khoảng cách như mọi đường vào.
+  window.__applyDistanceGroup = applyDistanceGroup;
+  window.updateDistanceIndicator = updateDistanceIndicator;
 
   setupSidebar();
   setupInput();
@@ -2150,6 +2178,8 @@ function init() {
   // đang active theo mốc vừa lưu, không cần tải lại trang.
   document.addEventListener('calibrator:distance-settings-changed', () => {
     if (currentWorkspace === 'diagnostic') {
+      // Giữ đúng nhóm của bài đang mở (Xa/Gần) sau khi lưu cấu hình.
+      applyDistanceGroup(state.currentTest);
       renderStep();
     }
   });
@@ -2220,7 +2250,8 @@ function init() {
       }
 
       // B. Lần đầu (chưa từng hiệu chỉnh) → popup giới thiệu + nút hiệu chỉnh ngay
-      if (!(pxPerMm > 0)) {
+      // (bỏ qua nếu loadTest() đã mở cổng hiệu chuẩn mềm — tránh 2 dialog chồng nhau)
+      if (!(pxPerMm > 0) && !window.__calibrationGateShown) {
         if (typeof window.showGlobalConfirm === 'function') {
           window.showGlobalConfirm(
             'Để đo thị lực và luyện tập chính xác, hệ thống cần hiệu chuẩn kích thước màn hình ' +
@@ -2410,11 +2441,11 @@ function init() {
     }));
   });
 
-  // Load default test
+  // Load default test — đi qua cổng hiệu chuẩn mềm loadTest() (không vòng qua
+  // renderStep) để ETDRS không đo khi chưa hiệu chuẩn mà không cảnh báo.
   const mod = getTestModule(state.currentTest);
   if (mod) {
-    state.steps = mod.steps;
-    renderStep();
+    loadTest(state.currentTest, mod.steps);
   }
 
   // [DEEP LINKING ROUTER] Kiểm tra tham số URL để mở trực tiếp module từ Docs
@@ -2520,13 +2551,19 @@ function formatTherapyClinicalResult(input) {
         return `Chính xác bám đuôi: <b>${accuracy.toFixed(1)}%</b> | Chệch hướng: ${outOfBounds} lần`;
     }
 
-    // Module 1: Contrast threshold fusion (C-Ratio)
+    // Module 1: Contrast threshold fusion (C-Ratio) + tỷ lệ trúng
     if (gameName.startsWith('M1:') || metrics?.moduleType === 1) {
         const alpha = metrics.customData?.finalAlpha;
         const level = metrics.customData?.level;
+        const rate = metrics.customData?.completionRate;
+        const hits = metrics.customData?.hits;
+        const misses = metrics.customData?.misses;
         if (alpha !== undefined && alpha !== null) {
             const levelStr = level !== undefined && level !== null ? ` | Level ${level}` : '';
-            return `Ngưỡng tương phản dung hợp (C-Ratio): ${ (alpha * 100).toFixed(0) }%${levelStr}`;
+            const rateStr = rate !== undefined && rate !== null
+                ? ` | Tỷ lệ trúng: ${Number(rate).toFixed(1)}% (${hits ?? 0} trúng/${misses ?? 0} trượt)`
+                : '';
+            return `Ngưỡng tương phản dung hợp (C-Ratio): ${ (alpha * 100).toFixed(0) }%${rateStr}${levelStr}`;
         }
     }
 
@@ -2704,7 +2741,15 @@ function generateTherapyReportHTML(patientId, recordsOverride = null) {
             // Combo là bài đánh giá tổng hợp — không xét ĐẠT/CHƯA ĐẠT
             isPassed = false;
         } else if (record.gameName.startsWith('M1:')) {
-            isPassed = (cd.finalAlpha ?? 1) <= 0.5;
+            // M1: tiêu chí ĐẠT DUY NHẤT = tỷ lệ hứng trúng >= 80%.
+            // Không dùng finalAlpha/C-Ratio để xét ĐẠT (chỉ là số liệu lâm sàng).
+            const passApi = (typeof window !== 'undefined') ? window.__therapyPassCriterion : null;
+            const rate = cd.completionRate;
+            const computedRate = (rate !== undefined && rate !== null)
+                ? Number(rate)
+                : (passApi ? passApi.computeCompletionRate(cd.hits, cd.misses) : 0);
+            isPassed = (cd.passed === true)
+                || (cd.passed === undefined && (passApi ? passApi.isCatchPassed(computedRate) : computedRate >= 80));
         } else if (record.gameName.includes('M2')) {
             // M2: QUA MÀN khi khớp khung đủ 5 lần LIÊN TIẾP (passed=true)
             isPassed = cd.passed === true;

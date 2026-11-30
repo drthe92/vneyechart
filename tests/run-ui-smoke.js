@@ -91,7 +91,12 @@ async function dismissCalibrationGate(page) {
   }
 
   const browser = await chromium.launch({ headless: !process.env.HEADED });
-  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  // Chặn Firebase: test không bao giờ ghi dữ liệu thật (khớp audit).
+  await context.route('**/firestore.googleapis.com/**', r => r.abort());
+  await context.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+  await context.route('**/securetoken.googleapis.com/**', r => r.abort());
+  const page = await context.newPage();
   const consoleErrors = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
   page.on('pageerror', e => consoleErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
@@ -122,6 +127,67 @@ async function dismissCalibrationGate(page) {
     }));
     check('ETDRS render được (qua gate Xem demo)', render1.svg > 0, `${render1.svg} SVG`);
 
+    // ================================================================
+    // P1 — Enter/Space trên chữ đang focus không kích UniversalInput
+    // ================================================================
+    const readLetters = () => page.evaluate(() => Array.from(
+      document.querySelectorAll('.etdrs-letter')
+    ).map(el => el.getAttribute('aria-label')));
+    await page.locator('.etdrs-letter').first().focus();
+    const actBefore = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
+    }));
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+    const actEnter = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
+      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
+    }));
+    check('ETDRS: Enter trên chữ đang focus chỉ chấm chữ (không next)',
+      actEnter.step === actBefore.step && actEnter.pressed === 'true' &&
+      actEnter.letters.join('|') === actBefore.letters.join('|'),
+      `step ${actBefore.step} → ${actEnter.step}, pressed=${actEnter.pressed}`);
+    await page.keyboard.press('Enter'); // bỏ chấm chữ để về trạng thái sạch
+    await page.waitForTimeout(150);
+    const beforeSpace = await readLetters();
+    const stepBeforeSpace = await page.evaluate(() => window.__state.stepIndex);
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(250);
+    const afterSpace = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
+      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
+    }));
+    check('ETDRS: Space trên chữ đang focus không shuffle/next',
+      afterSpace.step === stepBeforeSpace &&
+      afterSpace.letters.join('|') === beforeSpace.join('|') &&
+      afterSpace.pressed === 'true',
+      `step=${afterSpace.step}, pressed=${afterSpace.pressed}`);
+
+    // ================================================================
+    // UI 30/11 — mỗi lần chuyển hàng (xuống/lên) đổi 5 chữ + xóa điểm cũ
+    // ================================================================
+    await page.evaluate(() => document.querySelectorAll('.etdrs-letter')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.waitForTimeout(150);
+    const rowA = await readLetters();
+    const markedA = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(800);
+    const rowB = await readLetters();
+    // Chấm 1 chữ sai ở hàng mới rồi lùi lên — dấu sai không được mang sang hàng khác
+    await page.evaluate(() => document.querySelectorAll('.etdrs-letter')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.waitForTimeout(150);
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(800);
+    const rowBack = await readLetters();
+    const marksBack = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length);
+    check('ETDRS: chuyển xuống rồi lên đều random lại bộ chữ + xóa điểm hàng cũ',
+      markedA > 0 && rowA.join('|') !== rowB.join('|') &&
+      rowB.join('|') !== rowBack.join('|') && marksBack === 0,
+      `marked=${markedA}, A≠B=${rowA.join('') !== rowB.join('')}, B≠Lên=${rowB.join('') !== rowBack.join('')}, marksBack=${marksBack}`);
+
     // Remote: mũi tên đổi hàng khi menu đóng
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(800);
@@ -148,6 +214,484 @@ async function dismissCalibrationGate(page) {
     check('Đóng menu: mũi tên đổi bài lại ngay (không kẹt focus)',
       render4.step > render2.step, `step ${render2.step} → ${render4.step}`);
 
+    // ================================================================
+    // P0 ETDRS — chấm chữ sai, phiên khám, lưu OD/OS
+    // ================================================================
+    // 1) Click chấm chữ SAI không được kích hoạt app:next (không nhảy dòng)
+    const beforeLetter = await page.evaluate(() => window.__state.stepIndex);
+    await page.locator('.etdrs-letter').first().click();
+    await page.waitForTimeout(350);
+    const afterLetter = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
+    }));
+    check('ETDRS: click chấm chữ sai KHÔNG nhảy dòng',
+      afterLetter.step === beforeLetter && afterLetter.pressed === 'true',
+      `step ${beforeLetter} → ${afterLetter.step}, aria-pressed=${afterLetter.pressed}`);
+
+    // 2) Chưa mở phiên khám → cảnh báo + nút Bắt đầu khám, KHÔNG toast thành công
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      const btn4 = document.querySelector('.etdrs-score-btn[data-correct="4"]');
+      if (btn4) btn4.click();
+    });
+    await page.waitForTimeout(200);
+    await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
+    await page.waitForTimeout(400);
+    const noSession = await page.evaluate(() => ({
+      warningVisible: (document.getElementById('etdrs-no-session')?.style.display || '') !== 'none',
+      startBtn: !!document.getElementById('etdrs-start-exam-btn'),
+      savedLabel: document.getElementById('etdrs-save-btn')?.textContent.trim(),
+      successToast: /Đã lưu kết quả ETDRS/i.test(document.body.innerText),
+    }));
+    check('ETDRS: chưa mở phiên → cảnh báo + nút Bắt đầu khám, không toast giả',
+      noSession.warningVisible && noSession.startBtn && !/^Đã lưu/.test(noSession.savedLabel || '') && !noSession.successToast,
+      `warning=${noSession.warningVisible}, btn=${noSession.startBtn}, label=${noSession.savedLabel}, fakeToast=${noSession.successToast}`);
+
+    // 3) Đã mở phiên → lưu đúng key OS/OD, nút "Đã lưu", khóa double-save
+    await page.evaluate(() => {
+      window.__smokeCaptures = [];
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') {
+          window.__smokeCaptures.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+    });
+    await page.selectOption('#etdrs-eye', 'OS');
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelector('.etdrs-score-btn[data-correct="4"]')?.click());
+    await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
+    await page.waitForTimeout(300);
+    // Đổi mắt → randomize lại chữ, mở khóa lưu cho mắt OD
+    await page.selectOption('#etdrs-eye', 'OD');
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelector('.etdrs-score-btn[data-correct="5"]')?.click());
+    await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
+    await page.waitForTimeout(300);
+    const saves = await page.evaluate(() => ({
+      captures: window.__smokeCaptures || [],
+      label: document.getElementById('etdrs-save-btn')?.textContent.trim(),
+      disabled: document.getElementById('etdrs-save-btn')?.disabled,
+    }));
+    const osCap = saves.captures.find(c => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)']);
+    const odCap = saves.captures.find(c => c.clinical_metrics && c.clinical_metrics['OD (Mắt phải)']);
+    check('ETDRS: lưu đúng key OS (Mắt trái) và OD (Mắt phải)',
+      !!osCap && !!odCap && saves.captures.length === 2,
+      `captures=${saves.captures.length}, OS=${!!osCap}, OD=${!!odCap}`);
+    check('ETDRS: sau lưu nút "Đã lưu ✓" + khóa double-save',
+      saves.label === 'Đã lưu ✓' && saves.disabled === true,
+      `label=${saves.label}, disabled=${saves.disabled}`);
+
+    // ================================================================
+    // P1#3 — _saved reset khi đổi kính / đổi dòng
+    // ================================================================
+    await page.selectOption('#etdrs-lens', 'BCVA');
+    await page.waitForTimeout(200);
+    const afterLens = await page.evaluate(() => ({
+      label: document.getElementById('etdrs-save-btn')?.textContent.trim(),
+      disabled: document.getElementById('etdrs-save-btn')?.disabled,
+    }));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(800);
+    const afterRowMove = await page.evaluate(() => ({
+      label: document.getElementById('etdrs-save-btn')?.textContent.trim(),
+      disabled: document.getElementById('etdrs-save-btn')?.disabled,
+    }));
+    check('ETDRS: đổi kính/đổi dòng mở khóa nút lưu (bỏ nhãn Đã lưu)',
+      afterLens.label === 'Lưu kết quả' && afterLens.disabled === false &&
+      afterRowMove.label === 'Lưu kết quả' && afterRowMove.disabled === true,
+      `kính=${afterLens.label}/${afterLens.disabled}, dòng=${afterRowMove.label}/${afterRowMove.disabled}`);
+    await page.selectOption('#etdrs-lens', 'UCVA');
+    await page.waitForTimeout(150);
+
+    // ================================================================
+    // P0#2 — ETDRS LogMAR 0.00 (20/20) phải lưu được cho CẢ OD lẫn OS
+    // ================================================================
+    await page.evaluate(() => {
+      window.__smokeCaptures = [];
+      window.__firestorePayloads = [];
+      window.__toastLog = [];
+      const origToast = window.showGlobalToast;
+      window.showGlobalToast = (msg, type) => {
+        window.__toastLog.push(msg);
+        return origToast ? origToast.call(window, msg, type) : undefined;
+      };
+      window.__origDb = window.db;
+      window.__origFirebase = window.firebase;
+      window.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'stub-ts' } } };
+      window.db = {
+        collection: () => ({
+          doc: () => ({
+            collection: () => ({
+              add: (p) => {
+                window.__firestorePayloads.push(JSON.parse(JSON.stringify(p)));
+                return Promise.resolve();
+              },
+            }),
+          }),
+        }),
+      };
+      localStorage.setItem('currentPatientId', 'SMOKE_LOCAL');
+      // Bỏ bản ghi ETDRS cũ trong ngày để điểm 20/20 không bị gộp trung bình
+      // với lần đo khác — kiểm tra đúng phép đổi LogMAR→Decimal trên Dashboard.
+      const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+      sessions.forEach((s) => {
+        if (s && s.patientId === 'SMOKE_LOCAL' && Array.isArray(s.therapy_records)) {
+          s.therapy_records = s.therapy_records.filter(r => !r || r.test_id !== 'far-vision-etdrs');
+        }
+      });
+      localStorage.setItem('emr_patient_sessions', JSON.stringify(sessions));
+      // Purge cả RAM phiên hiện tại — addTherapyRecord merge ngược từ __currentExam.
+      if (window.__currentExam) {
+        window.__currentExam.therapy_records = (window.__currentExam.therapy_records || [])
+          .filter(r => !r || r.test_id !== 'far-vision-etdrs');
+        window.__currentExam.results = (window.__currentExam.results || [])
+          .filter(r => !r || r.test_type !== 'ETDRS Distance VA');
+      }
+    });
+    await page.evaluate(async () => {
+      const mod = window.__getTestModule('far-vision-etdrs');
+      const saveZero = async (eye) => {
+        mod._selectedEye = eye;
+        const sel = document.getElementById('etdrs-eye');
+        if (sel) sel.value = eye;
+        mod._resetSession();
+        // 10 hàng trước đều 5/5 = 50 chữ; hàng LogMAR 0.00 thêm 5 chữ = 55.
+        for (let i = 0; i < 10; i++) mod._history.set(i, { correct: 5, total: 5, logmar: 1.0 - i * 0.1 });
+        window.__state.stepIndex = 10;
+        await mod.render(10);
+        document.querySelector('.etdrs-score-btn[data-correct="5"]')?.click();
+        document.getElementById('etdrs-save-btn')?.click();
+        await new Promise(r => setTimeout(r, 150));
+      };
+      await saveZero('OD');
+      await saveZero('OS');
+    });
+    // Thử lưu lặp: nút disabled + phím S không được phát thêm bản ghi/toast
+    await page.evaluate(() => document.getElementById('etdrs-save-btn')?.click());
+    await page.keyboard.press('s');
+    await page.waitForTimeout(350);
+    const zero = await page.evaluate(() => {
+      const caps = window.__smokeCaptures || [];
+      const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+      const entry = sessions.find(s => s && s.patientId === 'SMOKE_LOCAL');
+      const recs = entry && Array.isArray(entry.therapy_records) ? entry.therapy_records : [];
+      const etdrsRecs = recs.filter(r => r && r.test_id === 'far-vision-etdrs');
+      const fs = window.__firestorePayloads || [];
+      return {
+        captures: caps.length,
+        odCap: caps.some(c => c.clinical_metrics && c.clinical_metrics['OD (Mắt phải)'] === '0.00'),
+        osCap: caps.some(c => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)'] === '0.00'),
+        odLocal: etdrsRecs.some(r => r.metrics?.customData?.['OD (Mắt phải)'] === 0),
+        osLocal: etdrsRecs.some(r => r.metrics?.customData?.['OS (Mắt trái)'] === 0),
+        odFs: fs.some(p => p.test_id === 'far-vision-etdrs' && p.metrics?.['OD (Mắt phải)'] === 0),
+        osFs: fs.some(p => p.test_id === 'far-vision-etdrs' && p.metrics?.['OS (Mắt trái)'] === 0),
+        toastCount: (window.__toastLog || []).filter(m => /ETDRS Distance VA/.test(m)).length,
+      };
+    });
+    check('ETDRS: LogMAR 0.00 lưu được OD+OS vào emr_patient_sessions + payload Firestore',
+      zero.captures === 2 && zero.odCap && zero.osCap &&
+      zero.odLocal && zero.osLocal && zero.odFs && zero.osFs,
+      `captures=${zero.captures}, capOD=${zero.odCap}, capOS=${zero.osCap}, localOD=${zero.odLocal}, localOS=${zero.osLocal}, fsOD=${zero.odFs}, fsOS=${zero.osFs}`);
+    check('ETDRS: mỗi lần lưu đúng 1 toast; lưu lặp (nút/S) không phát thêm',
+      zero.toastCount === 2,
+      `toast=${zero.toastCount} cho 2 lần lưu, captures=${zero.captures}`);
+    await page.evaluate(() => {
+      window.db = window.__origDb;
+      window.firebase = window.__origFirebase;
+    });
+
+    // ================================================================
+    // P0#3 — ETDRS lên Dashboard: Decimal hoá LogMAR, không rơi nhánh generic
+    // ================================================================
+    await page.evaluate(() => window.openDashboard());
+    await page.waitForTimeout(1200);
+    const dash = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('.dashboard-chart-card'));
+      return cards.map((card) => {
+        const canvas = card.querySelector('canvas');
+        const chart = (window.Chart && window.Chart.getChart) ? window.Chart.getChart(canvas) : null;
+        return {
+          title: (card.querySelector('h4')?.textContent || '').trim(),
+          datasets: chart ? chart.data.datasets.map(d => ({ label: d.label, data: d.data })) : [],
+        };
+      });
+    });
+    const vaCard = dash.find(c => /Thị lực Xa \(Decimal\)/.test(c.title));
+    const vaOD = vaCard && vaCard.datasets.find(d => /Thị lực Xa OD/.test(d.label));
+    const genericDash = dash.some(c => /OD \(Mắt phải\)|OS \(Mắt trái\)/.test(c.title) ||
+      c.datasets.some(d => /OD \(Mắt phải\)|OS \(Mắt trái\)/.test(d.label)));
+    check('ETDRS: Dashboard vẽ đúng series Thị lực Xa OD (Decimal), không rơi nhánh generic',
+      !!vaCard && !!vaOD && vaOD.data.includes(1) && !genericDash,
+      `card=${vaCard ? vaCard.title : 'none'}, ODdata=${vaOD ? JSON.stringify(vaOD.data.slice(-2)) : 'none'}, generic=${genericDash}`);
+    await page.evaluate(() => window.closeDashboard());
+    await page.waitForTimeout(400);
+
+    // ================================================================
+    // P1#2 — ETDRS 390x844: HUD lớn vừa, nút Đổi chữ, tránh nút menu 90x90
+    // ================================================================
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(900);
+    const etdrs390 = await page.evaluate(() => {
+      const hud = document.getElementById('etdrs-hud');
+      const toggle = document.getElementById('menu-toggle-btn');
+      const panel = document.getElementById('etdrs-score-panel');
+      const shuffle = document.getElementById('etdrs-shuffle-btn');
+      const logmarEl = document.getElementById('etdrs-logmar');
+      const r = (el) => (el ? el.getBoundingClientRect() : null);
+      const hr = r(hud), tr = r(toggle), pr = r(panel);
+      const overlap = (a, b) => !!(a && b &&
+        !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      return {
+        hudVisible: !!hud && hr.top >= 0 && hr.bottom <= window.innerHeight + 1,
+        hudOverflow: hud ? hud.scrollWidth - hud.clientWidth : 999,
+        fontSize: logmarEl ? parseFloat(getComputedStyle(logmarEl).fontSize) : 0,
+        shuffleVisible: !!shuffle && shuffle.offsetParent !== null,
+        overlap: overlap(pr, tr),
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    const lettersBeforeShuffle = await readLetters();
+    await page.evaluate(() => document.getElementById('etdrs-shuffle-btn')?.click());
+    await page.waitForTimeout(800);
+    const lettersAfterShuffle = await readLetters();
+    check('ETDRS 390x844: HUD lớn không tràn, có nút Đổi chữ, không đè nút menu',
+      etdrs390.hudVisible && etdrs390.hudOverflow <= 2 && etdrs390.fontSize >= 24 &&
+      etdrs390.shuffleVisible && !etdrs390.overlap && etdrs390.overflowX <= 2,
+      `hud=${etdrs390.hudVisible}, overflowHUD=${etdrs390.hudOverflow}, font=${etdrs390.fontSize}px, shuffle=${etdrs390.shuffleVisible}, overlapMenu=${etdrs390.overlap}, overflowX=${etdrs390.overflowX}`);
+    check('ETDRS mobile: nút Đổi chữ random lại bộ 5 chữ',
+      lettersBeforeShuffle.length > 0 &&
+      lettersAfterShuffle.join('|') !== lettersBeforeShuffle.join('|'),
+      `${lettersBeforeShuffle.join('')} → ${lettersAfterShuffle.join('')}`);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'etdrs-390.png') });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(600);
+    await page.evaluate(() => { window.__currentExam = null; });
+
+    // ================================================================
+    // Khoảng cách ETDRS — bài NHÌN XA phải dùng 4m, không kế thừa 0.4m
+    // ================================================================
+    await page.evaluate(() => {
+      localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+      localStorage.setItem('vision_distance_far_m', '4');
+      localStorage.setItem('vision_distance_near_m', '0.4');
+      window.__calibrator.loadDistanceSettings();
+      window.__calibrator.reloadFromStorage();
+      window.__distCaps = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') {
+          window.__distCaps.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+    });
+    const openTest = async (testId) => {
+      await page.evaluate((tid) => document.querySelector(`[data-test="${tid}"]`).click(), testId);
+      await page.waitForTimeout(1100);
+      const gate = page.locator('.global-dialog-cancel:visible');
+      if (await gate.count()) { await gate.first().click(); await page.waitForTimeout(600); }
+    };
+
+    // Trước đó đang mở ETDRS → chạy test Nhìn Gần (active 0.4m) → quay lại ETDRS.
+    await openTest('near-vision-logmar');
+    const nearDist = await page.evaluate(() => window.__calibrator.distanceM);
+    await openTest('far-vision-etdrs');
+    const etdrsFar = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('far-vision-etdrs');
+      const letter = document.querySelector('.etdrs-letter');
+      const letterW = letter ? parseFloat(letter.getAttribute('width')) : NaN;
+      const arcMin = 5 * Math.pow(10, mod._currentLogMAR);
+      const expected = cal.distanceM * 1000 * Math.tan((arcMin / 60) * (Math.PI / 180)) * (cal.ppi / 25.4);
+      return {
+        active: cal.distanceM,
+        hudDistance: !!document.querySelector('[data-test="etdrs-distance"]'),
+        rowIndicator: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(),
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        letterW, expected, logmar: mod._currentLogMAR,
+      };
+    });
+    check('ETDRS dùng khoảng cách Nhìn Xa 4m sau test Nhìn Gần (HUD bỏ dòng khoảng cách + chip)',
+      Math.abs(nearDist - 0.4) < 1e-6 && Math.abs(etdrsFar.active - 4) < 1e-6 &&
+      etdrsFar.hudDistance === false && /Dòng\s*\d+\/14/.test(etdrsFar.rowIndicator) &&
+      /4\s*m/.test(etdrsFar.chip),
+      `near=${nearDist}, active=${etdrsFar.active}, hudDistance=${etdrsFar.hudDistance}, row="${etdrsFar.rowIndicator}", chip="${etdrsFar.chip}"`);
+    check('ETDRS: cỡ optotype khớp công thức với 4m (không phải 0.4m)',
+      Number.isFinite(etdrsFar.letterW) && Math.abs(etdrsFar.letterW - etdrsFar.expected) < 0.05 &&
+      etdrsFar.expected > 100,
+      `letter=${etdrsFar.letterW?.toFixed(2)}, expected(4m)=${etdrsFar.expected.toFixed(2)}, logMAR=${etdrsFar.logmar}`);
+
+    // Active distance bị game Luyện tập đổi 0.4m SAU khi ETDRS đã render:
+    // bản ghi EMR vẫn phải lưu khoảng cách đã áp dụng (4m).
+    await page.evaluate(() => {
+      window.__distCaps = [];
+      window.__calibrator.distanceM = 0.4;
+      const mod = window.__getTestModule('far-vision-etdrs');
+      mod._saved = false;
+      const total = mod._total || 5;
+      const btn = Array.from(document.querySelectorAll('.etdrs-score-btn'))
+        .find((b) => Number(b.dataset.correct) === total);
+      btn?.click();
+      document.getElementById('etdrs-save-btn')?.click();
+    });
+    await page.waitForTimeout(300);
+    const savedFar = await page.evaluate(() => {
+      const cap = (window.__distCaps || [])[0];
+      return {
+        saved: cap ? cap.clinical_metrics['Khoảng cách (m)'] : null,
+        hudDistance: !!document.querySelector('[data-test="etdrs-distance"]'),
+      };
+    });
+    check('ETDRS: bản ghi EMR lưu đúng khoảng cách Nhìn Xa đã áp dụng (4m), HUD không còn dòng khoảng cách',
+      Number(savedFar.saved) === 4 && savedFar.hudDistance === false,
+      `saved=${savedFar.saved}, hudDistance=${savedFar.hudDistance}`);
+
+    // Bấm lại đúng bài đang mở (menu) sau khi active bị đổi 0.4m → phải trả 4m;
+    // rồi render lại (mũi tên) cũng phải tính cỡ chữ theo 4m.
+    await page.evaluate(() => { window.__calibrator.distanceM = 0.4; });
+    await page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
+    await page.waitForTimeout(600);
+    const sameTest = await page.evaluate(() => ({
+      active: window.__calibrator.distanceM,
+      chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => { window.__calibrator.distanceM = 0.4; });
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(900);
+    const rerendered = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('far-vision-etdrs');
+      const letter = document.querySelector('.etdrs-letter');
+      const letterW = letter ? parseFloat(letter.getAttribute('width')) : NaN;
+      const arcMin = 5 * Math.pow(10, mod._currentLogMAR);
+      const expected = 4000 * Math.tan((arcMin / 60) * (Math.PI / 180)) * (cal.ppi / 25.4);
+      return { active: cal.distanceM, letterW, expected };
+    });
+    check('ETDRS: bấm lại bài đang mở + render lại đều khôi phục khoảng cách 4m',
+      Math.abs(sameTest.active - 4) < 1e-6 && /4\s*m/.test(sameTest.chip) &&
+      Math.abs(rerendered.active - 4) < 1e-6 &&
+      Math.abs(rerendered.letterW - rerendered.expected) < 0.05,
+      `reclick=${sameTest.active}m "${sameTest.chip}", rerender=${rerendered.active}m, letter=${rerendered.letterW?.toFixed(2)} vs ${rerendered.expected.toFixed(2)}`);
+
+    // ================================================================
+    // P2#1 — resize khi active distance bị đổi 0.4m trong lúc ở ETDRS:
+    // handler resize phải đi qua applyDistanceGroup() trước khi render lại.
+    // ================================================================
+    await page.evaluate(() => { window.__calibrator.distanceM = 0.4; });
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.waitForTimeout(1000); // debounce 250ms + render lại
+    const resizeFar = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('far-vision-etdrs');
+      const letter = document.querySelector('.etdrs-letter');
+      const letterW = letter ? parseFloat(letter.getAttribute('width')) : NaN;
+      const arcMin = 5 * Math.pow(10, mod._currentLogMAR);
+      const expected = 4000 * Math.tan((arcMin / 60) * (Math.PI / 180)) * (cal.ppi / 25.4);
+      return {
+        active: cal.distanceM,
+        applied: mod._appliedDistanceM,
+        hudDistance: !!document.querySelector('[data-test="etdrs-distance"]'),
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        letterW, expected,
+      };
+    });
+    check('ETDRS: resize khôi phục khoảng cách Nhìn Xa 4m qua applyDistanceGroup (không giữ 0.4m)',
+      Math.abs(resizeFar.active - 4) < 1e-6 && Number(resizeFar.applied) === 4 &&
+      resizeFar.hudDistance === false && /4\s*m/.test(resizeFar.chip) &&
+      Number.isFinite(resizeFar.letterW) &&
+      Math.abs(resizeFar.letterW - resizeFar.expected) < 0.05,
+      `active=${resizeFar.active}m, applied=${resizeFar.applied}, hudDistance=${resizeFar.hudDistance}, chip="${resizeFar.chip}", letter=${resizeFar.letterW?.toFixed(2)} vs ${resizeFar.expected.toFixed(2)}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(800);
+
+    // ================================================================
+    // P2#2 — Demo chưa hiệu chuẩn: cỡ chữ + HUD + EMR phải cùng dùng
+    // đúng distanceFarM đang cấu hình (2m), không lệch về fallback 4m.
+    // ================================================================
+    await page.evaluate(() => {
+      try { sessionStorage.setItem('vision-demo-uncalibrated', '1'); } catch (e) { /* ignore */ }
+      // Xóa cả localStorage lẫn cookie dự phòng (SettingsStore.remove).
+      window.SettingsStore.remove('vision-therapy-cc-pxpermm');
+      localStorage.setItem('vision_distance_far_m', '2');
+      localStorage.setItem('vision_distance_near_m', '0.4');
+      const cal = window.__calibrator;
+      cal.loadDistanceSettings();
+      cal.ppi = 0;
+      cal.pxPerMm = 0;
+      // Ép active lệch để lần bấm lại bài đang mở kích hoạt applyDistanceGroup
+      // (nhóm FAR → 2m) + render lại ở chế độ demo.
+      cal.distanceM = 0.4;
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+      window.__demoCaps = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') {
+          window.__demoCaps.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+    });
+    await openTest('far-vision-etdrs');
+    const demo2m = await page.evaluate(() => {
+      const mod = window.__getTestModule('far-vision-etdrs');
+      const letter = document.querySelector('.etdrs-letter');
+      const letterW = letter ? parseFloat(letter.getAttribute('width')) : NaN;
+      // PPI ước lượng giống _estimatePPI() khi chưa hiệu chuẩn.
+      const estPPI = Math.sqrt(screen.width * screen.width + screen.height * screen.height) / 24;
+      const arcMin = 5 * Math.pow(10, mod._currentLogMAR);
+      const expected = 2000 * Math.tan((arcMin / 60) * (Math.PI / 180)) * (estPPI / 25.4);
+      return {
+        calibrated: !!(window.__calibrator.ppi > 0),
+        active: window.__calibrator.distanceM,
+        applied: mod._appliedDistanceM,
+        hudDistance: !!document.querySelector('[data-test="etdrs-distance"]'),
+        badge: !!document.getElementById('etdrs-calib-badge'),
+        letterW, expected,
+      };
+    });
+    check('ETDRS demo (ppi=0, far=2m): cỡ chữ tính theo 2m, HUD không còn dòng "Đo tại"',
+      demo2m.calibrated === false && Number(demo2m.applied) === 2 &&
+      demo2m.hudDistance === false && demo2m.badge &&
+      Number.isFinite(demo2m.letterW) &&
+      Math.abs(demo2m.letterW - demo2m.expected) < 0.05,
+      `active=${demo2m.active}, applied=${demo2m.applied}, hudDistance=${demo2m.hudDistance}, badge=${demo2m.badge}, letter=${demo2m.letterW?.toFixed(2)} vs expected(2m)=${demo2m.expected.toFixed(2)}`);
+    await page.evaluate(() => {
+      window.__demoCaps = [];
+      const mod = window.__getTestModule('far-vision-etdrs');
+      mod._saved = false;
+      const total = mod._total || 5;
+      Array.from(document.querySelectorAll('.etdrs-score-btn'))
+        .find((b) => Number(b.dataset.correct) === total)?.click();
+      document.getElementById('etdrs-save-btn')?.click();
+    });
+    await page.waitForTimeout(300);
+    const demoSaved = await page.evaluate(() => {
+      const cap = (window.__demoCaps || [])[0];
+      return {
+        saved: cap ? cap.clinical_metrics['Khoảng cách (m)'] : null,
+        hudDistance: !!document.querySelector('[data-test="etdrs-distance"]'),
+      };
+    });
+    check('ETDRS demo (far=2m): bản ghi EMR lưu đúng khoảng cách đã dùng trong công thức (2m), HUD không còn dòng khoảng cách',
+      Number(demoSaved.saved) === 2 && demoSaved.hudDistance === false,
+      `saved=${demoSaved.saved}, hudDistance=${demoSaved.hudDistance}`);
+
+    // Khôi phục hiệu chuẩn + khoảng cách mặc định 4m cho các flow sau.
+    await page.evaluate(() => {
+      window.SettingsStore.set('vision-therapy-cc-pxpermm', '3.78');
+      localStorage.setItem('vision_distance_far_m', '4');
+      localStorage.setItem('vision_distance_near_m', '0.4');
+      const cal = window.__calibrator;
+      cal.reloadFromStorage();
+      cal.loadDistanceSettings();
+      cal.distanceM = 0.4; // để lần bấm lại bài dưới đây kích hoạt applyDistanceGroup + render
+    });
+    await page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
+    await page.waitForTimeout(800);
+
     // Chuyển workspace Huấn luyện
     await page.evaluate(() => document.getElementById('workspace-toggle-btn').click());
     await page.waitForTimeout(1500);
@@ -157,10 +701,262 @@ async function dismissCalibrationGate(page) {
     }));
     check('Chuyển workspace Huấn luyện + lobby hiển thị', ther.visible, ther.lobbyText.replace(/\s+/g, ' '));
 
+    // ================================================================
+    // P0 M1 — Lobby 390x844, thoát non-fullscreen, metrics khi ngắt
+    // ================================================================
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(800);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    const lobby390 = await page.evaluate(() => {
+      const split = document.querySelector('.therapy-lobby-split');
+      const close = document.getElementById('btn-close-lobby');
+      const banner = document.querySelector('[data-test="lobby-banner"]');
+      const lobby = document.getElementById('therapeutic-lobby');
+      const sr = split ? split.getBoundingClientRect() : null;
+      const cr = close ? close.getBoundingClientRect() : null;
+      const br = banner ? banner.getBoundingClientRect() : null;
+      // enhanceModalUX bọc nội dung lobby trong .modal-optimized — đó là vùng
+      // cuộn thật (lớp ngoài overflow:auto nhưng con cao hơn sẽ cuộn trong wrapper).
+      const scroller = lobby ? (lobby.querySelector(':scope > .modal-optimized') || lobby) : null;
+      let startReachable = false;
+      if (scroller) {
+        const prevTop = scroller.scrollTop;
+        scroller.scrollTop = scroller.scrollHeight;
+        const startBtn = document.getElementById('btn-start-fullscreen');
+        const stR = startBtn ? startBtn.getBoundingClientRect() : null;
+        startReachable = !!stR && stR.top >= 0 && stR.top < window.innerHeight;
+        scroller.scrollTop = prevTop;
+      }
+      return {
+        direction: split ? getComputedStyle(split).flexDirection : '',
+        closeLabel: close ? (close.getAttribute('aria-label') || '') : '',
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        closeBottom: cr ? cr.bottom : 0,
+        splitTop: sr ? sr.top : 0,
+        bannerTop: br ? br.top : -1,
+        bannerVisible: !!br && br.top >= 0 && br.top < window.innerHeight && br.bottom > 0,
+        lobbyScrollable: !!scroller && scroller.scrollHeight > scroller.clientHeight,
+        startReachable,
+      };
+    });
+    check('M1 Lobby 390x844: 1 cột dọc + banner tới được + cuộn tới nút Bắt đầu',
+      lobby390.direction === 'column' && lobby390.closeLabel.length > 0 &&
+      lobby390.overflowX <= 2 && lobby390.closeBottom <= lobby390.splitTop + 2 &&
+      lobby390.bannerVisible && lobby390.startReachable,
+      `direction=${lobby390.direction}, overflowX=${lobby390.overflowX}, closeLabel=${lobby390.closeLabel}, closeBottom=${Math.round(lobby390.closeBottom)} <= splitTop=${Math.round(lobby390.splitTop)}, bannerTop=${Math.round(lobby390.bannerTop)}, bannerVisible=${lobby390.bannerVisible}, scrollable=${lobby390.lobbyScrollable}, startReachable=${lobby390.startReachable}`);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'm1-lobby-390.png') });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
+
+    // Khởi động M1 với fullscreen bị chặn (mô phỏng iOS/non-fullscreen)
+    await page.evaluate(() => {
+      localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+      localStorage.setItem('vision_distance_near_m', '0.4');
+      localStorage.setItem('currentPatientId', 'SMOKE_LOCAL');
+      localStorage.setItem('currentPatientName', 'Smoke');
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
+        startTime: Date.now(), results: [], therapy_records: []
+      };
+      Element.prototype.requestFullscreen = () => Promise.reject(new Error('smoke-non-fullscreen'));
+      window.__smokeTherapy = null;
+      document.addEventListener('onTherapeuticSessionEnd', (e) => {
+        if (e.detail && /M1:/.test(e.detail.gameName)) {
+          window.__smokeTherapy = JSON.parse(JSON.stringify(e.detail));
+        }
+      });
+    });
+    await page.evaluate(() => document.getElementById('btn-start-fullscreen').click());
+    await page.waitForTimeout(1100);
+    const m1Started = await page.evaluate(() => ({
+      canvas: document.querySelectorAll('#workspace-therapeutic canvas').length,
+      countdown: !!(window.therapeuticMenu && window.therapeuticMenu.currentGame),
+    }));
+    // Staircase Hess: hứng trúng +5%, trượt −10% (gọi update đồng bộ, không đợi rAF)
+    const staircase = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (!g) return null;
+      g._paused = true;
+      g._countdownActive = false;
+      g.gameOver = false;
+      g.startTime = Date.now();
+      g.drops = [];
+      g.hits = 0;
+      g.misses = 0;
+      g.score = 0;
+      g.healthyAlpha = 0.5;
+      g._mouseX = 260;
+      g._paused = false;
+      g.update(0.016); // cập nhật paddle.x theo _mouseX
+      const px = g.paddle.x;
+      g.drops = [{ x: px + 2, y: g.paddle.y + 2, width: g.dropSizePx, height: g.dropSizePx }];
+      g.update(0.016);
+      const afterHit = g.healthyAlpha;
+      const hits = g.hits;
+      g.drops = [{ x: 10, y: g.canvas.height + 5, width: g.dropSizePx, height: g.dropSizePx }];
+      g.update(0.016);
+      const afterMiss = g.healthyAlpha;
+      g._paused = true;
+      return { afterHit, afterMiss, hits, misses: g.misses };
+    });
+    check('M1: staircase Hess đúng chiều (trúng +5%, trượt −10%)',
+      !!staircase && Math.abs(staircase.afterHit - 0.55) < 0.0001 &&
+      Math.abs(staircase.afterMiss - 0.45) < 0.0001 &&
+      staircase.hits === 1 && staircase.misses === 1,
+      `hit 0.50→${staircase?.afterHit}, miss→${staircase?.afterMiss}, hits=${staircase?.hits}, misses=${staircase?.misses}`);
+
+    // ================================================================
+    // M1 — hàng dưới cùng chỉ dành cho gameplay; HUD/nút điều khiển ở TOP
+    // ================================================================
+    const m1LayoutCheck = () => page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (!g || !g.canvas) return null;
+      const c = g.canvas;
+      const wrap = document.getElementById('m1-game-controls');
+      const exitBtn = document.querySelector('button[aria-label="Thoát bài tập"]');
+      const cr = c.getBoundingClientRect();
+      const wr = wrap ? wrap.getBoundingClientRect() : null;
+      const er = exitBtn ? exitBtn.getBoundingClientRect() : null;
+      const overlaps = (a, b) => !!(a && b &&
+        !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      // Ghi lại toạ độ fillText của một lần render đồng bộ để phát hiện chữ ở đáy.
+      const proto = CanvasRenderingContext2D.prototype;
+      const origFillText = proto.fillText;
+      const calls = [];
+      proto.fillText = function (text, x, y, ...rest) {
+        calls.push({ text: String(text), x, y, h: this.canvas.height });
+        return origFillText.call(this, text, x, y, ...rest);
+      };
+      const wasPaused = g._paused;
+      g._paused = true;
+      g.render();
+      g._paused = wasPaused;
+      proto.fillText = origFillText;
+      const label = c.getAttribute('aria-label') || '';
+      const hudTop = ['Điểm số', 'Mắt tập', 'Tương phản mắt lành'].every((s) =>
+        calls.some((k) => k.text.includes(s) && k.y < 110));
+      return {
+        canvasBottom: cr.bottom,
+        wrapTop: wr ? wr.top : null,
+        wrapBottom: wr ? wr.bottom : null,
+        wrapLeft: wr ? wr.left : null,
+        inBottomZone: !!(wr && cr && wr.top > cr.bottom - 100),
+        overlapsExit: overlaps(wr, er),
+        bottomText: calls.filter((k) => k.y > k.h - 100 && k.text.trim()).map((k) => k.text),
+        hudOk: /Điểm số/.test(label) && /Level/.test(label) &&
+          /Mắt tập/.test(label) && /Tương phản mắt lành/.test(label),
+        hudTop,
+        hintTop: calls.some((k) => /ESC để thoát/.test(k.text) && k.y < 130),
+        wrapText: wrap ? wrap.innerText.replace(/\s+/g, ' ').trim() : '',
+      };
+    });
+
+    const m1Desktop = await m1LayoutCheck();
+    check('M1 desktop: không còn chữ/nút ở hàng dưới cùng; HUD đủ ở TOP',
+      !!m1Desktop && !m1Desktop.inBottomZone && !m1Desktop.overlapsExit &&
+      m1Desktop.bottomText.length === 0 && m1Desktop.hudOk && m1Desktop.hudTop && m1Desktop.hintTop,
+      `wrapTop=${Math.round(m1Desktop?.wrapTop || 0)}/${Math.round(m1Desktop?.canvasBottom || 0)}, ` +
+      `bottomText=${JSON.stringify(m1Desktop?.bottomText || [])}, hud=${m1Desktop?.hudOk}/${m1Desktop?.hudTop}, ` +
+      `hintTop=${m1Desktop?.hintTop}, wrap="${m1Desktop?.wrapText}"`);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(900);
+    const m1Mobile = await m1LayoutCheck();
+    check('M1 390x844: không còn chữ/nút ở hàng dưới cùng; HUD đủ ở TOP',
+      !!m1Mobile && !m1Mobile.inBottomZone && !m1Mobile.overlapsExit &&
+      m1Mobile.bottomText.length === 0 && m1Mobile.hudOk && m1Mobile.hudTop && m1Mobile.hintTop,
+      `wrapTop=${Math.round(m1Mobile?.wrapTop || 0)} (left=${Math.round(m1Mobile?.wrapLeft || 0)}), ` +
+      `bottomText=${JSON.stringify(m1Mobile?.bottomText || [])}, hud=${m1Mobile?.hudOk}/${m1Mobile?.hudTop}, ` +
+      `hintTop=${m1Mobile?.hintTop}, wrap="${m1Mobile?.wrapText}"`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(600);
+
+    const passCrit = await page.evaluate(() => {
+      const c = window.__therapyPassCriterion;
+      return c ? {
+        r80: c.computeCompletionRate(8, 2), p80: c.isCatchPassed(80),
+        r799: c.computeCompletionRate(799, 201), p799: c.isCatchPassed(79.9),
+      } : null;
+    });
+    check('M1: tiêu chí ĐẠT dùng chung đúng mốc 80%',
+      !!passCrit && passCrit.r80 === 80 && passCrit.p80 === true && passCrit.p799 === false,
+      `80%=${passCrit?.r80}/${passCrit?.p80}, 79.9%=${passCrit?.r799}/${passCrit?.p799}`);
+    await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (g) { g._paused = false; g.hits = 5; g.misses = 3; g.healthyAlpha = 0.4; }
+    });
+    await page.evaluate(() => {
+      const btn = document.querySelector('button[aria-label="Thoát bài tập"]');
+      if (btn) btn.click();
+    });
+    await page.waitForTimeout(900);
+    const afterExit = await page.evaluate(() => ({
+      fullscreen: !!document.fullscreenElement,
+      modal: (document.getElementById('global-result-modal')?.style.display || '') === 'flex',
+      body: document.body.innerText.slice(0, 200),
+      therapy: window.__smokeTherapy,
+    }));
+    const m1Metrics = afterExit.therapy?.metrics?.customData || {};
+    check('M1: thoát non-fullscreen không kẹt màn trắng (modal/lobby hiển thị)',
+      !afterExit.fullscreen && (afterExit.modal || /BẮT ĐẦU TẬP|Phác đồ/i.test(afterExit.body)),
+      `fullscreen=${afterExit.fullscreen}, modal=${afterExit.modal}`);
+    check('M1: ngắt giữa chừng vẫn lưu đủ metrics (hits/misses/C-Ratio/completionRate)',
+      m1Metrics.hits === 5 && m1Metrics.misses === 3 &&
+      Number(m1Metrics.completionRate) === 62.5 && Number(m1Metrics.finalAlpha) === 0.4 &&
+      m1Metrics.passed === false && afterExit.therapy?.metrics?.interrupted === true,
+      `hits=${m1Metrics.hits}, misses=${m1Metrics.misses}, rate=${m1Metrics.completionRate}, alpha=${m1Metrics.finalAlpha}, passed=${m1Metrics.passed}, interrupted=${afterExit.therapy?.metrics?.interrupted}`);
+
+    // Đóng Global Result Modal → phải quay về Lobby (không còn canvas kẹt)
+    await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    await page.waitForTimeout(900);
+    const backLobby = await page.evaluate(() => ({
+      canvas: document.querySelectorAll('#workspace-therapeutic canvas').length,
+      cards: document.querySelectorAll('#menu-therapeutic .module-card, #therapeutic-content .module-card').length,
+      hasLobbyText: /BẮT ĐẦU TẬP|Phác đồ|Giai đoạn/i.test(document.body.innerText),
+    }));
+    check('M1: đóng kết quả → về Lobby, không còn canvas/màn trắng',
+      backLobby.canvas === 0 && backLobby.hasLobbyText,
+      `canvas=${backLobby.canvas}, cards=${backLobby.cards}`);
+
+    // M1 kết thúc đạt 80%: game → Global Result Modal → EMR phải nhất quán
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('btn-start-fullscreen').click());
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => {
+      window.__smokeTherapy = null;
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (g) {
+        g._countdownActive = false;
+        g.hits = 8;
+        g.misses = 2;
+        g.score = 8;
+        g.healthyAlpha = 0.8;
+        g.gameOver = false;
+        g._endGame('complete');
+      }
+    });
+    await page.waitForTimeout(900);
+    const pass80 = await page.evaluate(() => ({
+      modalText: document.getElementById('res-modal-score')?.innerText || '',
+      modalVisible: (document.getElementById('global-result-modal')?.style.display || '') === 'flex',
+      metrics: window.__smokeTherapy?.metrics || null,
+    }));
+    const p80 = pass80.metrics?.customData || {};
+    check('M1 80%: ĐẠT nhất quán ở game/modal/EMR (không lệch ngưỡng)',
+      Number(p80.completionRate) === 80 && p80.passed === true &&
+      pass80.modalVisible && /ĐẠT/.test(pass80.modalText) && !/CHƯA ĐẠT/.test(pass80.modalText),
+      `rate=${p80.completionRate}, passed=${p80.passed}, modal=${pass80.modalVisible}, text=${pass80.modalText.slice(0, 60).replace(/\s+/g, ' ')}`);
+    await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    await page.waitForTimeout(600);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
+    // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
+    // auth/network do chặn là dự kiến, không phải lỗi ứng dụng.
     const realErrors = consoleErrors.filter(e =>
-      !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation/i.test(e));
+      !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network/i.test(e));
     check('Không có lỗi console nghiêm trọng', realErrors.length === 0,
       realErrors.length ? realErrors.slice(0, 3).join(' | ') : 'sạch');
 

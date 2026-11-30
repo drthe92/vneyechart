@@ -1,23 +1,31 @@
 /**
  * Module 1: Anti-suppression Catch (Hứng hạt) - Adaptive Staircase Edition
- * 
+ *
  * Trò chơi huấn luyện thị giác hai mắt (Dichoptic):
- * - Hạt màu (Left Eye): Rơi từ trên xuống, kích thích mắt trái (Alpha = 1.0 cố định)
- * - Thanh hứng (Right Eye): Di chuyển ngang bằng chuột, kích thích mắt phải (Alpha thay đổi)
- * - Thuật toán Cầu thang Thích ứng (Adaptive Staircase): Điều chỉnh tương phản mắt lành
- * 
- * Cơ chế tương phản (Contrast Mechanism):
- * - Khi HỨNG TRÚNG (Collision): Giảm healthyAlpha (tăng độ khó) → Math.max(0.1, alpha - 0.05)
- * - Khi HỨNG TRƯỢT (Miss): Tăng healthyAlpha (giảm độ khó) → Math.min(1.0, alpha + 0.1)
- * - Alpha của thanh hứng được áp dụng qua ctx.globalAlpha trước khi vẽ
- * 
+ * - Hạt màu (mắt nhược thị): Rơi từ trên xuống, tương phản cố định 100%
+ * - Thanh hứng (mắt lành): Di chuyển ngang, tương phản thay đổi (healthyAlpha)
+ *
+ * Thuật toán Cầu thang Thích ứng (theo chiều điều trị Hess):
+ * - HỨNG TRÚNG: TĂNG tương phản mắt lành +5% (về cân bằng 1:1) → khó hơn
+ * - HỨNG TRƯỢT: GIẢM tương phản mắt lành −10% → dễ hơn
+ * - Sàn healthyAlpha = 0.15 (thống nhất với slider Lobby 15–100%)
+ *
+ * Tiêu chí ĐẠT duy nhất: tỷ lệ hứng trúng ≥ 80% (xem computeCompletionRate).
+ *
+ * Giới hạn an toàn phiên: tối đa 180 giây HOẶC 60 hạt (điều kiện nào tới trước).
+ *
  * Kế thừa từ BinocularGameEngine để tái sử dụng:
  * - Ràng buộc y khoa: Kiểm tra anaglyph colors, canvas setup
  * - Môi trường quang học: super.render() tạo nền trắng + viền đen khóa dung hợp
  * - Quản lý bộ nhớ: start/stop lifecycle
  */
 
-import BinocularGameEngine from './binocular_game_engine.js';
+import BinocularGameEngine, { computeCompletionRate, isCatchPassed } from './binocular_game_engine.js';
+
+const MAX_DURATION_MS = 180000; // 3 phút
+const MAX_DROPS = 60;           // 60 hạt/phiên
+const ALPHA_FLOOR = 0.15;       // Sàn tương phản mắt lành (15%)
+const ALPHA_CEIL = 1.0;
 
 class CatchGame extends BinocularGameEngine {
     /**
@@ -31,113 +39,142 @@ class CatchGame extends BinocularGameEngine {
         this.gameName = 'M1: Hứng hạt (Anti-suppression)';
 
         // --- Cấu hình điểm số và mục tiêu ---
-        this.score = 0;                    // Điểm số hiện tại
-        this.targetScore = 30;             // Điểm mục tiêu để hoàn thành bài tập
-        this.hits = 0;                     // Số lần hứng trúng
-        this.misses = 0;                   // Số lần hứng trượt
-        this.startTime = Date.now();       // Thời gian bắt đầu (ms)
-        this.gameOver = false;             // Cờ kết thúc bài tập
+        this.score = 0;
+        this.targetScore = 30;
+        this.hits = 0;
+        this.misses = 0;
+        this.startTime = Date.now();
+        this.gameOver = false;
+
+        // --- Giới hạn an toàn phiên ---
+        this.maxDurationMs = MAX_DURATION_MS;
+        this.maxDrops = MAX_DROPS;
+        this.dropsSpawned = 0;
+        this._endReason = null;
 
         // --- Cấu hình Level (gamify) ---
-        this.level = 1;                    // Cấp độ hiện tại (1..10)
-        this.fallSpeedPxPerSec = 180;      // Vận tốc rơi (px/s) — set theo Level [A1]
-        this.spawnIntervalMs = 1000;       // Khoảng sinh hạt (ms) — set theo Level
-        this.dropSizePx = 30;              // Kích thước hạt (px) — set theo Level
+        this.level = 1;
+        this.fallSpeedPxPerSec = 180;
+        this.spawnIntervalMs = 1000;
+        this.dropSizePx = 30;
 
-        // --- Cơ chế Cầu thang Thích ứng (Adaptive Staircase) ---
-        // healthyAlpha: Độ trong suốt của thanh hứng (mắt lành)
-        // Bắt đầu ở 1.0 (đầy đủ tương phản), giảm dần khi người chơi thành công
+        // --- Cơ chế Cầu thang Thích ứng ---
+        // healthyAlpha: độ tương phản thanh hứng (mắt lành), 0.15–1.0
         this.healthyAlpha = 1.0;
 
-        // --- Vật thể rơi: Mảng drops (thay vì particles) ---
-        // Mỗi drop là hình chữ nhật {x, y, width, height} dành cho mắt nhược thị
+        // --- Vật thể rơi ---
         this.drops = [];
 
-        // --- Thanh hứng: paddle (thay vì catcher) ở đáy màn hình ---
+        // --- Thanh hứng ---
         this.paddle = {
-            x: 0,                          // Cập nhật theo chuột trong update()
-            y: this.canvas.height - 40,    // Cố định sát đáy màn hình
-            width: 100,                    // Chiều rộng thanh hứng
-            height: 20                     // Chiều cao thanh hứng
+            x: 0,
+            y: this.canvas.height - 40,
+            width: 100,
+            height: 20
         };
 
-        // --- Biến đếm thời gian sinh hạt (time-based spawning) ---
-        this.lastSpawnTime = Date.now();   // Lần sinh hạt cuối cùng (ms)
-        this.spawnIntervalMs = 1000;       // Khoảng sinh hạt theo Level (mặc định)
+        // --- Sinh hạt theo thời gian ---
+        this.lastSpawnTime = Date.now();
 
-        // --- Tọa độ chuột hiện tại để căn giữa paddle ---
+        // --- Điều khiển ---
         this._mouseX = this.canvas.width / 2;
+        this._keyDir = 0;
+        this._touchActive = false;
+        this._touchOffsetY = 36; // nâng thanh hứng để ngón tay không che
 
-        // --- Sự kiện chuột: Điều khiển thanh hứng ngang màn hình ---
+        // --- Đếm ngược 3-2-1 + tạm dừng ---
+        this._countdownActive = true;
+        this._countdownRemaining = 3.2;
+        this._countdownTotalMs = 3200;
+        this._paused = false;
+        this._muted = false;
+        // Thời gian tạm dừng không được tính vào giới hạn 180 giây.
+        this._pausedTotalMs = 0;
+        this._pauseStartedAt = null;
+
+        // --- Chuột ---
         this.handleMouseMove = this._handleMouseMove.bind(this);
         this.canvas.addEventListener('mousemove', this.handleMouseMove);
 
-        // Hỗ trợ touch device (di chuyển ngón tay để trượt thanh hứng)
+        // --- Touch: touchstart + touchmove (passive:false) ---
+        this.canvas.style.touchAction = 'none';
+        this.handleTouchStart = this._handleTouchStart.bind(this);
         this.handleTouchMove = this._handleTouchMove.bind(this);
-        this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: true });
+        this.handleTouchEnd = this._handleTouchEnd.bind(this);
+        this.canvas.addEventListener('touchstart', this.handleTouchStart, { passive: false });
+        this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: false });
+        this.canvas.addEventListener('touchend', this.handleTouchEnd, { passive: false });
+        this.canvas.addEventListener('touchcancel', this.handleTouchEnd, { passive: false });
+
+        // --- Bàn phím/Remote: trái/phải theo dt, P tạm dừng, M tắt tiếng ---
+        this.handleKeyDown = this._handleKeyDown.bind(this);
+        this.handleKeyUp = this._handleKeyUp.bind(this);
+        window.addEventListener('keydown', this.handleKeyDown);
+        window.addEventListener('keyup', this.handleKeyUp);
+
+        // --- Tự động tạm dừng khi tab bị ẩn ---
+        this.handleVisibility = () => {
+            if (document.hidden && this._running && !this.gameOver) this._setPaused(true);
+        };
+        document.addEventListener('visibilitychange', this.handleVisibility);
     }
 
-    /**
-     * [AUTO-CENTER] Ghi đè hook onResize của Engine:
-     * khi cửa sổ đổi kích thước, giữ thanh hứng luôn sát đáy màn hình mới
-     * và kẹp vị trí ngang trong giới hạn canvas.
-     * @param {number} w  - Chiều rộng canvas mới
-     * @param {number} h  - Chiều cao canvas mới
-     * @param {number} cx - Tâm ngang mới
-     * @param {number} cy - Tâm dọc mới
-     */
     onResize(w, h, cx, cy) {
         if (!this.paddle) return;
-        this.paddle.y = Math.max(0, h - 40);
+        this.paddle.y = Math.max(0, h - 40 - (this._touchActive ? this._touchOffsetY : 0));
         this.paddle.x = Math.max(0, Math.min(this.paddle.x, w - this.paddle.width));
         this._mouseX = Math.max(0, Math.min(this._mouseX, w));
+        this._layoutGameControls(w);
     }
 
-    /**
-     * Ánh xạ Level (1..10) → Thông số vật lý nội bộ.
-     * Level càng cao: hạt rơi nhanh hơn, thanh hứng hẹp hơn, hạt nhỏ hơn, sinh hạt dày hơn.
-     * @param {number|string} level - Cấp độ người dùng chọn (mặc định 1)
-     * @returns {number} Level hợp lệ (clamp 1..10)
-     */
     _applyLevel(level) {
         const lvl = Math.max(1, Math.min(10, parseInt(level, 10) || 1));
-        // Tốc độ rơi: L1 = 3 px/frame (@60fps) → L10 = 7 px/frame
-        // [A1] Chuẩn hóa Delta-time: chuyển sang vận tốc px/s (×60) để
-        // tốc độ rơi đồng nhất trên mọi refresh rate (60Hz / 144Hz).
+        // [A1] px/frame (@60fps) → px/s để đồng nhất 60Hz/144Hz
         const pxPerFrame = Math.min(7, Math.round((3 + (lvl - 1) * 0.45) * 10) / 10);
         this.fallSpeedPxPerSec = pxPerFrame * 60;
-        // Thanh hứng: L1 = 120px → L10 = 60px
         this.paddle.width = Math.max(60, Math.round(120 - (lvl - 1) * 6.67));
-        // Kích thước hạt: L1 = 34px → L10 = 20px
         this.dropSizePx = Math.max(20, Math.round(34 - (lvl - 1) * 1.56));
-        // Khoảng sinh hạt: L1 = 1000ms → L10 = 500ms
         this.spawnIntervalMs = Math.max(500, 1000 - (lvl - 1) * 55);
         return lvl;
     }
 
-    /**
-     * Ghi đè start() để đọc Level từ config và áp dụng thông số vật lý tương ứng
-     */
     start(config = {}) {
         this.level = this._applyLevel(config && config.level);
-        // [MẮT NHƯỢC THỊ] R (mặc định) = hành vi cũ: nhược thị nhận kênh đỏ
-        // (mắt phải qua kính). L = đảo: nhược thị nhận kênh cyan (mắt trái).
+        // [MẮT NHƯỢC THỊ] R (mặc định): nhược thị nhận kênh đỏ (mắt phải qua
+        // kính). L: đảo — nhược thị nhận kênh cyan (mắt trái).
         // Nguyên tắc: mắt LÀNH luôn là bên bị giảm tín hiệu (healthyAlpha).
         this.weakEye = (config && config.weakEye === 'L') ? 'L' : 'R';
         this.weakColor = this.weakEye === 'L' ? this.colors.right : this.colors.left;
         this.healthyColor = this.weakEye === 'L' ? this.colors.left : this.colors.right;
-        // Tương phản khởi đầu của mắt lành (15–100%). Slider ở Lobby; cầu thang
-        // thích ứng trong phiên vẫn tiếp tục điều chỉnh quanh giá trị này.
+
+        // Tương phản khởi đầu của mắt lành (15–100%). Cầu thang tiếp tục
+        // điều chỉnh quanh giá trị này trong phiên.
         const fellow = parseInt(config && config.fellowContrast, 10);
-        if (!isNaN(fellow)) {
-            this.healthyAlpha = Math.max(0.15, Math.min(1.0, fellow / 100));
-        }
+        this.healthyAlpha = !isNaN(fellow)
+            ? Math.max(ALPHA_FLOOR, Math.min(ALPHA_CEIL, fellow / 100))
+            : 0.5;
+
+        // Reset toàn bộ trạng thái phiên
+        this.score = 0;
+        this.hits = 0;
+        this.misses = 0;
+        this.drops = [];
+        this.dropsSpawned = 0;
+        this.gameOver = false;
+        this._endReason = null;
+        this.startTime = Date.now();
+        this.lastSpawnTime = Date.now();
+        this._mouseX = this.canvas.width / 2;
+        this._keyDir = 0;
+        this._paused = false;
+        this._countdownActive = true;
+        this._countdownRemaining = 3.2;
+        this._pausedTotalMs = 0;
+        this._pauseStartedAt = null;
+
         super.start();
-        // Ẩn con trỏ chuột khi vào fullscreen gameplay
         this.canvas.style.cursor = 'none';
 
-        // Khởi tạo AudioContext sớm (sau cử chỉ click của người dùng) để
-        // đảm bảo âm thanh phản hồi Đúng/Sai hoạt động ngay từ đầu phiên
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (AC) {
@@ -145,109 +182,189 @@ class CatchGame extends BinocularGameEngine {
                 if (this._audioCtx.state === 'suspended') this._audioCtx.resume();
             }
         } catch (e) { /* im lặng */ }
+
+        this._createGameControls();
+    }
+
+    _createGameControls() {
+        if (!this.workspaceContainer) return;
+        const wrap = document.createElement('div');
+        wrap.id = 'm1-game-controls';
+        // Mọi thông tin/nút điều khiển nằm ở TOP; hàng dưới cùng chỉ dành cho
+        // vùng chơi game (thanh hứng + hạt rơi).
+        wrap.style.cssText = 'position:absolute;top:10px;right:68px;left:auto;z-index:1100;display:flex;gap:8px;';
+        const mk = (id, text, label) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.id = id;
+            b.setAttribute('aria-label', label);
+            b.textContent = text;
+            b.style.cssText = 'min-width:48px;height:44px;padding:0 12px;border-radius:22px;border:2px solid rgba(255,255,255,0.4);background:rgba(15,23,42,0.55);color:#fff;font-size:15px;font-weight:700;cursor:pointer;';
+            return b;
+        };
+        const pauseBtn = mk('m1-pause-btn', '⏸ Tạm dừng', 'Tạm dừng bài tập');
+        const muteBtn = mk('m1-mute-btn', '🔊', 'Tắt/bật âm thanh');
+        pauseBtn.addEventListener('click', (e) => { e.preventDefault(); this._setPaused(!this._paused); });
+        muteBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            this._muted = !this._muted;
+            muteBtn.textContent = this._muted ? '🔇' : '🔊';
+        });
+        wrap.appendChild(pauseBtn);
+        wrap.appendChild(muteBtn);
+        this.workspaceContainer.appendChild(wrap);
+        this._controlsEl = wrap;
+        this._pauseBtn = pauseBtn;
+        this._muteBtn = muteBtn;
+        this._layoutGameControls();
     }
 
     /**
-     * Cập nhật logic vật lý, điểm số và thuật toán Cầu thang Thích ứng
-     * Bao gồm: sinh hạt theo thời gian, cập nhật paddle theo chuột, va chạm AABB
-     * @param {number} dt - Delta-time (giây) từ Engine [A1]
+     * Đặt cụm nút ở góc phải TOP, cạnh nút ✖ (trên desktop). Trên màn hẹp
+     * (<720px) đặt ngay dưới cụm HUD để không đè chữ HUD góc trái — vẫn ở
+     * nửa trên màn hình, tuyệt đối không vào vùng chơi game ở đáy.
+     * @param {number} [w] chiều rộng canvas (mặc định đọc từ DOM)
+     */
+    _layoutGameControls(w) {
+        const wrap = this._controlsEl;
+        if (!wrap) return;
+        const width = w || (this.canvas && this.canvas.clientWidth)
+            || (this.workspaceContainer && this.workspaceContainer.clientWidth) || 0;
+        if (width > 0 && width < 720) {
+            wrap.style.top = '122px';
+            wrap.style.right = '10px';
+        } else {
+            wrap.style.top = '10px';
+            wrap.style.right = '68px';
+        }
+        wrap.style.left = 'auto';
+    }
+
+    _setPaused(paused) {
+        if (this.gameOver) return;
+        const next = !!paused;
+        if (next && !this._paused && this._pauseStartedAt === null) {
+            this._pauseStartedAt = Date.now();
+        } else if (!next && this._paused && this._pauseStartedAt !== null) {
+            this._pausedTotalMs += Date.now() - this._pauseStartedAt;
+            this._pauseStartedAt = null;
+        }
+        this._paused = next;
+        if (this._pauseBtn) this._pauseBtn.textContent = this._paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
+        if (this._paused) this._keyDir = 0;
+    }
+
+    /**
+     * Cập nhật vật lý, điểm số, cầu thang thích ứng.
+     * @param {number} dt - Delta-time (giây)
      */
     update(dt = 0) {
-        if (this.gameOver) return;
+        if (this.gameOver || this._paused) return;
 
-        // 1. Kiểm tra điều kiện kết thúc: Đạt điểm mục tiêu
-        if (this.score >= this.targetScore) {
-            this._endGame();
+        // 0. Đếm ngược 3-2-1 trước khi hạt bắt đầu rơi
+        if (this._countdownActive) {
+            this._countdownRemaining -= dt;
+            if (this._countdownRemaining <= 0) {
+                this._countdownActive = false;
+                this.lastSpawnTime = Date.now();
+            }
             return;
         }
 
-        // 2. Cập nhật lại bounding rect của canvas (để xử lý resize cửa sổ)
-        this._canvasRect = this.canvas.getBoundingClientRect();
-
-        // 3. Sinh hạt mới theo khoảng thời gian (dựa theo Level)
-        const now = Date.now();
-        if (now - this.lastSpawnTime > this.spawnIntervalMs) {
-            this.drops.push({
-                x: Math.random() * (this.canvas.width - 30), // Vị trí ngang ngẫu nhiên
-                y: -30,                                        // Bắt đầu từ trên mép màn hình
-                width: this.dropSizePx,                        // Kích thước hạt vuông theo Level
-                height: this.dropSizePx
-            });
-            this.lastSpawnTime = now; // Reset thời gian sinh
+        const nowMs = Date.now();
+        const pausedNowMs = (this._pauseStartedAt !== null) ? (nowMs - this._pauseStartedAt) : 0;
+        const elapsed = nowMs - this.startTime - this._countdownTotalMs
+            - this._pausedTotalMs - pausedNowMs;
+        // 1. Giới hạn an toàn: 180 giây (điều kiện nào tới trước)
+        if (elapsed >= this.maxDurationMs) {
+            this._endGame('time_limit');
+            return;
+        }
+        // 2. Đủ 60 hạt và không còn hạt nào đang rơi → kết thúc
+        if (this.dropsSpawned >= this.maxDrops && this.drops.length === 0) {
+            this._endGame('drop_limit');
+            return;
+        }
+        // 3. Đạt điểm mục tiêu
+        if (this.score >= this.targetScore) {
+            this._endGame('target_score');
+            return;
         }
 
-        // 4. Cập nhật vị trí paddle theo tọa độ chuột (căn giữa chuột)
+        // 4. Sinh hạt mới — chặn ở maxDrops, kẹp trong [10, width−10−size]
+        const now = Date.now();
+        if (this.dropsSpawned < this.maxDrops && now - this.lastSpawnTime > this.spawnIntervalMs) {
+            const maxX = Math.max(10, this.canvas.width - 10 - this.dropSizePx);
+            const x = 10 + Math.random() * Math.max(0, maxX - 10);
+            this.drops.push({
+                x,
+                y: -this.dropSizePx,
+                width: this.dropSizePx,
+                height: this.dropSizePx
+            });
+            this.dropsSpawned += 1;
+            this.lastSpawnTime = now;
+        }
+
+        // 5. Bàn phím/Remote: di chuyển theo dt (không phụ thuộc tần số quét)
+        if (this._keyDir) {
+            this._mouseX = Math.max(0, Math.min(this.canvas.width, this._mouseX + this._keyDir * 720 * dt));
+        }
+
+        // 6. Thanh hứng bám theo chuột/ngón tay; nâng lên khi chạm để không bị che
+        this.paddle.y = Math.max(0, this.canvas.height - 40 - (this._touchActive ? this._touchOffsetY : 0));
         this.paddle.x = Math.max(0, Math.min(this._mouseX - this.paddle.width / 2, this.canvas.width - this.paddle.width));
 
-        // 5. Duyệt ngược mảng drops để xử lý động học và va chạm (tránh lỗi index khi splice)
+        // 7. Duyệt ngược mảng drops
         for (let i = this.drops.length - 1; i >= 0; i--) {
             const d = this.drops[i];
-
-            // --- Động học: Cho hạt rơi xuống (tăng trục y) ---
-            // [A1] Vận tốc px/s × dt(giây) — tốc độ rơi đồng nhất 60Hz/144Hz
             d.y += this.fallSpeedPxPerSec * dt;
 
-            // --- AABB Collision Detection: Va chạm drop ↔ paddle ---
-            // Kiểm tra giao cắt giữa hình chữ nhật drop và hình chữ nhật paddle
+            // HỨNG TRÚNG → TĂNG tương phản mắt lành (+5%, tối đa 1.0)
             if (
-                d.x < this.paddle.x + this.paddle.width &&     // Ranh trái drop < Ranh phải paddle
-                d.x + d.width > this.paddle.x &&               // Ranh phải drop > Ranh trái paddle
-                d.y < this.paddle.y + this.paddle.height &&    // Ranh trên drop < Ranh dưới paddle
-                d.y + d.height > this.paddle.y                  // Ranh dưới drop > Ranh trên paddle
+                d.x < this.paddle.x + this.paddle.width &&
+                d.x + d.width > this.paddle.x &&
+                d.y < this.paddle.y + this.paddle.height &&
+                d.y + d.height > this.paddle.y
             ) {
-                // ============================================
-                // HỨNG TRÚNG (Collision Success)
-                // ============================================
-                this.score += 1;           // Cộng 1 điểm
-                this.hits += 1;            // Tăng bộ đếm trúng
-                this._playTone(880, 'sine', 0.12);   // Ting (hứng trúng +1 điểm) — pitch cao
-
-                // TĂNG ĐỘ KHÓ: Giảm tương phản mắt lành
-                // Công thức: healthyAlpha = max(0.1, healthyAlpha - 0.05)
-                // Giảm 5% tương phản mỗi lần trúng, giới hạn dưới 10%
-                this.healthyAlpha = Math.max(0.1, this.healthyAlpha - 0.05);
-
-                // Cắt hạt khỏi mảng
+                this.score += 1;
+                this.hits += 1;
+                this._playTone(880, 'sine', 0.12);
+                this.healthyAlpha = Math.min(ALPHA_CEIL, this.healthyAlpha + 0.05);
                 this.drops.splice(i, 1);
                 continue;
             }
 
-            // ============================================
-            // HỨNG TRƯỢT (Miss - Hạt rơi quá mép dưới)
-            // ============================================
+            // HỨNG TRƯỢT → GIẢM tương phản mắt lành (−10%, sàn 0.15)
             if (d.y > this.canvas.height) {
-                this.score = Math.max(0, this.score - 1);  // Trừ 1 điểm (không âm)
-                this.misses += 1;                            // Tăng bộ đếm trượt
-                this._playTone(160, 'square', 0.18);   // Buzzer (hứng trượt -1 điểm) — pitch thấp
-
-                // GIẢM ĐỘ KHÓ: Tăng tương phản mắt lành
-                // Công thức: healthyAlpha = min(1.0, healthyAlpha + 0.1)
-                // Tăng 10% tương phản mỗi lần trượt, giới hạn trên 100%
-                this.healthyAlpha = Math.min(1.0, this.healthyAlpha + 0.1);
-
-                // Cắt hạt khỏi mảng
+                this.score = Math.max(0, this.score - 1);
+                this.misses += 1;
+                this._playTone(160, 'square', 0.18);
+                this.healthyAlpha = Math.max(ALPHA_FLOOR, this.healthyAlpha - 0.10);
                 this.drops.splice(i, 1);
             }
         }
     }
 
     /**
-     * Kết thúc bài tập: Tính toán thống kê và hiển thị overlay kết quả
+     * Kết thúc phiên: đóng gói metrics → finishSession → Global Result Modal.
+     * Không tự dựng overlay; chỉ dùng #global-result-modal.
      */
-    _endGame() {
+    _endGame(reason = 'complete') {
+        if (this.gameOver) return;
         this.gameOver = true;
+        this._endReason = reason;
 
-        // --- Tỷ lệ hoàn thành (completionRate) = tỷ lệ hứng trúng / tổng lần thử ---
         const totalAttempts = this.hits + this.misses;
-        const completionRate = totalAttempts > 0 ? (this.hits / totalAttempts * 100) : 0;
+        const completionRate = computeCompletionRate(this.hits, this.misses);
+        const passed = isCatchPassed(completionRate);
 
-        // --- Mở khóa Level kế tiếp nếu đạt ≥ 80% và chưa phải Level tối đa ---
-        // [FIX LEVEL] Đọc/ghi theo từng bệnh nhân (helper trong therapeutic_menu_controller)
+        // Mở khóa Level kế tiếp nếu ĐẠT và đang ở Level cao nhất đã mở
         const maxLevel = (typeof window.getTherapyMaxLevel === 'function')
             ? window.getTherapyMaxLevel('M1')
             : (parseInt(localStorage.getItem('vision-therapy-m1-max-level') || '1', 10) || 1);
         let unlockedNew = false;
-        if (completionRate >= 80 && this.level >= maxLevel && this.level < 10) {
+        if (passed && this.level >= maxLevel && this.level < 10) {
             if (typeof window.setTherapyMaxLevel === 'function') {
                 window.setTherapyMaxLevel('M1', this.level + 1);
             } else {
@@ -255,139 +372,129 @@ class CatchGame extends BinocularGameEngine {
             }
             unlockedNew = true;
         }
-        // [TỐT NGHIỆP L10] Đồng bộ M4: vượt qua Level 10 = tốt nghiệp module
-        const graduated = completionRate >= 80 && this.level >= 10;
+        const graduated = passed && this.level >= 10;
 
-        // --- Đóng gói sessionMetrics trước khi stop ---
+        // Đồng bộ sessionMetrics TRƯỚC khi finishSession/EMR
         this.sessionMetrics.score = this.score;
         this.sessionMetrics.hits = this.hits;
         this.sessionMetrics.misses = this.misses;
+        this.sessionMetrics.level = this.level;
         this.sessionMetrics.customData = {
             weakEye: this.weakEye || 'R',
             level: this.level,
-            completionRate: completionRate,
+            completionRate,
+            passed,
             finalAlpha: this.healthyAlpha,
+            hits: this.hits,
+            misses: this.misses,
+            totalAttempts,
             nextLevelUnlocked: unlockedNew,
-            graduated: graduated
+            graduated,
+            endReason: reason,
+            interrupted: false
         };
         this.finishSession();
 
-        // Hiện lại chuột để bệnh nhân có thể click nút chuyển Module
         this.canvas.style.cursor = 'default';
-
-        // Dừng game ngay lập tức
         this.stop();
 
-        // ============================================
-        // TÍNH TOÁN THỐNG KÊ
-        // ============================================
-        
-        // Thời gian chơi (giây)
-        const timeSec = Math.round((Date.now() - this.startTime) / 1000);
-
-        // Tỷ lệ chính xác (%)
-        const hitRate = totalAttempts > 0 ? Math.round((this.hits / totalAttempts) * 100) : 0;
-
-        // Ngưỡng tương dung hợp (C-Ratio): healthyAlpha cuối cùng
-        const cRatio = this.healthyAlpha.toFixed(2);
-
-        const evalColor = completionRate >= 80 ? '#10b981' : '#f87171';
-        const evalText = completionRate >= 80
-            ? (graduated
-                ? '🏆 TỐT NGHIỆP — Bạn đã chinh phục toàn bộ 10 Level!'
-                : (unlockedNew ? `ĐẠT — Đã mở khóa Level ${this.level + 1}!` : 'ĐẠT (Hứng hạt ổn định)'))
-            : 'CHƯA ĐẠT (Cần hứng trúng ≥ 80% để mở khóa Level kế tiếp)';
-
-        // ============================================
-        // TẠO OVERLAY KẾT QUẢ
-        // ============================================
-        const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed; inset: 0; z-index: 2147483001;
-            background: rgba(15, 23, 42, 0.95);
-            color: white;
-            display: flex; flex-direction: column; align-items: center; justify-content: safe center;
-            text-align: center; padding: 30px; overflow-y: auto;
-            font-family: 'Segoe UI', Arial, sans-serif;
-        `;
-
-        overlay.innerHTML = `
-            <h1 style="font-size: 26px; color: ${evalColor}; margin: 0 0 20px 0;">
-                ✅ ${completionRate >= 80 ? 'BÁO CÁO LÂM SÀNG: ĐẠT MỤC TIÊU' : 'BÁO CÁO LÂM SÀNG: HOÀN THÀNH PHIÊN TẬP'}
-            </h1>
-
-            <div style="width: 92%; max-width: 620px; background: #1e293b; border-radius: 12px; padding: 14px 22px; margin: 0 auto 20px auto; box-sizing: border-box; text-align: left;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">⭐ Cấp độ đã chinh phục</span><span style="font-size: 17px; font-weight: bold; color: #fbbf24; white-space: nowrap;">Level ${this.level}</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">📊 Tỷ lệ hoàn thành</span><span style="font-size: 17px; font-weight: bold; color: #22d3ee; white-space: nowrap;">${hitRate}%</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">⏱ Thời gian</span><span style="font-size: 17px; font-weight: bold; color: #e2e8f0; white-space: nowrap;">${timeSec} giây</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">🎯 Hứng trúng</span><span style="font-size: 17px; font-weight: bold; color: #10b981; white-space: nowrap;">${this.hits}</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">❌ Hứng trượt</span><span style="font-size: 17px; font-weight: bold; color: #ef4444; white-space: nowrap;">${this.misses}</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.25);"><span style="font-size: 15px; color: #94a3b8;">🔬 Ngưỡng tương phản dung hợp (C-Ratio)</span><span style="font-size: 17px; font-weight: bold; color: #60a5fa; white-space: nowrap;">${cRatio}</span></div>
-            </div>
-
-            <p style="font-size: 17px; color: ${evalColor}; margin: 0 0 20px 0; font-weight: bold;">${evalText}</p>
-
-            <button id="btn-next-module" style="
-                padding: 14px 44px; font-size: 17px; cursor: pointer;
-                background: #3b82f6; color: white; border: none; border-radius: 8px;
-                font-weight: bold; transition: background 0.3s;
-            ">Trở về Lobby</button>
-        `;
-
-        // Thêm overlay vào body
-        document.body.appendChild(overlay);
-
-        // Sự kiện hover cho nút
-        const nextBtn = document.getElementById('btn-next-module');
-        nextBtn.onmouseover = () => nextBtn.style.background = '#2563eb';
-        nextBtn.onmouseout = () => nextBtn.style.background = '#3b82f6';
-
-        // ============================================
-        // ĐÓNG OVERLAY: Trả người dùng về Lobby chọn bài tiếp theo
-        // ============================================
-        nextBtn.onclick = () => {
-            // Xóa overlay
-            document.body.removeChild(overlay);
-
-            // Trở về Sảnh game (menu huấn luyện) — dùng chung closeTherapyModule:
-            // dừng game nếu còn chạy, dọn canvas, thoát fullscreen và vẽ lại Lobby.
-            if (typeof window.closeTherapyModule === 'function') {
-                window.closeTherapyModule();
-            } else {
-                // Fallback an toàn: thoát fullscreen (fullscreenchange tự về Lobby)
-                if (document.fullscreenElement) {
-                    document.exitFullscreen().catch(() => {});
-                }
+        // Nếu không có phiên khám (hiếm — Lobby đã chặn), không để màn trắng
+        if (!window.__currentExam) {
+            if (typeof window.showGlobalToast === 'function') {
+                window.showGlobalToast('Chưa mở phiên khám — kết quả M1 không được lưu.', 'warning');
             }
-        };
+            if (typeof window.closeTherapyModule === 'function') window.closeTherapyModule();
+            return;
+        }
+
+        // Lưới an toàn: nếu vì lý do nào đó Global Result Modal không mở được
+        // (lỗi lưu EMR/quota), trả người bệnh về Lobby thay vì kẹt nền trắng.
+        setTimeout(() => {
+            const modal = document.getElementById('global-result-modal');
+            if (!modal || modal.style.display !== 'flex') {
+                if (typeof window.closeTherapyModule === 'function') window.closeTherapyModule();
+            }
+        }, 700);
     }
 
     /**
-     * Xử lý sự kiện di chuyển chuột → cập nhật vị trí paddle
-     * @param {MouseEvent} e
+     * Ngắt giữa chừng (nút ✖ / ESC / chuyển workspace): đóng gói ĐẦY ĐỦ
+     * sessionMetrics trước khi engine bắn EMR interrupted.
      */
+    _finishInterrupted() {
+        if (this.sessionMetrics) {
+            const completionRate = computeCompletionRate(this.hits || 0, this.misses || 0);
+            this.sessionMetrics.score = this.score || 0;
+            this.sessionMetrics.hits = this.hits || 0;
+            this.sessionMetrics.misses = this.misses || 0;
+            this.sessionMetrics.level = this.level || 1;
+            this.sessionMetrics.customData = {
+                weakEye: this.weakEye || 'R',
+                level: this.level || 1,
+                completionRate,
+                passed: false,
+                finalAlpha: this.healthyAlpha,
+                hits: this.hits || 0,
+                misses: this.misses || 0,
+                totalAttempts: (this.hits || 0) + (this.misses || 0),
+                nextLevelUnlocked: false,
+                graduated: false,
+                endReason: 'interrupted',
+                interrupted: true
+            };
+        }
+        super._finishInterrupted();
+    }
+
+    // _requestExit(): dùng chung từ BinocularGameEngine (đã xử lý non-fullscreen).
+
     _handleMouseMove(e) {
         const rect = this.canvas.getBoundingClientRect();
         this._mouseX = e.clientX - rect.left;
     }
 
-    /**
-     * Xử lý sự kiện swipe trên thiết bị cảm ứng
-     * @param {TouchEvent} e
-     */
-    _handleTouchMove(e) {
+    _handleTouchStart(e) {
         if (e.touches.length === 0) return;
+        e.preventDefault();
+        this._touchActive = true;
         const rect = this.canvas.getBoundingClientRect();
         this._mouseX = e.touches[0].clientX - rect.left;
     }
 
-    /**
-     * Phát âm thanh phản hồi (ting / buzzer) qua WebAudio
-     * @param {number} freq - Tần số (Hz)
-     * @param {string} type - Dạng sóng ('sine' | 'square')
-     * @param {number} duration - Thời lượng (giây)
-     */
+    _handleTouchMove(e) {
+        if (e.touches.length === 0) return;
+        // passive:false + preventDefault: chặn cuộn/zoom khi đang hứng hạt
+        e.preventDefault();
+        this._touchActive = true;
+        const rect = this.canvas.getBoundingClientRect();
+        this._mouseX = e.touches[0].clientX - rect.left;
+    }
+
+    _handleTouchEnd(e) {
+        if (e && e.cancelable) e.preventDefault();
+        this._touchActive = false;
+    }
+
+    _handleKeyDown(e) {
+        if (e.repeat) return;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            this._keyDir = e.key === 'ArrowLeft' ? -1 : 1;
+        } else if (e.key === 'p' || e.key === 'P') {
+            e.preventDefault();
+            this._setPaused(!this._paused);
+        } else if (e.key === 'm' || e.key === 'M') {
+            this._muted = !this._muted;
+            if (this._muteBtn) this._muteBtn.textContent = this._muted ? '🔇' : '🔊';
+        }
+    }
+
+    _handleKeyUp(e) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this._keyDir = 0;
+    }
+
     _playTone(freq, type, duration) {
+        if (this._muted) return;
         try {
             if (!this._audioCtx) {
                 const AC = window.AudioContext || window.webkitAudioContext;
@@ -407,84 +514,131 @@ class CatchGame extends BinocularGameEngine {
             gain.connect(ctx.destination);
             osc.start();
             osc.stop(ctx.currentTime + duration + 0.02);
-        } catch (e) {
-            // Im lặng nếu trình duyệt chặn audio
-        }
+        } catch (e) { /* im lặng nếu trình duyệt chặn audio */ }
     }
 
-    /**
-     * Render đồ họa trò chơi
-     * BẮT BUỘC gọi super.render() đầu tiên để đảm bảo môi trường quang học an toàn:
-     *   - Nền trắng (#FFFFFF): Subtractive color mixing cho Anaglyph
-     *   - Viền đen (#000000): Peripheral Binocular Lock – khóa dung hợp ngoại vi
-     */
     render() {
         // A. Môi trường quang học an toàn (nền trắng + viền đen)
         super.render();
-
         const ctx = this.ctx;
-
-        // Đảm bảo composite operation về mặc định (source-over)
         ctx.globalCompositeOperation = 'source-over';
 
         // ============================================
-        // HIỂN THỊ HUD (Heads-Up Display)
+        // HUD — góc trái, không bị nút thoát (góc phải) đè
         // ============================================
         ctx.globalAlpha = 1.0;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.fillStyle = '#000000';
         ctx.font = 'bold 22px Arial, sans-serif';
-        ctx.textBaseline = 'top';
+        ctx.fillText(`Điểm số: ${this.score} / ${this.targetScore} | Level ${this.level}`, 15, 18);
 
-        // Hiển thị điểm số: "Điểm số: X / 30"
-        ctx.fillText(`Điểm số: ${this.score} / 30 | Level ${this.level}`, 15, 18);
+        // Nhãn mắt tập rõ ràng: OD = mắt phải, OS = mắt trái
+        const eyeLabel = this.weakEye === 'L' ? 'OS (Mắt trái)' : 'OD (Mắt phải)';
+        ctx.font = 'bold 20px Arial, sans-serif';
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillText(`Mắt tập (nhược thị): ${eyeLabel}`, 15, 48);
 
-        // Vẽ text mờ hướng dẫn thoát toàn màn hình (góc trên bên phải)
-        ctx.fillStyle = 'rgba(150, 150, 150, 0.5)';
-        ctx.font = '14px Arial';
-        ctx.textAlign = 'right';
-        ctx.fillText('Nhấn ESC để thoát toàn màn hình', this.canvas.width - 20, 18);
-        // Reset textAlign về mặc định
-        ctx.textAlign = 'left';
-
-        // Hiển thị mức tương phản mắt lành: "Tương phản mắt lành: YY%"
+        // Tương phản mắt lành — reset fillStyle/font trước khi vẽ
         const contrastPercent = Math.round(this.healthyAlpha * 100);
-        ctx.fillText(`Tương phản mắt lành: ${contrastPercent}%`, 15, 48);
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 20px Arial, sans-serif';
+        ctx.fillText(`Tương phản mắt lành: ${contrastPercent}%`, 15, 76);
+
+        // Gợi ý điều khiển — đưa lên TOP (dưới cụm HUD), không để chữ ở hàng
+        // dưới cùng vì đó là vùng chơi game (thanh hứng + hạt rơi).
+        ctx.fillStyle = 'rgba(120,120,120,0.8)';
+        ctx.font = '12px Arial';
+        ctx.fillText('ESC để thoát toàn màn hình · ← → di chuyển · P tạm dừng', 15, 102);
+
+        // A11y + kiểm thử: mô tả HUD đang hiển thị trên canvas.
+        const hudLabel = `Điểm số: ${this.score} / ${this.targetScore}; Level ${this.level}; `
+            + `Mắt tập (nhược thị): ${eyeLabel}; Tương phản mắt lành: ${contrastPercent}%`;
+        if (this.canvas.getAttribute('aria-label') !== hudLabel) {
+            this.canvas.setAttribute('aria-label', hudLabel);
+        }
 
         // ============================================
-        // VẼ MẮT NHƯỢC THỊ (Hạt rơi – Left Eye)
-        // Alpha luôn cố định ở 1.0 (không thay đổi theo staircase)
+        // ĐẾM NGƯỢC 3-2-1
+        // ============================================
+        if (this._countdownActive) {
+            const num = Math.max(1, Math.ceil(this._countdownRemaining));
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = 'rgba(255,255,255,0.88)';
+            ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = 'bold 120px Arial, sans-serif';
+            ctx.fillText(String(num), this.canvas.width / 2, this.canvas.height / 2);
+            ctx.font = 'bold 24px Arial, sans-serif';
+            ctx.fillText('Sẵn sàng hứng hạt…', this.canvas.width / 2, this.canvas.height / 2 + 92);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+        }
+
+        // ============================================
+        // HẠT RƠI = MẮT NHƯỢC THỊ (alpha cố định 1.0)
         // ============================================
         ctx.globalAlpha = 1.0;
-        // Hạt rơi = mắt NHƯỢC THỊ (kênh theo lựa chọn lobby).
         ctx.fillStyle = this.weakColor || this.colors.left;
-
         for (const d of this.drops) {
             ctx.fillRect(d.x, d.y, d.width, d.height);
         }
 
         // ============================================
-        // VẼ MẮT LÀNH (Thanh hứng – Right Eye)
-        // Alpha thay đổi theo thuật toán Cầu thang Thích ứng
-        // healthyAlpha: 1.0 (đầy đủ) → giảm dần khi người chơi thành công
+        // THANH HỨNG = MẮT LÀNH (healthyAlpha)
         // ============================================
         ctx.globalAlpha = this.healthyAlpha;
-        // Thanh hứng = mắt LÀNH (kênh còn lại, chịu healthyAlpha).
         ctx.fillStyle = this.healthyColor || this.colors.right;
         ctx.fillRect(this.paddle.x, this.paddle.y, this.paddle.width, this.paddle.height);
+
+        // ============================================
+        // LỚP TẠM DỪNG
+        // ============================================
+        if (this._paused) {
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = 'rgba(15,23,42,0.82)';
+            ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = 'bold 44px Arial, sans-serif';
+            ctx.fillText('TẠM DỪNG', this.canvas.width / 2, this.canvas.height / 2 - 16);
+            ctx.font = '20px Arial, sans-serif';
+            ctx.fillText('Nhấn P hoặc nút “Tiếp tục” để chơi tiếp', this.canvas.width / 2, this.canvas.height / 2 + 36);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+        }
     }
 
-    /**
-     * Ghi đè stop() để dọn dẹp event listener chuột & touch
-     * Đảm bảo không rò rỉ bộ nhớ khi chuyển không gian làm việc
-     */
     stop() {
-        // Hiện lại chuột khi force stop
         if (this.canvas) {
             this.canvas.style.cursor = 'default';
             this.canvas.removeEventListener('mousemove', this.handleMouseMove);
+            this.canvas.removeEventListener('touchstart', this.handleTouchStart);
             this.canvas.removeEventListener('touchmove', this.handleTouchMove);
+            this.canvas.removeEventListener('touchend', this.handleTouchEnd);
+            this.canvas.removeEventListener('touchcancel', this.handleTouchEnd);
         }
-        super.stop(); // Gọi cha: cancelAnimationFrame, remove DOM, clear SPA listener
+        window.removeEventListener('keydown', this.handleKeyDown);
+        window.removeEventListener('keyup', this.handleKeyUp);
+        document.removeEventListener('visibilitychange', this.handleVisibility);
+
+        if (this._controlsEl && this._controlsEl.parentNode) {
+            this._controlsEl.parentNode.removeChild(this._controlsEl);
+        }
+        this._controlsEl = null;
+        this._pauseBtn = null;
+        this._muteBtn = null;
+
+        // Đóng AudioContext để giải phóng tài nguyên
+        if (this._audioCtx) {
+            try { this._audioCtx.close(); } catch (e) { /* ignore */ }
+            this._audioCtx = null;
+        }
+
+        super.stop();
     }
 }
 
@@ -494,4 +648,3 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 export default CatchGame;
-

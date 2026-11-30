@@ -9,6 +9,31 @@
  * - SPA event listener để cleanup khi chuyển workspace
  */
 
+/**
+ * TIÊU CHÍ ĐẠT DÙNG CHUNG (M1) — 1 công thức + 1 cách làm tròn.
+ * completionRate = trúng / (trúng + trượt) × 100, làm tròn 1 chữ số thập phân.
+ * ĐẠT khi >= 80.0%. Dùng cho: game, Global Result Modal, báo cáo EMR/PDF.
+ * @param {number} hits
+ * @param {number} misses
+ * @returns {number}
+ */
+export function computeCompletionRate(hits, misses) {
+    const h = Number(hits) || 0;
+    const m = Number(misses) || 0;
+    const total = h + m;
+    if (total <= 0) return 0;
+    return Math.round((h / total) * 1000) / 10;
+}
+
+/** @param {number} rate @returns {boolean} */
+export function isCatchPassed(rate) {
+    return (Number(rate) || 0) >= 80;
+}
+
+if (typeof window !== 'undefined') {
+    window.__therapyPassCriterion = { computeCompletionRate, isCatchPassed };
+}
+
 class BinocularGameEngine {
     /**
      * Khởi tạo Engine
@@ -186,9 +211,15 @@ class BinocularGameEngine {
         if (this._running) {
             this.stop();
         }
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
+        // Không ở fullscreen (iOS / trình duyệt chặn Fullscreen API): phải
+        // gọi thẳng closeTherapyModule, nếu không workspace giữ nền trắng.
+        if (!document.fullscreenElement) {
+            if (typeof window.closeTherapyModule === 'function') {
+                window.closeTherapyModule();
+            }
+            return;
         }
+        document.exitFullscreen().catch(() => {});
     }
 
     /**

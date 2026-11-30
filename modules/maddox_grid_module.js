@@ -405,8 +405,9 @@ class MaddoxGridModule {
                 if (!/^[-+]?[0-9]*\.?[0-9]*$/.test(val)) {
                     e.target.value = val.replace(/[^0-9.\-+]/g, '');
                 }
-                // State nội bộ riêng cho H_d
-                this._hdValue = parseFloat(e.target.value) || null;
+                // State nội bộ riêng cho H_d — 0 là giá trị hợp lệ (không lệch).
+                const hdNum = parseFloat(e.target.value);
+                this._hdValue = isNaN(hdNum) ? null : hdNum;
             });
         }
 
@@ -419,8 +420,10 @@ class MaddoxGridModule {
                 if (!/^[-+]?[0-9]*\.?[0-9]*$/.test(val)) {
                     e.target.value = val.replace(/[^0-9.\-+]/g, '');
                 }
-                // State nội bộ riêng cho H_n — TÁCH BIỆT hoàn toàn với H_d
-                this._hnValue = parseFloat(e.target.value) || null;
+                // State nội bộ riêng cho H_n — TÁCH BIỆT hoàn toàn với H_d.
+                // 0 là giá trị hợp lệ (không lệch).
+                const hnNum = parseFloat(e.target.value);
+                this._hnValue = isNaN(hnNum) ? null : hnNum;
             });
         }
 

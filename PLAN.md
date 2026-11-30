@@ -1,5 +1,7 @@
 # Vision Therapy Web Application - Project Plan (Mini-EMR)
 
+> **Cập nhật 2026-11-30 (v2.0.0):** Pilot ETDRS + M1 Hứng hạt làm lại theo spec v2.0.0 — Sloan 10 chữ, dừng khi sai 2 chữ/dòng, tính điểm letter-by-letter, staircase Hess (trúng +5% tương phản mắt lành), tiêu chí ĐẠT duy nhất >=80%, khoảng cách Nhìn Xa 4m, Dashboard vẽ Decimal. test:ui 37/37 PASS (local + dev.matcauvong.com), audit:ui xanh toàn bộ, Hydrogen re-review APPROVE.
+
 > **Cập nhật 2026-10-23:** Đã thực thi 15 task góp ý của Argon. Xem mục **“NHẬT KÝ THỰC THI GÓP Ý ARGON”** ở cuối file và **“TỔNG HỢP CUỐI”** để biết trạng thái từng task, điểm đồng thuận/phản biện, bug phát hiện thêm và việc cần Argon/bác sĩ xử lý.
 
 ## Project Overview
