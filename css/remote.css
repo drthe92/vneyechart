@@ -1,0 +1,354 @@
+/* remote.css — giao diện điện thoại Remote v2.1.0 (mobile-first 390×844) */
+
+:root {
+  --remote-bg: #0b1220;
+  --remote-card: #121c31;
+  --remote-line: #26344f;
+  --remote-text: #e2e8f0;
+  --remote-muted: #94a3b8;
+  --remote-green: #22c55e;
+  --remote-amber: #f59e0b;
+  --remote-red: #ef4444;
+  --remote-blue: #3b82f6;
+  --remote-radius: 14px;
+  --remote-tap: 48px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--remote-bg);
+  color: var(--remote-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  min-height: 100%;
+}
+
+body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+button {
+  font-family: inherit;
+  touch-action: manipulation;
+}
+
+.remote-app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 8px 12px calc(14px + env(safe-area-inset-bottom));
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ================= Thanh trạng thái ================= */
+.status-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 10px;
+  background: rgba(11, 18, 32, 0.96);
+  border: 1px solid var(--remote-line);
+  border-radius: var(--remote-radius);
+  backdrop-filter: blur(6px);
+}
+
+.status-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--remote-amber);
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+.remote-app.is-connected .status-dot { background: var(--remote-green); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
+.remote-app.is-offline .status-dot,
+.remote-app.is-locked .status-dot { background: var(--remote-red); box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18); }
+
+.status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.module-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 999px;
+  padding: 4px 8px;
+}
+
+.status-close {
+  flex: 0 0 auto;
+  min-width: var(--remote-tap);
+  min-height: var(--remote-tap);
+  padding: 0 12px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: transparent;
+  color: #cbd5e1;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ================= Banner ================= */
+.banner {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.banner-warning { background: #3b2a08; border: 1px solid #a16207; color: #fde68a; }
+.banner-danger { background: #3b0d0d; border: 1px solid #b91c1c; color: #fecaca; }
+
+/* ================= Mirror ================= */
+.remote-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mirror-card {
+  background: linear-gradient(180deg, #15233d 0%, #101a2e 100%);
+  border: 1px solid var(--remote-line);
+  border-radius: var(--remote-radius);
+  padding: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.mirror-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 0.9fr;
+  gap: 6px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.metric-label { font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--remote-muted); }
+.metric-value { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
+.metric-provisional { color: #93c5fd; }
+.metric-decimal { color: #86efac; }
+.metric-row { align-items: flex-end; }
+.metric-row-value { font-size: 16px; line-height: 1.2; color: #fbbf24; white-space: nowrap; }
+
+.mirror-letters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.remote-letter {
+  min-height: 76px;
+  border: 2px solid #33507d;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #0b1220;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  font-weight: 700;
+  font-size: clamp(30px, 10vw, 44px);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.08s ease, border-color 0.08s ease;
+}
+
+.remote-letter:active { transform: scale(0.96); }
+.remote-letter.is-wrong {
+  background: #450a0a;
+  color: #fca5a5;
+  border-color: var(--remote-red);
+  text-decoration: line-through;
+  text-decoration-thickness: 3px;
+}
+.remote-letter.is-empty { background: #1e293b; color: #475569; border-style: dashed; cursor: default; }
+.remote-letter.is-demo { opacity: 0.75; }
+
+.mirror-hint {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--remote-muted);
+}
+
+/* ================= Chấm nhanh ================= */
+.quick-wrap { display: flex; flex-direction: column; gap: 4px; }
+.quick-score { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+
+.quick-btn {
+  min-height: var(--remote-tap);
+  border: 1px solid #3b4d6b;
+  border-radius: 10px;
+  background: #16233a;
+  color: #dbeafe;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.quick-btn.is-active {
+  background: var(--remote-blue);
+  border-color: #93c5fd;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28);
+}
+
+.quick-label { text-align: center; font-size: 10px; color: var(--remote-muted); }
+
+/* ================= Điều hướng ================= */
+.nav-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+
+.nav-btn {
+  min-height: 64px;
+  border-radius: 12px;
+  border: 1px solid #3b4d6b;
+  background: #16233a;
+  color: #e2e8f0;
+  font-weight: 800;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  padding: 6px 4px;
+}
+
+.nav-btn .nav-icon { font-size: 18px; line-height: 1; }
+.nav-btn .nav-text { display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.nav-btn small { font-size: 9px; font-weight: 600; color: var(--remote-muted); }
+.nav-btn.shuffle { background: #1e2a44; }
+.nav-btn:active { background: #243758; }
+
+/* ================= Segmented ================= */
+.seg-section { display: flex; flex-direction: column; gap: 4px; }
+.seg-label { font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--remote-muted); }
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #111c31;
+  border: 1px solid var(--remote-line);
+  border-radius: 12px;
+}
+
+.segmented button {
+  min-height: var(--remote-tap);
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #cbd5e1;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(29, 78, 216, 0.4);
+}
+
+/* ================= Lưu ================= */
+.last-result {
+  min-height: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: #93c5fd;
+  font-weight: 700;
+}
+
+.save-btn {
+  min-height: 54px;
+  border: none;
+  border-radius: 12px;
+  background: #15803d;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(21, 128, 61, 0.28);
+}
+
+.save-btn:disabled {
+  background: #334155;
+  color: #94a3b8;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.save-btn.is-saved { background: #0f766e; }
+
+.save-note { margin: 0; text-align: center; font-size: 10px; color: var(--remote-muted); }
+
+/* ================= Khóa / mất kết nối ================= */
+.remote-app.is-locked .remote-main { opacity: 0.45; pointer-events: none; }
+.remote-app.is-offline .remote-main { opacity: 0.7; }
+
+.lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 10, 20, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.lock-card {
+  background: #111c31;
+  border: 1px solid #7f1d1d;
+  border-radius: var(--remote-radius);
+  padding: 20px;
+  max-width: 340px;
+  text-align: center;
+}
+
+.lock-card strong { display: block; font-size: 18px; color: #fecaca; margin-bottom: 8px; }
+.lock-card p { margin: 0; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
+
+[hidden] { display: none !important; }
+
+@media (min-width: 430px) {
+  .remote-letter { min-height: 88px; }
+  .metric-value { font-size: 28px; }
+}

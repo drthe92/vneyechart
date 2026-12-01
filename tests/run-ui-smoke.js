@@ -43,6 +43,236 @@ let BASE_URL = process.env.TEST_BASE_URL || '';
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 const results = [];
 
+/**
+ * In-Memory Firestore Stub dùng chung 2 tab (cùng origin) qua localStorage +
+ * BroadcastChannel. Chỉ phục vụ RemoteRooms; app EMR vẫn dùng window.db thật
+ * (đã bị chặn route) — không ghi dữ liệu production.
+ */
+const REMOTE_MOCK_INIT = () => {
+  if (window.__remoteMockInstalled) return;
+  window.__remoteMockInstalled = true;
+
+  const DB_KEY = '__remote_mock_db_v1';
+  const BC_NAME = 'remote-mock-db';
+  const uid = (() => {
+    try {
+      const key = '__remote_test_uid';
+      let u = sessionStorage.getItem(key);
+      if (!u) {
+        u = 'U' + Math.random().toString(36).slice(2, 12).toUpperCase();
+        sessionStorage.setItem(key, u);
+      }
+      return u;
+    } catch (e) {
+      return 'U' + Math.random().toString(36).slice(2, 12).toUpperCase();
+    }
+  })();
+  window.__remoteUid = uid;
+
+  let bc = null;
+  try { bc = new BroadcastChannel(BC_NAME); } catch (e) { bc = null; }
+
+  const emptyDb = () => ({ rooms: {}, joinRequests: {}, commands: {} });
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(DB_KEY);
+      const db = raw ? JSON.parse(raw) : emptyDb();
+      db.rooms = db.rooms || {};
+      db.joinRequests = db.joinRequests || {};
+      db.commands = db.commands || {};
+      return db;
+    } catch (e) { return emptyDb(); }
+  };
+  const save = (db, roomId) => {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    try { if (bc) bc.postMessage({ t: 'db', roomId: roomId || null }); } catch (e) { /* ignore */ }
+    setTimeout(() => emitAll(roomId || null), 0);
+  };
+  const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const deny = (msg) => {
+    const err = new Error(msg || 'permission-denied');
+    err.code = 'permission-denied';
+    return err;
+  };
+  const roomOf = (db, roomId) => db.rooms[roomId] || null;
+  const reqOf = (db, roomId) => db.joinRequests[roomId] || {};
+  const canRead = (db, roomId) => {
+    const room = roomOf(db, roomId);
+    if (!room) return false;
+    if (room.hostUid === uid || room.remoteUid === uid) return true;
+    return room.status === 'waiting' && room.remoteUid == null && !!reqOf(db, roomId)[uid];
+  };
+
+  const listeners = [];
+  const emitAll = (roomId) => {
+    const db = load();
+    listeners.slice().forEach((l) => {
+      if (roomId && l.roomId !== roomId) return;
+      try {
+        if (l.kind === 'room') {
+          if (canRead(db, l.roomId)) {
+            const room = roomOf(db, l.roomId);
+            l.cb(room ? clone(room) : null);
+          } else if (l.onError) {
+            l.onError(deny());
+          }
+        } else if (l.kind === 'join') {
+          const room = roomOf(db, l.roomId);
+          if (room && room.hostUid === uid) {
+            l.cb(Object.entries(reqOf(db, l.roomId)).map(([id, data]) => ({ id, ...clone(data) })));
+          } else if (l.onError) l.onError(deny());
+        } else if (l.kind === 'commands') {
+          const room = roomOf(db, l.roomId);
+          if (room && room.hostUid === uid) {
+            l.cb(Object.entries(db.commands[l.roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
+          } else if (l.onError) l.onError(deny());
+        }
+      } catch (e) { /* listener lỗi không được phá tab khác */ }
+    });
+  };
+
+  if (bc) {
+    bc.addEventListener('message', (ev) => {
+      const d = ev.data || {};
+      if (d.t === 'db') emitAll(d.roomId || null);
+    });
+  }
+
+  const transport = {
+    kind: 'mock',
+    getUid: () => uid,
+    timestamp: (ms) => ms,
+    serverTimestamp: () => Date.now(),
+
+    async setRoom(roomId, data) {
+      const db = load();
+      if (db.rooms[roomId] && db.rooms[roomId].hostUid !== uid) throw deny();
+      db.rooms[roomId] = { ...clone(data), hostUid: data.hostUid || uid };
+      save(db, roomId);
+    },
+
+    async updateRoom(roomId, patch) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (!room) throw deny('not-found');
+      if (room.hostUid !== uid) throw deny();
+      db.rooms[roomId] = { ...room, ...clone(patch) };
+      save(db, roomId);
+    },
+
+    async probeRoom(roomId) {
+      const db = load();
+      if (!canRead(db, roomId)) throw deny();
+      const room = roomOf(db, roomId);
+      return room ? clone(room) : null;
+    },
+
+    onRoom(roomId, cb, onError) {
+      listeners.push({ kind: 'room', roomId, cb, onError });
+      const db = load();
+      setTimeout(() => {
+        if (canRead(db, roomId)) cb(roomOf(db, roomId) ? clone(roomOf(db, roomId)) : null);
+        else if (onError) onError(deny());
+      }, 0);
+      return () => {
+        const i = listeners.findIndex((l) => l.kind === 'room' && l.roomId === roomId && l.cb === cb);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    },
+
+    onJoinRequests(roomId, cb, onError) {
+      listeners.push({ kind: 'join', roomId, cb, onError });
+      const db = load();
+      setTimeout(() => {
+        const room = roomOf(db, roomId);
+        if (room && room.hostUid === uid) cb(Object.entries(reqOf(db, roomId)).map(([id, data]) => ({ id, ...clone(data) })));
+        else if (onError) onError(deny());
+      }, 0);
+      return () => {
+        const i = listeners.findIndex((l) => l.kind === 'join' && l.roomId === roomId && l.cb === cb);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    },
+
+    async createJoinRequest(roomId, reqUid, data) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (!room) throw deny('not-found');
+      if (reqUid !== uid || data.uid !== uid) throw deny();
+      if (room.status !== 'waiting' || room.remoteUid != null) throw deny();
+      if (data.secret !== room.pairSecret) throw deny();
+      if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
+      db.joinRequests[roomId] = reqOf(db, roomId);
+      db.joinRequests[roomId][reqUid] = { ...clone(data), uid: reqUid };
+      save(db, roomId);
+    },
+
+    async deleteJoinRequest(roomId, reqUid) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (!room) return;
+      if (room.hostUid !== uid && reqUid !== uid) throw deny();
+      if (db.joinRequests[roomId]) delete db.joinRequests[roomId][reqUid];
+      save(db, roomId);
+    },
+
+    async clearJoinRequests(roomId) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (room && room.hostUid !== uid) throw deny();
+      db.joinRequests[roomId] = {};
+      save(db, roomId);
+    },
+
+    onCommands(roomId, cb, onError) {
+      listeners.push({ kind: 'commands', roomId, cb, onError });
+      const db = load();
+      setTimeout(() => {
+        const room = roomOf(db, roomId);
+        if (room && room.hostUid === uid) cb(Object.entries(db.commands[roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
+        else if (onError) onError(deny());
+      }, 0);
+      return () => {
+        const i = listeners.findIndex((l) => l.kind === 'commands' && l.roomId === roomId && l.cb === cb);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    },
+
+    async addCommand(roomId, data) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (!room) throw deny('not-found');
+      if (room.status !== 'paired') throw deny();
+      if (room.remoteUid !== uid || data.senderUid !== uid) throw deny();
+      if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
+      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE', 'DISCONNECT'];
+      if (!whitelist.includes(data.type)) throw deny();
+      db.commands[roomId] = db.commands[roomId] || {};
+      const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      db.commands[roomId][id] = clone(data);
+      save(db, roomId);
+    },
+
+    async deleteCommand(roomId, cmdId) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (room && room.hostUid !== uid) throw deny();
+      if (db.commands[roomId]) delete db.commands[roomId][cmdId];
+      save(db, roomId);
+    },
+
+    async clearCommands(roomId) {
+      const db = load();
+      const room = roomOf(db, roomId);
+      if (room && room.hostUid !== uid) throw deny();
+      db.commands[roomId] = {};
+      save(db, roomId);
+    },
+  };
+
+  window.__remoteTransportFactory = () => transport;
+};
+
 function check(name, pass, extra = '') {
   results.push({ name, pass: !!pass, extra });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`);
@@ -90,8 +320,19 @@ async function dismissCalibrationGate(page) {
     }
   }
 
-  const browser = await chromium.launch({ headless: !process.env.HEADED });
+  // Multi-tab Remote: tắt throttle tab nền của Chromium — test cố tình chạy
+  // Host/Remote ở tab nền; app thật luôn có ít nhất 1 tab foreground.
+  const browser = await chromium.launch({
+    headless: !process.env.HEADED,
+    args: [
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+    ],
+  });
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  // Stub Firestore trong bộ nhớ cho Remote (2 tab), KHÔNG ghi dữ liệu thật.
+  await context.addInitScript(REMOTE_MOCK_INIT);
   // Chặn Firebase: test không bao giờ ghi dữ liệu thật (khớp audit).
   await context.route('**/firestore.googleapis.com/**', r => r.abort());
   await context.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
@@ -951,14 +1192,469 @@ async function dismissCalibrationGate(page) {
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
     await page.waitForTimeout(600);
 
+    // ================================================================
+    // REMOTE v2.1.0 (ETDRS) — 2 tab + In-Memory Firestore Stub
+    // ================================================================
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
+        startTime: Date.now(), results: [], therapy_records: [],
+      };
+      window.__remoteCaptures = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') {
+          window.__remoteCaptures.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+      if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
+        document.getElementById('workspace-toggle-btn').click();
+      }
+    });
+    await page.waitForTimeout(900);
+    await openTest('far-vision-etdrs');
+    // Render lại ở 1600×900 để chắc chắn 5 chữ/dòng (trước đó M1 để viewport 390).
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 7;
+      await window.__getTestModule('far-vision-etdrs').render(7);
+    });
+    await page.waitForTimeout(800);
+
+    await page.evaluate(() => document.getElementById('remote-qr-btn').click());
+    await page.waitForTimeout(900);
+    const qr = await page.evaluate(() => {
+      const debug = window.__remoteHost && window.__remoteHost.getDebugInfo ? window.__remoteHost.getDebugInfo() : null;
+      return {
+        svg: !!document.querySelector('#remote-qr-svg svg'),
+        urlText: (document.getElementById('remote-qr-url')?.textContent || '').trim(),
+        debug,
+        panel: !!document.getElementById('remote-panel-overlay'),
+      };
+    });
+
+    const remote = await context.newPage();
+    await remote.setViewportSize({ width: 390, height: 844 });
+    const remoteErrors = [];
+    remote.on('console', (m) => { if (m.type() === 'error') remoteErrors.push(m.text().slice(0, 200)); });
+    remote.on('pageerror', (e) => remoteErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
+    let approved = false;
+    if (qr.debug && qr.debug.url) {
+      await remote.goto(qr.debug.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1500);
+      await page.bringToFront();      try {
+        const confirm = page.locator('.global-dialog-confirm:visible');
+        await confirm.waitFor({ timeout: 8000 });
+        await confirm.first().click();
+        approved = true;
+      } catch (e) { approved = false; }
+      await page.waitForTimeout(2200);
+    }
+    const pairState = await remote.evaluate(() => ({
+      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+    }));
+    const hostPair = await page.evaluate(() => ({
+      status: window.__remoteHost?.getDebugInfo?.()?.status || null,
+      badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
+    }));
+    const urlOk = !!(qr.debug && qr.debug.url &&
+      /#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$/.test(qr.debug.url) &&
+      !/\?r=/.test(qr.debug.url));
+    check('Remote: QR SVG + URL #r/#k (không query) → Host duyệt → 2 tab "Đã kết nối"',
+      qr.svg && qr.panel && urlOk && approved &&
+      hostPair.status === 'paired' && /Đã kết nối/.test(pairState.status) && !pairState.locked,
+      `svg=${qr.svg}, urlOk=${urlOk}, approved=${approved}, host=${hostPair.status}/${hostPair.badge}, remote="${pairState.status}", locked=${pairState.locked}`);
+
+    // 2) Mirror đồng bộ + không PHI
+    const hostMirror = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      return {
+        letters: m._letters.slice(0, m._total),
+        row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(),
+        step: window.__state.stepIndex,
+      };
+    });
+    const remoteMirror = await remote.evaluate(() => ({
+      letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || ''),
+      row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+      warningExam: document.getElementById('remote-warning-exam')?.hidden === false,
+    }));
+    const roomDoc = await page.evaluate((roomId) => {
+      try {
+        const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+        return (db.rooms && db.rooms[roomId]) || null;
+      } catch (e) { return null; }
+    }, qr.debug?.roomId);
+    const roomJson = JSON.stringify(roomDoc || {});
+    const noPhi = !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(roomJson);
+    check('Remote: mirror đúng 5 chữ Sloan + Dòng X/14, không chứa PHI trong RemoteRooms',
+      !!roomDoc && !!roomDoc.mirror &&
+      hostMirror.letters.length === 5 && remoteMirror.letters.length === 5 &&
+      remoteMirror.letters.join('') === hostMirror.letters.join('') &&
+      remoteMirror.row === hostMirror.row && !remoteMirror.warningExam && noPhi,
+      `host=${hostMirror.letters.join('')} "${hostMirror.row}", remote=${remoteMirror.letters.join('')} "${remoteMirror.row}", phi=${!noPhi}, warning=${remoteMirror.warningExam}`);
+
+    // 2b) Điện thoại thứ 2 quét QR khi room đã paired → bị chặn/khóa NGAY.
+    const remoteSecond = await context.newPage();
+    await remoteSecond.setViewportSize({ width: 390, height: 844 });
+    await remoteSecond.goto(qr.debug.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await remoteSecond.waitForTimeout(1600);
+    const secondPhone = await remoteSecond.evaluate(() => ({
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+      lockVisible: document.getElementById('remote-lock')?.hidden === false,
+      title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+      poll: window.__remoteClient ? !!window.__remoteClient._pollTimer : null,
+    }));
+    await remoteSecond.close();
+    check('Remote: điện thoại thứ 2 quét QR khi đã paired → khóa ngay, không polling',
+      secondPhone.locked && secondPhone.lockVisible && secondPhone.poll === false &&
+      /Không gửi được yêu cầu ghép/.test(secondPhone.title),
+      `locked=${secondPhone.locked}, title="${secondPhone.title}", polling=${secondPhone.poll}`);
+
+    // 3) Điều khiển qua UniversalInput: NEXT/PREV/SHUFFLE
+    const stepStart = hostMirror.step;
+    await remote.click('#remote-next');
+    await page.waitForTimeout(1100);
+    const afterNext = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+    }));
+    await remote.click('#remote-prev');
+    await page.waitForTimeout(1100);
+    const afterPrev = await page.evaluate(() => window.__state.stepIndex);
+    const lettersBeforeRemoteShuffle = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      return m._letters.slice(0, m._total).join('');
+    });
+    await remote.click('#remote-shuffle');
+    await page.waitForTimeout(1300);
+    const afterShuffle = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      return { letters: m._letters.slice(0, m._total).join(''), step: window.__state.stepIndex };
+    });
+    const remoteAfterShuffle = await remote.evaluate(() => ({
+      letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
+      row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+    }));
+    const hostRowAfterShuffle = await page.evaluate(() => (document.getElementById('etdrs-row-indicator')?.textContent || '').trim());
+    check('Remote: ▶/◀/Đổi chữ đi qua UniversalInput → Host đổi đúng bước/chữ, mirror khớp 100%',
+      afterNext.step === stepStart + 1 && afterPrev === stepStart &&
+      afterShuffle.step === stepStart && afterShuffle.letters !== lettersBeforeRemoteShuffle &&
+      remoteAfterShuffle.letters === afterShuffle.letters && remoteAfterShuffle.row === hostRowAfterShuffle,
+      `step ${stepStart}→${afterNext.step}→${afterPrev}, shuffle ${lettersBeforeRemoteShuffle}→${afterShuffle.letters}, remote=${remoteAfterShuffle.letters} "${remoteAfterShuffle.row}"`);
+
+    // 3b) SET_EYE/SHUFFLE: mirror chỉ được publish SAU khi render xong —
+    // không có lần ghi nào rowIndex null / thiếu 5 chữ (điện thoại không nháy).
+    await page.evaluate(() => {
+      window.__mirrorWrites = [];
+      const t = window.__remoteHost && window.__remoteHost.transport;
+      if (t && !t.__mirrorRecorder) {
+        t.__mirrorRecorder = true;
+        const orig = t.updateRoom.bind(t);
+        t.updateRoom = (roomId, patch) => {
+          if (patch && patch.mirror) {
+            window.__mirrorWrites.push({
+              rowIndex: patch.mirror.rowIndex == null ? null : Number(patch.mirror.rowIndex),
+              letters: Array.isArray(patch.mirror.letters) ? patch.mirror.letters.length : null,
+            });
+          }
+          return orig(roomId, patch);
+        };
+      }
+    });
+    await remote.click('#eye-seg [data-eye="OU"]');
+    await page.waitForTimeout(1500);
+    await remote.click('#remote-shuffle');
+    await page.waitForTimeout(1600);
+    const mirrorWrites = await page.evaluate(() => window.__mirrorWrites || []);
+    check('Remote: SET_EYE/SHUFFLE chỉ publish mirror sau render — không có mirror rỗng',
+      mirrorWrites.length >= 2 &&
+      mirrorWrites.every((w) => w.rowIndex !== null && w.letters === 5),
+      `writes=${mirrorWrites.length}, rows=${mirrorWrites.map((w) => w.rowIndex).join('/')}, letters=${mirrorWrites.map((w) => w.letters).join('/')}`);
+
+    // 3c) Workspace Huấn luyện: điện thoại KHÔNG hiện điều khiển ETDRS.
+    const therapeuticView = await remote.evaluate(() => {
+      const c = window.__remoteClient;
+      const orig = c.mirror;
+      c.mirror = { ...(orig || {}), workspace: 'therapeutic' };
+      c._render();
+      const res = {
+        row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+        saveDisabled: !!document.getElementById('remote-save')?.disabled,
+        prevDisabled: !!document.getElementById('remote-prev')?.disabled,
+        lettersDisabled: Array.from(document.querySelectorAll('.remote-letter')).every((b) => b.disabled),
+      };
+      c.mirror = orig;
+      c._render();
+      return res;
+    });
+    check('Remote: workspace Huấn luyện → không hiện/không cho điều khiển ETDRS',
+      /—\/14/.test(therapeuticView.row) && therapeuticView.saveDisabled &&
+      therapeuticView.prevDisabled && therapeuticView.lettersDisabled,
+      `row="${therapeuticView.row}", save=${therapeuticView.saveDisabled}, prev=${therapeuticView.prevDisabled}, letters=${therapeuticView.lettersDisabled}`);
+
+    // 3d) Host hiển thị < 5 chữ hoặc khóa: nút chấm nhanh vượt total + chữ Sloan phải khóa.
+    const narrowView = await remote.evaluate(() => {
+      const c = window.__remoteClient;
+      const orig = c.mirror;
+      c.mirror = {
+        ...(orig || {}), workspace: 'diagnostic',
+        totalShown: 3, letters: (orig?.letters || []).slice(0, 3),
+      };
+      c._render();
+      const quick = Array.from(document.querySelectorAll('#quick-score [data-correct]'))
+        .map((b) => ({ k: Number(b.dataset.correct), disabled: b.disabled }));
+      const overflowLocked = quick.filter((b) => b.k > 3).every((b) => b.disabled);
+      c.locked = true;
+      c._render();
+      const lettersLocked = Array.from(document.querySelectorAll('.remote-letter')).every((b) => b.disabled);
+      c.locked = false;
+      c.mirror = orig;
+      c._render();
+      return { overflowLocked, lettersLocked, enabled: quick.filter((b) => !b.disabled).map((b) => b.k) };
+    });
+    check('Remote: Host < 5 chữ → nút chấm nhanh vượt total bị khóa; khóa → chữ Sloan bị khóa',
+      narrowView.overflowLocked && narrowView.lettersLocked,
+      `enabled=${narrowView.enabled.join(',')}, overflowLocked=${narrowView.overflowLocked}, lettersLocked=${narrowView.lettersLocked}`);
+
+    // 4) Chấm sai & Lưu (cảnh báo chưa phiên khám)
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__remoteHost.publishMirror(undefined, { force: true });
+    });
+    await page.waitForTimeout(800);
+    const examWarn = await remote.evaluate(() => document.getElementById('remote-warning-exam')?.hidden === false);
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
+        startTime: Date.now(), results: [], therapy_records: [],
+      };
+      window.__remoteHost.publishMirror(undefined, { force: true });
+    });
+    await page.waitForTimeout(800);
+
+    await remote.click('.remote-letter[data-letter-index="0"]', { timeout: 10000 });
+    await remote.click('.remote-letter[data-letter-index="1"]', { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    const wrongState = await page.evaluate(() => ({
+      pressed: document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length,
+      note: (document.getElementById('etdrs-score-note')?.textContent || '').trim(),
+    }));
+    const stopBanner = await remote.evaluate(() => document.getElementById('remote-stop-banner')?.hidden === false);
+
+    await remote.click('#eye-seg [data-eye="OS"]');
+    await page.waitForTimeout(1400);
+    const eyeState = await page.evaluate(() => document.getElementById('etdrs-eye')?.value);
+    await remote.click('#quick-score [data-correct="4"]');
+    await page.waitForTimeout(1000);
+    await remote.click('#remote-save');
+    // Host đang ở nền sau khi tab remote thao tác: đưa Host lên xử lý lệnh,
+    // rồi đưa Remote lên nhận mirror "Đã lưu ✓" (tránh throttle tab nền).
+    await page.bringToFront();
+    await page.waitForTimeout(1200);
+    await remote.bringToFront();
+    await page.waitForTimeout(800);
+    const saveState = await page.evaluate(() => ({
+      captures: (window.__remoteCaptures || []).length,
+      osSaved: (window.__remoteCaptures || []).some((c) => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)']),
+      hostLabel: (document.getElementById('etdrs-save-btn')?.textContent || '').trim(),
+    }));
+    const remoteSave = await remote.evaluate(() => {
+      const b = document.getElementById('remote-save');
+      return { label: (b?.textContent || '').trim(), disabled: !!b?.disabled };
+    });
+    // Lưu lặp trên điện thoại không được phát thêm bản ghi (double-save).
+    await remote.evaluate(() => {
+      const b = document.getElementById('remote-save');
+      if (b) { b.disabled = false; b.click(); }
+    });
+    await page.waitForTimeout(700);
+    const capturesAfterRetry = await page.evaluate(() => (window.__remoteCaptures || []).length);
+    check('Remote: chạm 2 chữ sai → Host mờ 2 chữ + banner dừng; OS + Lưu → EMR, 2 tab "Đã lưu ✓", khóa double-save',
+      examWarn && wrongState.pressed === 2 && /ngưỡng dừng/i.test(wrongState.note) && stopBanner &&
+      eyeState === 'OS' && saveState.osSaved && saveState.captures === 1 &&
+      saveState.hostLabel === 'Đã lưu ✓' && remoteSave.label === 'Đã lưu ✓' && remoteSave.disabled &&
+      capturesAfterRetry === 1,
+      `warn=${examWarn}, wrong=${wrongState.pressed}, note="${wrongState.note.slice(0, 40)}", banner=${stopBanner}, eye=${eyeState}, os=${saveState.osSaved}, caps=${saveState.captures}→${capturesAfterRetry}, host="${saveState.hostLabel}", remote="${remoteSave.label}"/${remoteSave.disabled}`);
+
+    // 6) Responsive 390×844 (làm trước khi Ngắt)
+    const resp = await remote.evaluate(() => {
+      const app = document.getElementById('remote-app');
+      const buttons = Array.from(document.querySelectorAll('#remote-app button'))
+        .filter((b) => b.offsetParent !== null);
+      const heights = buttons.map((b) => b.getBoundingClientRect().height);
+      return {
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minButton: heights.length ? Math.min(...heights) : 0,
+        width: window.innerWidth,
+        appVisible: !!app && app.getBoundingClientRect().width > 0,
+      };
+    });
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-390.png') });
+    check('Remote 390×844: không tràn ngang (overflowX ≤ 2), nút chạm ≥ 44px, artifact remote-390.png',
+      resp.appVisible && resp.width === 390 && resp.overflowX <= 2 && resp.minButton >= 44,
+      `overflowX=${resp.overflowX}, minButton=${resp.minButton?.toFixed(1)}px, viewport=${resp.width}`);
+
+    // 5) Kick/Thu hồi & Offline
+    await page.evaluate(() => document.getElementById('remote-disconnect-btn').click());
+    await remote.bringToFront();
+    await page.waitForTimeout(1400);
+    const kickState = await remote.evaluate(() => ({
+      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+      lockVisible: document.getElementById('remote-lock')?.hidden === false,
+      nextDisabled: !!document.getElementById('remote-next')?.disabled,
+    }));
+    const rejected = await remote.evaluate(async (roomId) => {
+      try {
+        await window.__remoteTransportFactory().addCommand(roomId, {
+          seq: Date.now(), type: 'NEXT', payload: {}, senderUid: window.__remoteUid,
+          createdAt: Date.now(), expiresAt: Date.now() + 60000,
+        });
+        return false;
+      } catch (e) { return true; }
+    }, qr.debug?.roomId);
+    await page.evaluate(() => document.getElementById('remote-close-btn')?.click());
+    await page.bringToFront();
+    await page.waitForTimeout(300);
+    const hostStepBefore = await page.evaluate(() => window.__state.stepIndex);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(900);
+    const hostStepAfter = await page.evaluate(() => window.__state.stepIndex);
+    check('Remote: Host Ngắt → điện thoại khóa "Đã ngắt kết nối", lệnh mới bị từ chối, Host vẫn thao tác phím',
+      /Đã ngắt kết nối/.test(kickState.status) && kickState.lockVisible && kickState.nextDisabled &&
+      rejected && hostStepAfter > hostStepBefore,
+      `status="${kickState.status}", lock=${kickState.lockVisible}, disabled=${kickState.nextDisabled}, rejected=${rejected}, hostStep ${hostStepBefore}→${hostStepAfter}`);
+
+    // 7) Host Từ chối yêu cầu ghép → điện thoại khóa NGAY, ngừng polling.
+    await page.bringToFront();
+    await page.evaluate(() => document.getElementById('remote-qr-btn').click());
+    await page.waitForTimeout(900);
+    const qr2 = await page.evaluate(() => window.__remoteHost && window.__remoteHost.getDebugInfo
+      ? window.__remoteHost.getDebugInfo() : null);
+
+    const remoteRejected = await context.newPage();
+    await remoteRejected.setViewportSize({ width: 390, height: 844 });
+    await remoteRejected.goto(qr2.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await remoteRejected.waitForTimeout(1200);
+    // Đếm probeRoom từ đây để chứng minh client ngừng polling sau khi bị từ chối.
+    await remoteRejected.evaluate(() => {
+      const t = window.__remoteClient && window.__remoteClient.transport;
+      if (t && !t.__probeWrapped) {
+        t.__probeWrapped = true;
+        const orig = t.probeRoom.bind(t);
+        window.__probeCount = 0;
+        t.probeRoom = (...args) => { window.__probeCount++; return orig(...args); };
+      }
+    });
+    await page.bringToFront();
+    let rejectedJoin = false;
+    try {
+      const cancelDialog = page.locator('.global-dialog-cancel:visible');
+      await cancelDialog.waitFor({ timeout: 8000 });
+      await cancelDialog.first().click();
+      rejectedJoin = true;
+    } catch (e) { rejectedJoin = false; }
+    await remoteRejected.bringToFront();
+    await remoteRejected.waitForTimeout(1000);
+    const afterReject = await remoteRejected.evaluate(() => ({
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+      lockVisible: document.getElementById('remote-lock')?.hidden === false,
+      title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+      text: (document.getElementById('remote-lock-text')?.textContent || '').trim(),
+      poll: window.__remoteClient ? !!window.__remoteClient._pollTimer : null,
+    }));
+    const probesBefore = await remoteRejected.evaluate(() => window.__probeCount || 0);
+    await remoteRejected.waitForTimeout(2000);
+    const probesAfter = await remoteRejected.evaluate(() => window.__probeCount || 0);
+    check('Remote: Host Từ chối → điện thoại khóa ngay "Yêu cầu bị từ chối", ngừng polling',
+      rejectedJoin && afterReject.locked && afterReject.lockVisible && afterReject.poll === false &&
+      /từ chối/i.test(afterReject.title + ' ' + afterReject.text) && probesAfter === probesBefore,
+      `rejected=${rejectedJoin}, title="${afterReject.title}", polling=${afterReject.poll}, probes=${probesBefore}→${probesAfter}`);
+
+    // 8) TTL QR thống nhất 5 phút (hằng số + thông báo Host & Remote).
+    const ttl = await page.evaluate(async () => {
+      const p = await import('/js/remote_protocol.js');
+      const panelText = document.getElementById('remote-panel-overlay')?.textContent || '';
+      return {
+        qr: p.QR_WAITING_TTL_MS,
+        join: p.JOIN_REQUEST_TTL_MS,
+        panel5: /hết hiệu lực sau 5 phút/i.test(panelText),
+      };
+    });
+    const clientSource = await remoteRejected.evaluate(async () => {
+      try {
+        const res = await fetch('/js/remote_client.js');
+        return await res.text();
+      } catch (e) { return ''; }
+    });
+    check('Remote: TTL QR chờ duyệt thống nhất 5 phút (hằng số + thông báo hai phía)',
+      ttl.qr === 300000 && ttl.join === 300000 && ttl.panel5 &&
+      /5 phút/.test(clientSource) && !/10 phút/.test(clientSource),
+      `QR=${ttl.qr}, JOIN=${ttl.join}, panel5=${ttl.panel5}, clientHas10=${/10 phút/.test(clientSource)}`);
+
+    // 9) Nút "Ngắt" trên điện thoại → gửi DISCONNECT → Host đóng room.
+    const remoteEnd = await context.newPage();
+    await remoteEnd.setViewportSize({ width: 390, height: 844 });
+    await remoteEnd.goto(qr2.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.bringToFront();
+    await page.waitForTimeout(1500);
+    let acceptedSecond = false;
+    try {
+      const confirm2 = page.locator('.global-dialog-confirm:visible');
+      await confirm2.waitFor({ timeout: 8000 });
+      await confirm2.first().click();
+      acceptedSecond = true;
+    } catch (e) { acceptedSecond = false; }
+    await page.waitForTimeout(1800);
+    await remoteEnd.bringToFront();
+    await page.waitForTimeout(400);
+    const endPaired = await remoteEnd.evaluate(() => ({
+      connected: document.getElementById('remote-app')?.classList.contains('is-connected'),
+      closeEnabled: !document.getElementById('remote-close')?.disabled,
+    }));
+    await remoteEnd.click('#remote-close');
+    await page.bringToFront();
+    await page.waitForTimeout(1600);
+    const hostAfterEnd = await page.evaluate(() => {
+      const d = window.__remoteHost && window.__remoteHost.getDebugInfo
+        ? window.__remoteHost.getDebugInfo() : null;
+      const badge = document.getElementById('remote-status-badge');
+      return { status: d && d.status, remoteUid: d && d.remoteUid, badge: (badge?.textContent || '').trim() };
+    });
+    const roomAfterEnd = await page.evaluate((roomId) => {
+      try {
+        const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+        return (db.rooms && db.rooms[roomId]) || null;
+      } catch (e) { return null; }
+    }, qr2.roomId);
+    await remoteEnd.bringToFront();
+    await page.waitForTimeout(500);
+    const phoneAfterEnd = await remoteEnd.evaluate(() => ({
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+      lockVisible: document.getElementById('remote-lock')?.hidden === false,
+      title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+    }));
+    check('Remote: nút Ngắt trên điện thoại → Host nhận DISCONNECT, đóng room (remoteUid null), cả 2 bên báo ngắt',
+      acceptedSecond && endPaired.connected && endPaired.closeEnabled &&
+      hostAfterEnd.status === 'closed' && hostAfterEnd.remoteUid === null &&
+      hostAfterEnd.badge === '' && !!roomAfterEnd && roomAfterEnd.status === 'closed' &&
+      phoneAfterEnd.locked && phoneAfterEnd.lockVisible && /Đã ngắt kết nối/.test(phoneAfterEnd.title),
+      `accepted=${acceptedSecond}, paired=${endPaired.connected}, host=${hostAfterEnd.status}/${hostAfterEnd.remoteUid}/"${hostAfterEnd.badge}", phone="${phoneAfterEnd.title}"/${phoneAfterEnd.locked}`);
+    await remoteEnd.close();
+    await remoteRejected.close();
+
+    await remote.close();
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
     // auth/network do chặn là dự kiến, không phải lỗi ứng dụng.
     const realErrors = consoleErrors.filter(e =>
       !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network/i.test(e));
-    check('Không có lỗi console nghiêm trọng', realErrors.length === 0,
-      realErrors.length ? realErrors.slice(0, 3).join(' | ') : 'sạch');
+    const realRemoteErrors = remoteErrors.filter(e =>
+      !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied/i.test(e));
+    check('Không có lỗi console nghiêm trọng', realErrors.length === 0 && realRemoteErrors.length === 0,
+      realErrors.length || realRemoteErrors.length
+        ? [...realErrors.slice(0, 2), ...realRemoteErrors.slice(0, 2)].join(' | ')
+        : 'sạch');
 
     const passed = results.filter(r => r.pass).length;
     console.log(`\nRESULT: ${passed}/${results.length} PASS`);

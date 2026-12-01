@@ -66,6 +66,116 @@ service cloud.firestore {
       }
     }
 
+    // ---- Remote v2.1.0 (ETDRS): phòng điều khiển bằng điện thoại ----
+    // KHÔNG chứa PHI. Chỉ host ghi room; remote đã paired xem mirror + gửi lệnh.
+    match /RemoteRooms/{roomId} {
+      // Không cho liệt kê phòng (chống dò roomId).
+      allow list: if false;
+
+      // Đọc: host hoặc đúng remoteUid, còn hạn. Trong lúc chờ duyệt, người
+      // đã tạo joinRequest được đọc room để biết đã paired (không lộ room khác).
+      allow get: if request.auth != null
+        && request.time < resource.data.expiresAt
+        && (
+          request.auth.uid == resource.data.hostUid
+          || request.auth.uid == resource.data.remoteUid
+          || (
+            resource.data.status == 'waiting'
+            && resource.data.remoteUid == null
+            && exists(/databases/$(database)/documents/RemoteRooms/$(roomId)/joinRequests/$(request.auth.uid))
+          )
+        );
+
+      // Tạo: chỉ host, room trống, secret 16–32 ký tự, hạn <= 4 giờ.
+      allow create: if request.auth != null
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.remoteUid == null
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.pairSecret is string
+        && request.resource.data.pairSecret.size() >= 16
+        && request.resource.data.pairSecret.size() <= 32
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(4, 'h')
+        && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob']);
+
+      // Ghép/kick/đóng room: chỉ host. Chặn PHI ở mọi lần update.
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.hostUid
+        && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob'])
+        && (
+          request.resource.data.mirror == null
+          || (request.resource.data.mirror is map
+            && !request.resource.data.mirror.keys().hasAny(['patientId', 'patientName', 'phone', 'yob']))
+        );
+
+      allow delete: if request.auth != null
+        && request.auth.uid == resource.data.hostUid;
+
+      // ---- Yêu cầu ghép từ điện thoại ----
+      match /joinRequests/{reqUid} {
+        allow list: if request.auth != null
+          && request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid;
+
+        allow get: if request.auth != null
+          && (
+            request.auth.uid == reqUid
+            || request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid
+          );
+
+        // Tạo: đúng uid của mình + đúng pairSecret + room đang waiting, còn hạn.
+        allow create: if request.auth != null
+          && request.auth.uid == reqUid
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.secret is string
+          && request.resource.data.secret == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.pairSecret
+          && request.resource.data.deviceLabel is string
+          && request.resource.data.deviceLabel.size() <= 60
+          && get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.status == 'waiting'
+          && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.createdAt + duration.value(5, 'm')
+          && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.expiresAt;
+
+        allow update: if false;
+
+        // Host dọn sau khi duyệt; điện thoại tự rút yêu cầu của mình.
+        allow delete: if request.auth != null
+          && (
+            request.auth.uid == reqUid
+            || request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid
+          );
+      }
+
+      // ---- Lệnh append-only từ điện thoại đã paired ----
+      match /commands/{cmdId} {
+        // Host nghe toàn bộ; không cho liệt kê từ bên ngoài.
+        allow list: if request.auth != null
+          && request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid;
+
+        allow get: if request.auth != null
+          && request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid;
+
+        allow create: if request.auth != null
+          && request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.remoteUid
+          && get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.status == 'paired'
+          && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.expiresAt
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.seq is int
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.type in [
+            'NEXT', 'PREV', 'SHUFFLE', 'BACK',
+            'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE', 'DISCONNECT'
+          ]
+          && request.resource.data.payload is map
+          && request.resource.data.payload.keys().size() <= 5;
+
+        // Append-only: không sửa lệnh. Host được xóa sau khi xử lý (best-effort).
+        allow update: if false;
+        allow delete: if request.auth != null
+          && request.auth.uid == get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.hostUid;
+      }
+    }
+
     // ---- Tất cả collection khác: cấm tuyệt đối ----
     match /{document=**} {
       allow read, write: if false;

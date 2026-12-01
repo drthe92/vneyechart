@@ -9,6 +9,7 @@
  */
 
 import UniversalInput     from './controller.js';
+import RemoteHost          from './remote_host.js';
 import DisplayManager     from './settings.js';
 import DisplayCalibrator  from './calibration.js';
 import CreditCardCalibrator from './credit_card_calibration.js';
@@ -140,6 +141,8 @@ function loadTest(testId, steps) {
   // (không chỉ khi bấm menu) — tránh kế thừa khoảng cách Nhìn Gần 0.4m.
   applyDistanceGroup(testId);
   renderStep();
+  // Remote: renderStep() tự publish mirror sau khi render xong (tránh mirror
+  // rỗng ngay sau khi đổi bài).
 }
 
 /**
@@ -172,7 +175,10 @@ function shuffleStep() {
   if (state.steps.length === 0) return;
   const mod = getTestModule(state.currentTest);
   if (mod && typeof mod.randomize === 'function') {
-    mod.randomize();
+    const p = mod.randomize();
+    if (p && typeof p.then === 'function') {
+      p.then(() => publishRemoteMirror(), () => publishRemoteMirror());
+    }
   } else {
     renderStep();
   }
@@ -897,8 +903,14 @@ function renderStep() {
   // khoảng cách Nhìn Xa trước khi tính cỡ optotype.
   applyDistanceGroup(state.currentTest);
 
-  mod.render(state.stepIndex);
+  const rendered = mod.render(state.stepIndex);
   updateDistanceIndicator();
+  // Remote: chỉ publish mirror SAU khi render (fetch optotype/dựng hàng) xong;
+  // nếu publish ngay, getMirrorState() còn rowIndex null → điện thoại nháy.
+  if (rendered && typeof rendered.then === 'function') {
+    return rendered.then(() => publishRemoteMirror(), () => publishRemoteMirror());
+  }
+  publishRemoteMirror();
 }
 
 // ================================================================
@@ -1820,6 +1832,15 @@ function setupSidebar() {
 /** @type {UniversalInput|null} - Global reference to UniversalInput instance */
 let universalInput = null;
 
+/** @type {RemoteHost|null} - Remote v2.1.0 (ETDRS) */
+let remoteHost = null;
+
+/** Phát mirror hiện tại lên room Remote (nếu đã ghép). An toàn khi Remote tắt. */
+function publishRemoteMirror(state) {
+  if (!remoteHost) return;
+  try { remoteHost.publishMirror(state); } catch (e) { /* Remote là tuỳ chọn */ }
+}
+
 function setupInput() {
   universalInput = new UniversalInput({ logToConsole: true });
   window.universalInput = universalInput;  // Expose cho therapeutic controller (suspend/resume khi game)
@@ -1829,8 +1850,40 @@ function setupInput() {
   document.addEventListener('app:back', () => back());
   document.addEventListener('app:shuffle', () => shuffleStep());
 
+  // Remote: lệnh chuyên biệt module đi qua inject() → event này → handleRemoteCommand.
+  document.addEventListener('app:remote_command', (e) => {
+    const detail = e.detail || {};
+    const cmd = detail.cmd;
+    if (!cmd || !cmd.type) return;
+    const testId = detail.testId || state.currentTest;
+    // Chỉ thực thi trên đúng bài đang mở — tránh lệnh cũ nhảy sang bài khác.
+    if (testId !== state.currentTest) return;
+    const mod = getTestModule(testId);
+    if (mod && typeof mod.handleRemoteCommand === 'function') {
+      mod.handleRemoteCommand(cmd);
+    }
+  });
+
   universalInput.attach();
   return universalInput;
+}
+
+/**
+ * Khởi tạo Remote Host: nút QR trên sidebar-header, badge trạng thái,
+ * và cầu nối module → mirror. Không gọi mạng cho tới khi bác sĩ bấm QR.
+ */
+function setupRemoteHost() {
+  remoteHost = new RemoteHost({
+    input: universalInput,
+    getTestId: () => state.currentTest,
+    getModule: (id) => getTestModule(id),
+    getWorkspace: () => currentWorkspace,
+    hasExamSession: () => !!window.__currentExam,
+  });
+  remoteHost.init();
+  window.__remoteHost = remoteHost;
+  window.__remotePublishMirror = publishRemoteMirror;
+  return remoteHost;
 }
 
 // ================================================================
@@ -2128,6 +2181,7 @@ function toggleWorkspace() {
 
   // Đồng bộ chỉ báo khoảng cách với workspace mới (ẩn khi sang Luyện tập)
   updateDistanceIndicator();
+  publishRemoteMirror();
 }
 
 /**
@@ -2160,6 +2214,7 @@ function init() {
 
   setupSidebar();
   setupInput();
+  setupRemoteHost();
   setupDisplay();
   setupCalibrator();
   setupWorkspaceToggle(); // Wire up workspace toggle button

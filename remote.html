@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Remote — Eye Chart Cầu vồng</title>
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/remote.css">
+</head>
+<body>
+  <div id="remote-app" class="remote-app is-connecting">
+    <!-- Thanh trạng thái -->
+    <header id="remote-status-bar" class="status-bar">
+      <span id="remote-status-dot" class="status-dot" aria-hidden="true"></span>
+      <span id="remote-status-text" class="status-text" data-test="remote-status-text">Đang kết nối…</span>
+      <span id="remote-module-label" class="module-label">ETDRS</span>
+      <button type="button" id="remote-close" class="status-close" data-test="remote-close" aria-label="Ngắt kết nối">Ngắt</button>
+    </header>
+
+    <!-- Cảnh báo -->
+    <div id="remote-warning-exam" class="banner banner-warning" data-test="remote-warning-exam" hidden>
+      Chưa mở phiên khám — kết quả chưa được lưu.
+    </div>
+    <div id="remote-warning-host" class="banner banner-warning" data-test="remote-warning-host" hidden>
+      Màn chính mất tín hiệu — đang chờ kết nối lại.
+    </div>
+    <div id="remote-stop-banner" class="banner banner-danger" data-test="remote-stop-banner" hidden>
+      Đã đạt ngưỡng dừng (sai ≥ 2 chữ) — hãy lưu kết quả.
+    </div>
+
+    <main class="remote-main">
+      <!-- Mirror hàng hiện tại -->
+      <section id="mirror-card" class="mirror-card" aria-label="Hàng thị lực đang hiển thị">
+        <div class="mirror-top">
+          <div class="metric">
+            <span class="metric-label">LogMAR</span>
+            <strong id="mirror-logmar" class="metric-value">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Tạm tính</span>
+            <strong id="mirror-provisional" class="metric-value metric-provisional">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Thập phân</span>
+            <strong id="mirror-decimal" class="metric-value metric-decimal">—</strong>
+          </div>
+          <div class="metric metric-row">
+            <span class="metric-label">Dòng</span>
+            <strong id="mirror-row" class="metric-row-value" data-test="mirror-row">—/14</strong>
+          </div>
+        </div>
+
+        <div id="mirror-letters" class="mirror-letters" data-test="mirror-letters" aria-label="5 chữ Sloan — chạm chữ đọc sai"></div>
+        <p class="mirror-hint">Chạm chữ đọc SAI để chấm / bỏ chấm</p>
+      </section>
+
+      <!-- Chấm nhanh 0..5 -->
+      <section class="quick-wrap" aria-label="Chấm nhanh số chữ đúng">
+        <div id="quick-score" class="quick-score" data-test="quick-score">
+          <button type="button" class="quick-btn" data-correct="0">0</button>
+          <button type="button" class="quick-btn" data-correct="1">1</button>
+          <button type="button" class="quick-btn" data-correct="2">2</button>
+          <button type="button" class="quick-btn" data-correct="3">3</button>
+          <button type="button" class="quick-btn" data-correct="4">4</button>
+          <button type="button" class="quick-btn" data-correct="5">5</button>
+        </div>
+        <div class="quick-label">Số chữ đúng trên dòng</div>
+      </section>
+
+      <!-- Điều hướng -->
+      <section class="nav-row" aria-label="Điều hướng dòng">
+        <button type="button" id="remote-prev" class="nav-btn prev" data-test="remote-prev">
+          <span class="nav-icon">◀</span>
+          <span class="nav-text">Dòng trên<small>Lớn hơn</small></span>
+        </button>
+        <button type="button" id="remote-next" class="nav-btn next" data-test="remote-next">
+          <span class="nav-text">Dòng dưới<small>Nhỏ hơn</small></span>
+          <span class="nav-icon">▶</span>
+        </button>
+        <button type="button" id="remote-shuffle" class="nav-btn shuffle" data-test="remote-shuffle">
+          <span class="nav-icon">🔀</span>
+          <span class="nav-text">Đổi chữ<small>Giữ LogMAR</small></span>
+        </button>
+      </section>
+
+      <!-- Mắt -->
+      <section class="seg-section">
+        <div class="seg-label">Mắt</div>
+        <div id="eye-seg" class="segmented" role="group" aria-label="Chọn mắt">
+          <button type="button" data-eye="OD" data-test="remote-eye-od">OD</button>
+          <button type="button" data-eye="OS" data-test="remote-eye-os">OS</button>
+          <button type="button" data-eye="OU" data-test="remote-eye-ou">OU</button>
+        </div>
+      </section>
+
+      <!-- Kính -->
+      <section class="seg-section">
+        <div class="seg-label">Tình trạng kính</div>
+        <div id="lens-seg" class="segmented" role="group" aria-label="Chọn tình trạng kính">
+          <button type="button" data-lens="UCVA">UCVA</button>
+          <button type="button" data-lens="BCVA">BCVA</button>
+          <button type="button" data-lens="Kính lỗ">Kính lỗ</button>
+        </div>
+      </section>
+
+      <div id="remote-last-result" class="last-result" data-test="remote-last-result" aria-live="polite"></div>
+
+      <button type="button" id="remote-save" class="save-btn" data-test="remote-save" disabled>💾 Lưu kết quả</button>
+      <p class="save-note">Lưu 100% trên màn chính (EMR + Firestore).</p>
+    </main>
+
+    <div id="remote-lock" class="lock-overlay" hidden>
+      <div class="lock-card">
+        <strong id="remote-lock-title">Đã ngắt kết nối</strong>
+        <p id="remote-lock-text">Phiên Remote đã kết thúc. Quét lại mã QR trên màn chính nếu cần.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase compat (chỉ dùng khi không có mock test) -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script>
+    // Trang remote KHÔNG bật enablePersistence() (tránh phát lại lệnh cũ sau mất mạng).
+    (function () {
+      if (typeof window.__remoteTransportFactory === 'function') return; // mock test
+      try {
+        firebase.initializeApp({
+          apiKey: "AIzaSyCIMRsiTlvJdxwwcxeT-D9oMKcmeF1Xcac",
+          authDomain: "matcauvong-app.firebaseapp.com",
+          projectId: "matcauvong-app",
+          storageBucket: "matcauvong-app.firebasestorage.app",
+          messagingSenderId: "586794377316",
+          appId: "1:586794377316:web:181f26e23a9cb7f7ce7f71"
+        });
+        window.db = firebase.firestore();
+        firebase.auth().signInAnonymously().catch(function () { /* UI sẽ báo nếu chưa có uid */ });
+      } catch (e) { /* offline / SDK lỗi */ }
+    })();
+  </script>
+  <script type="module" src="js/remote_client.js"></script>
+</body>
+</html>

@@ -1764,6 +1764,11 @@ if (nmEl) nmEl.disabled = false;
         // Update UI
         updateExamUI();
 
+        // Remote v2.1.0: báo phiên khám mới (KHÔNG kèm PHI) để mirror cập nhật cờ.
+        try {
+            document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+        } catch (e) { /* ignore */ }
+
         // Combo Banner: kích hoạt ngay sau khi tạo phiên khám (đã có currentPatientId)
         updateComboBanner();
 
@@ -2345,6 +2350,12 @@ if (nmEl) nmEl.disabled = false;
 
         // Clear exam data
         window.__currentExam = null;
+
+        // Remote v2.1.0: room giữ nguyên qua nhiều bệnh nhân, chỉ cập nhật
+        // mirror.hasExamSession=false (KHÔNG kèm PHI).
+        try {
+            document.dispatchEvent(new CustomEvent('exam:session-ended', { detail: {} }));
+        } catch (e) { /* ignore */ }
 
         // Remove saved session from localStorage
         try {

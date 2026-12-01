@@ -6,19 +6,21 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v9';
+const CACHE_NAME = 'vision-emr-cache-v10';
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
   '/',
   '/index.html',
   '/offline.html',
+  '/remote.html',
 
   /* CSS */
   '/css/style.css',
   '/css/style_new.css',
   '/css/credit_card_calibration.css',
   '/css/exam_session.css',
+  '/css/remote.css',
 
   /* JS lõi (App Shell) */
   '/js/main.js',
@@ -30,6 +32,12 @@ const urlsToCache = [
   '/js/firebase_config.js',
   '/js/exam_session_manager.js',
   '/js/dashboard_controller.js',
+
+  /* Remote v2.1.0 (ETDRS) */
+  '/js/remote_protocol.js',
+  '/js/remote_host.js',
+  '/js/remote_client.js',
+  '/js/vendor/qrcode-generator.js',
 
   /* Modules auto_* (khám tự động) */
   '/modules/auto_BCVA_tumbling_e_for_amblyopia.js',
@@ -101,6 +109,7 @@ const urlsToCache = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js',
+  'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'
 ];

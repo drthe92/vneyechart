@@ -1,0 +1,472 @@
+/**
+ * remote_client.js — Phía điện thoại của Remote v2.1.0 (ETDRS trước).
+ *
+ * - Ghép phòng bằng joinRequest + pairSecret trong URL fragment.
+ * - Không bật enablePersistence (tránh phát lại lệnh cũ sau mất mạng).
+ * - Tự reconnect qua sessionStorage khi remoteUid khớp + room còn hạn.
+ * - Lệnh Lưu chỉ gửi SAVE; thực thi 100% ở Host.
+ */
+
+import {
+  REMOTE_COMMANDS, ROOM_STATUS, ETDRS_TEST_ID, ETDRS_ROW_TOTAL,
+  parseRemoteHash, deviceLabel, toMillis, isExpired,
+  createTransport, JOIN_REQUEST_TTL_MS, QR_WAITING_TTL_MS,
+  HOST_STALE_MS, COMMAND_MAX_AGE_MS,
+} from './remote_protocol.js';
+
+const SESSION_ROOM_KEY = 'remote.roomId';
+const STATUS = {
+  CONNECTING: 'Đang kết nối…',
+  WAITING: 'Chờ xác nhận trên màn chính…',
+  CONNECTED: 'Đã kết nối',
+  OFFLINE: 'Mất kết nối — đang nối lại',
+  LOCKED: 'Đã ngắt kết nối',
+};
+
+function el(id) { return document.getElementById(id); }
+
+class RemoteClient {
+  constructor() {
+    this.transport = createTransport();
+    this.roomId = null;
+    this.secret = null;
+    this.uid = null;
+    this.room = null;
+    this.mirror = null;
+    this.locked = false;
+    this.connected = false;
+    this._unsubRoom = null;
+    this._pollTimer = null;
+    this._staleTimer = null;
+    this._seq = 0;
+    this._pendingSeq = 0;
+    this._lastResultSeq = 0;
+    this._pollStartedAt = 0;
+    this._wired = false;
+    this._waitingForApproval = false;
+  }
+
+  async init() {
+    this._wireUi();
+    const parsed = parseRemoteHash(location.hash);
+    if (parsed) {
+      this.roomId = parsed.roomId;
+      this.secret = parsed.secret;
+      try { sessionStorage.setItem(SESSION_ROOM_KEY, this.roomId); } catch (e) { /* ignore */ }
+      // Xóa secret khỏi thanh địa chỉ sau khi đọc (giảm lộ qua ảnh chụp màn hình).
+      try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+    } else {
+      try { this.roomId = sessionStorage.getItem(SESSION_ROOM_KEY) || null; } catch (e) { this.roomId = null; }
+    }
+
+    if (!this.roomId) {
+      this._lock('Thiếu mã phòng', 'Hãy quét lại mã QR trên màn chính.');
+      return;
+    }
+
+    this.uid = await this._resolveUid();
+    if (!this.uid) {
+      this._lock('Chưa đăng nhập ẩn danh', 'Kiểm tra mạng rồi tải lại trang, sau đó quét lại QR.');
+      return;
+    }
+
+    if (parsed && this.secret) {
+      this._waitingForApproval = true;
+      try {
+        const now = Date.now();
+        await this.transport.createJoinRequest(this.roomId, this.uid, {
+          uid: this.uid,
+          secret: this.secret,
+          deviceLabel: deviceLabel(),
+          createdAt: this.transport.serverTimestamp ? this.transport.serverTimestamp() : (this.transport.timestamp ? this.transport.timestamp(now) : now),
+          expiresAt: this.transport.timestamp ? this.transport.timestamp(now + JOIN_REQUEST_TTL_MS) : now + JOIN_REQUEST_TTL_MS,
+        });
+      } catch (e) {
+        this._lock('Không gửi được yêu cầu ghép', 'Mã QR có thể đã hết hiệu lực. Hãy quét lại mã mới trên màn chính.');
+        return;
+      }
+    }
+
+    this._setStatus('connecting', parsed ? STATUS.WAITING : STATUS.CONNECTING);
+    this._startPolling();
+    this._staleTimer = setInterval(() => this._checkHostStale(), 5000);
+  }
+
+  async _resolveUid() {
+    if (typeof window !== 'undefined' && window.__remoteUid) return window.__remoteUid;
+    if (typeof firebase === 'undefined' || !firebase.auth) return null;
+    const auth = firebase.auth();
+    if (auth.currentUser && auth.currentUser.uid) return auth.currentUser.uid;
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (uid) => { if (!done) { done = true; resolve(uid || null); } };
+      try {
+        const unsub = auth.onAuthStateChanged((u) => {
+          if (u && u.uid) { try { unsub(); } catch (e) { /* ignore */ } finish(u.uid); }
+        });
+        auth.signInAnonymously().catch(() => {});
+      } catch (e) { /* ignore */ }
+      setTimeout(() => finish(auth.currentUser && auth.currentUser.uid), 7000);
+    });
+  }
+
+  // ================================================================
+  //  Ghép phòng / reconnect
+  // ================================================================
+  _startPolling() {
+    if (this._pollTimer) return;
+    this._pollStartedAt = Date.now();
+    this._probeOnce();
+    this._pollTimer = setInterval(() => this._probeOnce(), 800);
+  }
+
+  _stopPolling() {
+    if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
+  }
+
+  async _probeOnce() {
+    if (this.locked) return;
+    try {
+      const room = await this.transport.probeRoom(this.roomId);
+      if (!room) return;
+      this._applyRoom(room, true);
+    } catch (e) {
+      // permission-denied: joinRequest đã bị Host xóa (Từ chối) hoặc room đã
+      // chuyển paired/closed → khóa NGAY, ngừng polling (không chờ hết TTL).
+      const denied = (e && e.code === 'permission-denied') || /permission/i.test(String(e && e.message));
+      if (denied) {
+        if (this._waitingForApproval) {
+          this._lock('Yêu cầu bị từ chối', 'Yêu cầu ghép đã bị từ chối, hoặc phòng đã đóng/ghép máy khác. Quét lại mã QR mới trên màn chính.');
+        } else {
+          this._lock('Đã ngắt kết nối', 'Phiên Remote đã kết thúc (bị ngắt hoặc hết hạn). Quét lại mã QR trên màn chính nếu cần.');
+        }
+      } else if (Date.now() - this._pollStartedAt > QR_WAITING_TTL_MS) {
+        this._lock('Mã QR đã hết hiệu lực', 'Mã QR chỉ dùng trong 5 phút. Hãy quét mã mới trên màn chính.');
+      }
+    }
+  }
+
+  _applyRoom(room, fromProbe = false) {
+    this.room = room;
+    if (!room) return;
+    if (isExpired(room.expiresAt)) {
+      this._lock('Phiên Remote đã hết hạn', 'Mã QR đã quá 2 giờ. Hãy tạo mã mới trên màn chính.');
+      return;
+    }
+    if (room.status === ROOM_STATUS.CLOSED) {
+      this._lock('Đã ngắt kết nối', 'Phiên Remote đã kết thúc (bác sĩ hoặc điện thoại đã ngắt). Quét lại mã QR trên màn chính nếu cần.');
+      return;
+    }
+    if (room.remoteUid && room.remoteUid !== this.uid) {
+      this._lock('Phòng đã ghép điện thoại khác', 'Mỗi mã QR chỉ dùng cho đúng 1 điện thoại. Xin bác sĩ đổi mã QR mới.');
+      return;
+    }
+    if (room.remoteUid === this.uid && room.status === ROOM_STATUS.PAIRED) {
+      this._waitingForApproval = false;
+      this._stopPolling();
+      if (fromProbe) this._attachRoomListener();
+      this.connected = true;
+      this.locked = false;
+      this._setStatus('connected', STATUS.CONNECTED);
+      this.mirror = room.mirror || this.mirror;
+      this._render();
+      return;
+    }
+    // waiting: giữ trạng thái chờ duyệt.
+    this._setStatus('connecting', STATUS.WAITING);
+  }
+
+  _attachRoomListener() {
+    if (this._unsubRoom) return;
+    this._unsubRoom = this.transport.onRoom(this.roomId, (room) => {
+      if (this.locked) return;
+      if (!room) return;
+      this._applyRoom(room, false);
+    }, (err) => {
+      if (this.locked) return;
+      // Host Ngắt / room đóng → Rules trả permission-denied: khóa UI ngay.
+      const code = err && err.code;
+      if (code === 'permission-denied' || /permission/i.test(String(err && err.message))) {
+        this._lock('Đã ngắt kết nối', 'Bác sĩ đã ngắt điện thoại này. Quét lại mã QR trên màn chính nếu cần.');
+      } else {
+        this._setStatus('offline', STATUS.OFFLINE);
+      }
+    });
+  }
+
+  // ================================================================
+  //  UI
+  // ================================================================
+  _wireUi() {
+    if (this._wired) return;
+    this._wired = true;
+
+    el('remote-close')?.addEventListener('click', async () => {
+      // Báo Host đóng room (lệnh DISCONNECT) rồi mới khóa phía điện thoại.
+      if (this._canSend()) {
+        try { await this._send(REMOTE_COMMANDS.DISCONNECT, {}); } catch (e) { /* ignore */ }
+      }
+      this._lock('Đã ngắt kết nối', 'Bạn đã ngắt Remote trên điện thoại. Quét lại mã QR nếu cần.');
+      this._forgetRoom();
+    });
+
+    el('remote-prev')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.PREV, {}));
+    el('remote-next')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.NEXT, {}));
+    el('remote-shuffle')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.SHUFFLE, {}));
+    el('remote-save')?.addEventListener('click', () => {
+      if (!this._canSend()) return;
+      const m = this.mirror || {};
+      if (m.correctCount === null || m.correctCount === undefined || m.saved) return;
+      this._send(REMOTE_COMMANDS.SAVE, {});
+    });
+
+    el('quick-score')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-correct]') : null;
+      if (!btn || !this._canSend()) return;
+      this._send(REMOTE_COMMANDS.SCORE_SET, { correct: Number(btn.dataset.correct) });
+    });
+
+    el('eye-seg')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-eye]') : null;
+      if (!btn || !this._canSend()) return;
+      this._send(REMOTE_COMMANDS.SET_EYE, { eye: btn.dataset.eye });
+    });
+
+    el('lens-seg')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-lens]') : null;
+      if (!btn || !this._canSend()) return;
+      this._send(REMOTE_COMMANDS.SET_LENS, { lens: btn.dataset.lens });
+    });
+
+    el('mirror-letters')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-letter-index]') : null;
+      if (!btn || !this._canSend()) return;
+      this._send(REMOTE_COMMANDS.LETTER_TOGGLE, { index: Number(btn.dataset.letterIndex) });
+    });
+
+    window.addEventListener('online', () => this._syncConnectivity());
+    window.addEventListener('offline', () => this._syncConnectivity());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !this.locked) this._probeOnce();
+    });
+  }
+
+  _canSend() {
+    if (this.locked || !this.connected) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    return true;
+  }
+
+  _syncConnectivity() {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const app = el('remote-app');
+    if (app) app.classList.toggle('is-offline', offline);
+    if (this.locked) return;
+    if (offline) {
+      this._setStatus('offline', STATUS.OFFLINE);
+    } else if (this.connected) {
+      this._setStatus('connected', STATUS.CONNECTED);
+      this._probeOnce();
+    } else {
+      this._setStatus('connecting', STATUS.WAITING);
+    }
+    this._render();
+  }
+
+  _setStatus(kind, text) {
+    const app = el('remote-app');
+    const statusText = el('remote-status-text');
+    if (statusText && text) statusText.textContent = text;
+    if (!app) return;
+    app.classList.toggle('is-connected', kind === 'connected');
+    app.classList.toggle('is-offline', kind === 'offline');
+    app.classList.toggle('is-locked', this.locked);
+    app.classList.toggle('is-connecting', kind === 'connecting');
+  }
+
+  _lock(title, text) {
+    this.locked = true;
+    this.connected = false;
+    this._stopPolling();
+    this._setStatus('locked', STATUS.LOCKED);
+    const overlay = el('remote-lock');
+    const titleEl = el('remote-lock-title');
+    const textEl = el('remote-lock-text');
+    if (titleEl) titleEl.textContent = title;
+    if (textEl) textEl.textContent = text;
+    if (overlay) overlay.hidden = false;
+    if (this._unsubRoom) { try { this._unsubRoom(); } catch (e) { /* ignore */ } this._unsubRoom = null; }
+    this._syncDisabled();
+  }
+
+  _forgetRoom() {
+    try { sessionStorage.removeItem(SESSION_ROOM_KEY); } catch (e) { /* ignore */ }
+    if (this._staleTimer) { clearInterval(this._staleTimer); this._staleTimer = null; }
+  }
+
+  _checkHostStale() {
+    if (!this.connected || this.locked || !this.room) return;
+    const last = toMillis(this.room.hostHeartbeatAt);
+    const stale = last > 0 && Date.now() - last > HOST_STALE_MS;
+    const warn = el('remote-warning-host');
+    if (warn) warn.hidden = !stale;
+  }
+
+  _render() {
+    const app = el('remote-app');
+    if (app) app.classList.toggle('is-locked', this.locked);
+    const m = this.mirror || {};
+    const room = this.room || {};
+    const total = Number(m.totalShown) || 5;
+
+    // Module
+    const moduleLabel = el('remote-module-label');
+    if (moduleLabel) moduleLabel.textContent = m.label || (m.testId === ETDRS_TEST_ID ? 'ETDRS' : (m.testId || 'Remote'));
+
+    const supported = (!m.testId || m.testId === ETDRS_TEST_ID) && m.workspace !== 'therapeutic';
+    // Chỉ số
+    const rowLogmar = m.rowLogmar;
+    const provisional = m.provisionalLogmar;
+    const decimal = m.provisionalDecimal != null ? m.provisionalDecimal
+      : (rowLogmar != null ? Math.pow(10, -rowLogmar) : null);
+    const setText = (id, v, digits) => {
+      const node = el(id);
+      if (!node) return;
+      node.textContent = (v == null || v === '' || Number.isNaN(Number(v)))
+        ? '—' : (digits != null ? Number(v).toFixed(digits) : String(v));
+    };
+    setText('mirror-logmar', rowLogmar, 2);
+    setText('mirror-provisional', provisional, 2);
+    setText('mirror-decimal', decimal, 2);
+    const rowEl = el('mirror-row');
+    if (rowEl) {
+      const rowNo = supported && m.rowIndex != null ? Number(m.rowIndex) + 1 : null;
+      rowEl.textContent = rowNo != null ? `Dòng ${rowNo}/${m.rowTotal || ETDRS_ROW_TOTAL}` : 'Dòng —/14';
+    }
+
+    // 5 ô chữ Sloan
+    const lettersBox = el('mirror-letters');
+    if (lettersBox) {
+      const letters = supported && Array.isArray(m.letters) ? m.letters.slice(0, total) : [];
+      const wrong = new Set(supported && Array.isArray(m.wrongIndices) ? m.wrongIndices.map(Number) : []);
+      const cells = [];
+      const count = supported ? Math.max(letters.length, 1) : 5;
+      for (let i = 0; i < count; i++) {
+        const letter = letters[i] || '';
+        const isWrong = wrong.has(i);
+        const empty = !letter;
+        cells.push(`<button type="button" class="remote-letter${isWrong ? ' is-wrong' : ''}${empty ? ' is-empty' : ''}" data-letter-index="${i}" data-letter="${letter}" aria-pressed="${isWrong ? 'true' : 'false'}" ${empty || !this._canSend() ? 'disabled' : ''} aria-label="${letter ? `Chữ Sloan ${letter}` : 'Không có chữ'}${isWrong ? ' — đã chấm sai' : ''}">${letter || '·'}</button>`);
+      }
+      lettersBox.innerHTML = cells.join('');
+    }
+
+    // Chấm nhanh 0..5
+    const quick = el('quick-score');
+    if (quick) {
+      quick.querySelectorAll('[data-correct]').forEach((btn) => {
+        const k = Number(btn.dataset.correct);
+        const active = supported && m.correctCount !== null && m.correctCount !== undefined && Number(m.correctCount) === k;
+        btn.classList.toggle('is-active', active);
+        btn.disabled = !supported || k > total || this.locked || !this._canSend();
+      });
+    }
+
+    // Mắt / kính
+    const eye = m.eye || 'OD';
+    const lens = m.lens || 'UCVA';
+    el('eye-seg')?.querySelectorAll('[data-eye]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.eye === eye ? 'true' : 'false');
+      btn.disabled = this.locked || !this._canSend();
+    });
+    el('lens-seg')?.querySelectorAll('[data-lens]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.lens === lens ? 'true' : 'false');
+      btn.disabled = this.locked || !this._canSend();
+    });
+
+    // Banner
+    const examWarn = el('remote-warning-exam');
+    if (examWarn) examWarn.hidden = !(m.hasExamSession === false);
+    const stopBanner = el('remote-stop-banner');
+    if (stopBanner) stopBanner.hidden = !(supported && m.stopReached && !m.saved);
+
+    // Lưu
+    const saveBtn = el('remote-save');
+    if (saveBtn) {
+      const saved = !!m.saved;
+      const canSave = supported && m.correctCount !== null && m.correctCount !== undefined;
+      saveBtn.textContent = saved ? 'Đã lưu ✓' : '💾 Lưu kết quả';
+      saveBtn.disabled = saved || !canSave || this.locked || !this._canSend();
+      saveBtn.classList.toggle('is-saved', saved);
+    }
+
+    // Ack / lỗi
+    const resultEl = el('remote-last-result');
+    const ack = Number(room.lastAckSeq) || 0;
+    if (this._pendingSeq && ack < this._pendingSeq && !this.locked) {
+      if (resultEl) resultEl.textContent = 'Đang gửi lệnh…';
+    } else if (room.lastResult && Number(room.lastResult.seq) > this._lastResultSeq) {
+      this._lastResultSeq = Number(room.lastResult.seq) || 0;
+      if (resultEl) resultEl.textContent = (room.lastResult.ok ? '✓ ' : '⚠ ') + (room.lastResult.message || '');
+    }
+
+    // Nút điều hướng
+    ['remote-prev', 'remote-next', 'remote-shuffle'].forEach((id) => {
+      const b = el(id);
+      if (b) b.disabled = this.locked || !this._canSend() || !supported;
+    });
+
+    // Thanh trạng thái mất mạng (không đè trạng thái khóa)
+    if (!this.locked && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this._setStatus('offline', STATUS.OFFLINE);
+    }
+  }
+
+  _syncDisabled() {
+    const app = el('remote-app');
+    if (!app) return;
+    app.querySelectorAll('button').forEach((btn) => {
+      if (btn.id === 'remote-close') return;
+      btn.disabled = true;
+    });
+  }
+
+  // ================================================================
+  //  Gửi lệnh
+  // ================================================================
+  _nextSeq() {
+    this._seq = Math.max(this._seq + 1, Date.now());
+    return this._seq;
+  }
+
+  async _send(type, payload) {
+    if (!this._canSend()) return;
+    const seq = this._nextSeq();
+    const now = Date.now();
+    this._pendingSeq = seq;
+    const resultEl = el('remote-last-result');
+    if (resultEl) resultEl.textContent = 'Đang gửi lệnh…';
+    try {
+      await this.transport.addCommand(this.roomId, {
+        seq,
+        type,
+        payload: payload || {},
+        senderUid: this.uid,
+        createdAt: this.transport.serverTimestamp ? this.transport.serverTimestamp() : (this.transport.timestamp ? this.transport.timestamp(now) : now),
+        expiresAt: this.transport.timestamp ? this.transport.timestamp(now + COMMAND_MAX_AGE_MS) : now + COMMAND_MAX_AGE_MS,
+      });
+    } catch (e) {
+      this._pendingSeq = 0;
+      if (resultEl) resultEl.textContent = '⚠ Không gửi được lệnh — kiểm tra kết nối';
+    }
+  }
+}
+
+const client = new RemoteClient();
+if (typeof window !== 'undefined') window.__remoteClient = client;
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => client.init());
+} else {
+  client.init();
+}
+
+export default client;

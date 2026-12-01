@@ -1,5 +1,7 @@
 # Vision Therapy Web Application - Project Plan (Mini-EMR)
 
+> **Cập nhật 2026-12-01 (v2.1.0):** Remote ETDRS bằng điện thoại (QR + Firestore signaling, mirror hàng/chữ, điều khiển qua UniversalInput, room 2h, ẩn danh). Fix-001 sau review Hydrogen: khóa ngay khi bị từ chối, TTL QR 5 phút, mirror chờ render xong, nút Ngắt gửi DISCONNECT, tự đóng room 30 phút không lệnh. Rules đã publish 11:42 01/12; TTL bật sau phòng thật đầu tiên. test:ui 50/50 PASS (local + dev.matcauvong.com), audit:ui xanh toàn bộ, Hydrogen APPROVE, không P0.
+
 > **Cập nhật 2026-11-30 (v2.0.0):** Pilot ETDRS + M1 Hứng hạt làm lại theo spec v2.0.0 — Sloan 10 chữ, dừng khi sai 2 chữ/dòng, tính điểm letter-by-letter, staircase Hess (trúng +5% tương phản mắt lành), tiêu chí ĐẠT duy nhất >=80%, khoảng cách Nhìn Xa 4m, Dashboard vẽ Decimal. test:ui 37/37 PASS (local + dev.matcauvong.com), audit:ui xanh toàn bộ, Hydrogen re-review APPROVE.
 
 > **Cập nhật 2026-10-23:** Đã thực thi 15 task góp ý của Argon. Xem mục **“NHẬT KÝ THỰC THI GÓP Ý ARGON”** ở cuối file và **“TỔNG HỢP CUỐI”** để biết trạng thái từng task, điểm đồng thuận/phản biện, bug phát hiện thêm và việc cần Argon/bác sĩ xử lý.

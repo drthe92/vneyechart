@@ -149,6 +149,22 @@ class UniversalInput {
   }
 
   /**
+   * Cửa công khai cho nguồn ngoài (Remote điện thoại) bơm lệnh vào cùng luồng.
+   * Tôn trọng isSuspended; mặc định gắn detail.source = 'phone-remote'.
+   *
+   * @param {'NEXT'|'PREV'|'BACK'|'SHUFFLE'|'REMOTE_COMMAND'} action
+   * @param {Object} [detail]
+   * @returns {boolean} false nếu đang suspend (lệnh không được phát).
+   */
+  inject(action, detail = {}) {
+    if (this.isSuspended) return false;
+    if (!action) return false;
+    const payload = { ...detail, source: detail.source || 'phone-remote' };
+    this._emit(action, payload);
+    return true;
+  }
+
+  /**
    * Menu có đang mở thật không (nguồn sự thật duy nhất: DOM).
    * @returns {boolean}
    * @private
@@ -250,7 +266,7 @@ class UniversalInput {
     // sẵn trong DOM từ lúc boot (display:none) nên không được kiểm tra bằng
     // querySelector đơn thuần — nếu không, Back sẽ không bao giờ hoạt động.
     const blocking = Array.from(document.querySelectorAll(
-      '.cc-modal-overlay, .global-dialog-overlay, .exam-modal, .calib-modal-overlay'
+      '.cc-modal-overlay, .global-dialog-overlay, .exam-modal, .calib-modal-overlay, .remote-modal-overlay'
     )).some((el) => {
       const cs = window.getComputedStyle(el);
       return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
@@ -279,7 +295,7 @@ class UniversalInput {
     const t = e.target;
     const tag = t && t.tagName;
     const inModal = !!(t && typeof t.closest === 'function' &&
-      t.closest('.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay'));
+      t.closest('.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay'));
     if (inModal) return;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) {
       return;
@@ -418,7 +434,7 @@ class UniversalInput {
     // Bỏ qua tương tác trên button, link, input, sidebar/modal/control panel.
     const tgt = e.target;
     const control = (tgt && typeof tgt.closest === 'function')
-      ? tgt.closest('button, a, input, select, textarea, [role="button"], .etdrs-letter, #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info')
+      ? tgt.closest('button, a, input, select, textarea, [role="button"], .etdrs-letter, #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info')
       : null;
     if (control) return;
 

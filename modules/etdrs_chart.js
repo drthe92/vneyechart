@@ -45,6 +45,7 @@ const etdrsChart = {
   _letters: pick5(),
   _paths: {}, // cache path theo ký tự
   _renderToken: 0,
+  _renderPromise: null, // promise render gần nhất (Remote chờ trước khi publish)
 
   // --- Trạng thái phiên chấm điểm ---
   _currentIndex: null,      // Dòng đang hiển thị
@@ -111,7 +112,23 @@ const etdrsChart = {
     return { calibrated, calib: { distanceM, ppi: 0 } };
   },
 
-  async render(index) {
+  render(index) {
+    // Theo dõi promise render để Remote chỉ publish mirror SAU khi
+    // _ensurePaths() + dựng hàng xong (tránh mirror rỗng rowIndex null).
+    const p = this._renderNow(index);
+    const tracked = p.catch(() => {}).then(() => {
+      if (this._renderPromise === tracked) this._renderPromise = null;
+    });
+    this._renderPromise = tracked;
+    return p;
+  },
+
+  /** RemoteHost dùng để chờ render xong trước khi force-publish mirror. */
+  whenSettled() {
+    return this._renderPromise || Promise.resolve();
+  },
+
+  async _renderNow(index) {
     // Chống race: render() là async (fetch optotype). Nếu trong lúc chờ mà
     // người dùng đã chuyển bài test khác, kết quả cũ không được phép ghi đè
     // lên #display-board của bài mới.
@@ -395,6 +412,12 @@ const etdrsChart = {
   _toggleLetter(el, total) {
     const idx = parseInt(el.dataset.letterIndex, 10);
     if (isNaN(idx)) return;
+    this._toggleLetterIndex(idx, total);
+  },
+
+  /** Chấm/bỏ chấm 1 chữ theo index (dùng chung cho click và Remote). */
+  _toggleLetterIndex(idx, total) {
+    if (isNaN(idx) || idx < 0 || idx >= total) return;
     if (this._correctCount === null) {
       this._correctCount = total;
       this._wrong.clear();
@@ -503,6 +526,108 @@ const etdrsChart = {
       rowLogmar: this._currentLogMAR,
       stopped: this._stopReached,
     } : null;
+
+    this._notifyMirror();
+  },
+
+  // ================================================================
+  //  Remote v2.1.0 — mirror & lệnh từ điện thoại (chỉ ETDRS)
+  // ================================================================
+
+  /** Trạng thái công khai cho Remote — KHÔNG chứa PHI. */
+  getMirrorState() {
+    const totalShown = this._total || LETTERS_PER_ROW;
+    const scored = this._correctCount !== null;
+    const totalCorrect = this._totalCorrect();
+    const provisional = scored ? Math.max(-0.3, 1.1 - 0.02 * totalCorrect) : null;
+    const hasRow = this._currentIndex !== null;
+    return {
+      rowIndex: hasRow ? this._currentIndex : null,
+      rowTotal: LOGMAR_LEVELS.length, // 14
+      rowLogmar: hasRow ? this._currentLogMAR : null,
+      letters: hasRow ? this._letters.slice(0, totalShown) : [],
+      wrongIndices: hasRow ? Array.from(this._wrong).sort((a, b) => a - b) : [],
+      correctCount: this._correctCount,
+      totalShown,
+      totalCorrect,
+      provisionalLogmar: provisional === null ? null : parseFloat(provisional.toFixed(2)),
+      provisionalDecimal: provisional === null ? null : parseFloat(Math.pow(10, -provisional).toFixed(2)),
+      eye: this._selectedEye,
+      lens: this._lens,
+      stopReached: !!this._stopReached,
+      saved: !!this._saved,
+      insufficientRow: !!this._insufficientRow,
+      demo: !!this._demo,
+      loadError: !!this._loadError,
+      scored,
+    };
+  },
+
+  /**
+   * Thực thi lệnh chuyên biệt ETDRS từ Remote (đã đi qua UniversalInput.inject).
+   * @param {{type:string, payload?:Object}} cmd
+   * @returns {{ok:boolean, message?:string}}
+   */
+  handleRemoteCommand(cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    const total = this._total || LETTERS_PER_ROW;
+
+    switch (type) {
+      case 'SCORE_SET': {
+        const k = Math.max(0, Math.min(total, parseInt(payload.correct, 10) || 0));
+        this._setCorrectCount(k, total);
+        return { ok: true, message: `Đã chấm ${k}/${total}` };
+      }
+      case 'LETTER_TOGGLE': {
+        const idx = parseInt(payload.index, 10);
+        if (isNaN(idx) || idx < 0 || idx >= total) {
+          return { ok: false, message: 'Chữ không hợp lệ' };
+        }
+        this._toggleLetterIndex(idx, total);
+        return { ok: true, message: 'Đã chấm chữ' };
+      }
+      case 'SET_EYE': {
+        const eye = ['OD', 'OS', 'OU'].includes(payload.eye) ? payload.eye : null;
+        if (!eye) return { ok: false, message: 'Mắt không hợp lệ' };
+        this._selectedEye = eye;
+        const sel = document.getElementById('etdrs-eye');
+        if (sel) sel.value = eye;
+        this._resetSession();
+        this._letters = pick5();
+        const idx = this._currentIndex !== null ? this._currentIndex
+          : (window.__state ? window.__state.stepIndex : 0);
+        this.render(idx);
+        return { ok: true, message: `Đã đổi mắt ${eye}` };
+      }
+      case 'SET_LENS': {
+        const lens = ['UCVA', 'BCVA', 'Kính lỗ'].includes(payload.lens) ? payload.lens : null;
+        if (!lens) return { ok: false, message: 'Tình trạng kính không hợp lệ' };
+        this._lens = lens;
+        const sel = document.getElementById('etdrs-lens');
+        if (sel) sel.value = lens;
+        this._saved = false;
+        this._updateScoreUI();
+        return { ok: true, message: `Đã đổi kính ${lens}` };
+      }
+      case 'SAVE': {
+        if (!this._scoredResult) return { ok: false, message: 'Chưa chấm điểm' };
+        this._saveScore();
+        return { ok: !!this._saved, message: this._saved ? 'Đã lưu kết quả' : 'Chưa lưu được' };
+      }
+      default:
+        return { ok: false, message: 'Lệnh không hỗ trợ' };
+    }
+  },
+
+  /** Đẩy mirror sang Host (nếu Remote đang bật). Hook: _updateScoreUI + cleanup. */
+  _notifyMirror() {
+    try {
+      if (typeof window !== 'undefined' && window.__remoteHost &&
+          typeof window.__remoteHost.publishMirror === 'function') {
+        window.__remoteHost.publishMirror(this.getMirrorState());
+      }
+    } catch (e) { /* Remote là tuỳ chọn — không được phá luồng khám */ }
   },
 
   _saveScore() {
@@ -590,6 +715,8 @@ const etdrsChart = {
     this._insufficientRow = false;
     this._loadError = false;
     this._appliedDistanceM = null;
+    // Remote: phát trạng thái rỗng ngay khi rời bài (xóa hàng/chữ cũ).
+    this._notifyMirror();
     if (this._keyHandler) {
       document.removeEventListener('keydown', this._keyHandler);
       this._keyHandler = null;

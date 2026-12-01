@@ -44,6 +44,16 @@
           </svg>
         </button>
         <span id="sidebar-title">Eye Chart Cầu vồng</span>
+        <!-- ===== REMOTE QR (v2.1.0) ===== -->
+        <span id="remote-status-badge" style="display:none;font-size:10px;font-weight:700;padding:3px 8px;border:1px solid #94a3b8;border-radius:999px;white-space:nowrap;" aria-live="polite"></span>
+        <button id="remote-qr-btn" class="nav-btn" aria-label="Remote QR điện thoại" title="Remote điện thoại (quét QR)" data-nav="remote-qr">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+            <path d="M14 14h3v3h-3z M20 14h1 M14 20h1 M18 20h3v1"></path>
+          </svg>
+        </button>
         <!-- ===== WORKSPACE TOGGLE BUTTON (Header) ===== -->
         <!-- Added: Workspace toggle button to switch between Diagnostic and Therapeutic workspaces -->
         <!-- Placed last with margin-left: auto to push it to the far right -->
@@ -352,6 +362,8 @@
   <script src="js/settings_store.js"></script>
   <script src="js/firebase_config.js"></script>
   <script src="js/exam_session_manager.js"></script>
+  <!-- QR offline cho Remote (vendored, MIT) -->
+  <script src="js/vendor/qrcode-generator.js"></script>
 
   <!-- ===== Vision Training Games: ES Module graph ===== -->
    <!-- The controller is an ES module; it imports the 8 game classes, which in

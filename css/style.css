@@ -139,7 +139,7 @@ button {
   flex-shrink: 0;
 }
 
-#settings-btn, #cc-calib-btn, #fullscreen-btn {
+#settings-btn, #cc-calib-btn, #fullscreen-btn, #remote-qr-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -153,13 +153,13 @@ button {
   border: 2px solid transparent;
 }
 
-#settings-btn svg, #cc-calib-btn svg, #fullscreen-btn svg {
+#settings-btn svg, #cc-calib-btn svg, #fullscreen-btn svg, #remote-qr-btn svg {
   width: 40px !important;
   height: 40px !important;
   transition: transform 0.3s ease;
 }
 
-#settings-btn:hover, #cc-calib-btn:hover, #fullscreen-btn:hover {
+#settings-btn:hover, #cc-calib-btn:hover, #fullscreen-btn:hover, #remote-qr-btn:hover {
   color: var(--sidebar-text-active);
   background: var(--sidebar-hover);
   border-color: var(--sidebar-accent);
@@ -167,12 +167,12 @@ button {
   box-shadow: 0 4px 12px rgba(74, 144, 217, 0.3);
 }
 
-#settings-btn:hover svg, #cc-calib-btn:hover svg, #fullscreen-btn:hover svg {
+#settings-btn:hover svg, #cc-calib-btn:hover svg, #fullscreen-btn:hover svg, #remote-qr-btn:hover svg {
   transform: scale(1.1);
 }
 
 /* Navigation button focus state for keyboard/air mouse navigation */
-#settings-btn.menu-focus, #cc-calib-btn.menu-focus, #fullscreen-btn.menu-focus {
+#settings-btn.menu-focus, #cc-calib-btn.menu-focus, #fullscreen-btn.menu-focus, #remote-qr-btn.menu-focus {
   border-color: var(--sidebar-accent);
   background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
@@ -493,11 +493,11 @@ button {
     gap: 6px;
     padding: 8px 10px;
   }
-  #settings-btn, #cc-calib-btn, #fullscreen-btn, #workspace-toggle-btn {
+  #settings-btn, #cc-calib-btn, #fullscreen-btn, #remote-qr-btn, #workspace-toggle-btn {
     width: 42px;
     height: 42px;
   }
-  #settings-btn svg, #cc-calib-btn svg, #fullscreen-btn svg {
+  #settings-btn svg, #cc-calib-btn svg, #fullscreen-btn svg, #remote-qr-btn svg {
     width: 22px !important;
     height: 22px !important;
   }
