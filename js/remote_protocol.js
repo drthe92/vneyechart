@@ -1,5 +1,5 @@
 /**
- * remote_protocol.js — Hằng số, schema và tiện ích cho Remote v2.1.0.
+ * remote_protocol.js — Hằng số, schema và tiện ích cho Remote v2.1.x.
  *
  * Nguyên tắc bảo mật:
  *  - roomId / pairSecret sinh bằng crypto.getRandomValues() (Base32, bỏ I/O/0/1).
@@ -21,6 +21,10 @@ export const REMOTE_COMMANDS = Object.freeze({
   SET_EYE: 'SET_EYE',
   SET_LENS: 'SET_LENS',
   SAVE: 'SAVE',
+  // M1 (v2.1.1): chỉ 3 lệnh giám sát/điều khiển, KHÔNG kéo paddle 60fps.
+  PAUSE: 'PAUSE',
+  MUTE: 'MUTE',
+  STOP_AND_SAVE: 'STOP_AND_SAVE',
   // Điện thoại tự ngắt → Host đóng room (không cần quyền update cho remote).
   DISCONNECT: 'DISCONNECT',
 });
@@ -56,12 +60,23 @@ export const ROOM_STATUS = Object.freeze({
 export const ETDRS_TEST_ID = 'far-vision-etdrs';
 export const ETDRS_ROW_TOTAL = 14;
 
+/** testId của M1 (workspace Huấn luyện) — khớp modules/therapeutic_menu_controller.js. */
+export const M1_TEST_ID = 'catch';
+
 /** Schema mirror ETDRS (không PHI) — dùng cho tài liệu/kiểm tra. */
 export const ETDRS_MIRROR_FIELDS = Object.freeze([
   'rowIndex', 'rowTotal', 'rowLogmar', 'letters', 'wrongIndices',
   'correctCount', 'totalShown', 'totalCorrect', 'provisionalLogmar',
   'provisionalDecimal', 'eye', 'lens', 'stopReached', 'saved',
   'insufficientRow', 'demo', 'loadError',
+]);
+
+/** Schema mirror M1 (SPEC §5) — không PHI, chỉ số liệu bài tập. */
+export const M1_MIRROR_FIELDS = Object.freeze([
+  'level', 'weakEye', 'score', 'targetScore', 'hits', 'misses',
+  'completionRate', 'healthyContrastPct', 'dropsSpawned', 'maxDrops',
+  'elapsedSec', 'maxDurationSec', 'paused', 'countdownActive', 'muted',
+  'gameOver',
 ]);
 
 /** Các field chung Host ghép thêm vào mirror. */
@@ -159,12 +174,15 @@ export function sanitizeMirror(state) {
   try {
     if (JSON.stringify(clean).length <= MIRROR_MAX_BYTES) return clean;
   } catch (e) { /* vòng lặp/không serialize được */ }
-  // Quá lớn: chỉ giữ các trường cốt lõi của ETDRS.
+  // Quá lớn: chỉ giữ các trường cốt lõi của ETDRS/M1.
   const fallback = {};
   for (const key of ['workspace', 'testId', 'label', 'hasExamSession', 'updatedAt',
     'rowIndex', 'rowTotal', 'rowLogmar', 'letters', 'wrongIndices', 'correctCount',
     'totalShown', 'totalCorrect', 'provisionalLogmar', 'provisionalDecimal', 'eye',
-    'lens', 'stopReached', 'saved', 'insufficientRow', 'demo', 'loadError']) {
+    'lens', 'stopReached', 'saved', 'insufficientRow', 'demo', 'loadError',
+    'level', 'weakEye', 'score', 'targetScore', 'hits', 'misses', 'completionRate',
+    'healthyContrastPct', 'dropsSpawned', 'maxDrops', 'elapsedSec', 'maxDurationSec',
+    'paused', 'countdownActive', 'muted', 'gameOver']) {
     if (clean[key] !== undefined) fallback[key] = clean[key];
   }
   return fallback;

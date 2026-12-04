@@ -37,6 +37,9 @@ class CatchGame extends BinocularGameEngine {
 
         // --- Tên game cho EMR identification ---
         this.gameName = 'M1: Hứng hạt (Anti-suppression)';
+        // Định danh cho Remote v2.1.1 (getTestId của app không đổi khi chạy game).
+        this.testId = 'catch';
+        this.label = 'M1: Hứng hạt';
 
         // --- Cấu hình điểm số và mục tiêu ---
         this.score = 0;
@@ -91,6 +94,9 @@ class CatchGame extends BinocularGameEngine {
         // Thời gian tạm dừng không được tính vào giới hạn 180 giây.
         this._pausedTotalMs = 0;
         this._pauseStartedAt = null;
+
+        // --- Remote mirror: chỉ đẩy khi sự kiện rời rạc, throttle ≥ 1000ms ---
+        this._lastMirrorPushAt = 0;
 
         // --- Chuột ---
         this.handleMouseMove = this._handleMouseMove.bind(this);
@@ -171,6 +177,7 @@ class CatchGame extends BinocularGameEngine {
         this._countdownRemaining = 3.2;
         this._pausedTotalMs = 0;
         this._pauseStartedAt = null;
+        this._lastMirrorPushAt = 0;
 
         super.start();
         this.canvas.style.cursor = 'none';
@@ -184,6 +191,7 @@ class CatchGame extends BinocularGameEngine {
         } catch (e) { /* im lặng */ }
 
         this._createGameControls();
+        this._notifyMirror();
     }
 
     _createGameControls() {
@@ -207,8 +215,7 @@ class CatchGame extends BinocularGameEngine {
         pauseBtn.addEventListener('click', (e) => { e.preventDefault(); this._setPaused(!this._paused); });
         muteBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            this._muted = !this._muted;
-            muteBtn.textContent = this._muted ? '🔇' : '🔊';
+            this._setMuted(!this._muted);
         });
         wrap.appendChild(pauseBtn);
         wrap.appendChild(muteBtn);
@@ -252,6 +259,13 @@ class CatchGame extends BinocularGameEngine {
         this._paused = next;
         if (this._pauseBtn) this._pauseBtn.textContent = this._paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
         if (this._paused) this._keyDir = 0;
+        this._notifyMirror({ immediate: true });
+    }
+
+    _setMuted(muted) {
+        this._muted = !!muted;
+        if (this._muteBtn) this._muteBtn.textContent = this._muted ? '🔇' : '🔊';
+        this._notifyMirror({ immediate: true });
     }
 
     /**
@@ -267,6 +281,7 @@ class CatchGame extends BinocularGameEngine {
             if (this._countdownRemaining <= 0) {
                 this._countdownActive = false;
                 this.lastSpawnTime = Date.now();
+                this._notifyMirror();
             }
             return;
         }
@@ -332,6 +347,7 @@ class CatchGame extends BinocularGameEngine {
                 this._playTone(880, 'sine', 0.12);
                 this.healthyAlpha = Math.min(ALPHA_CEIL, this.healthyAlpha + 0.05);
                 this.drops.splice(i, 1);
+                this._notifyMirror();
                 continue;
             }
 
@@ -342,6 +358,7 @@ class CatchGame extends BinocularGameEngine {
                 this._playTone(160, 'square', 0.18);
                 this.healthyAlpha = Math.max(ALPHA_FLOOR, this.healthyAlpha - 0.10);
                 this.drops.splice(i, 1);
+                this._notifyMirror();
             }
         }
     }
@@ -393,6 +410,9 @@ class CatchGame extends BinocularGameEngine {
             endReason: reason,
             interrupted: false
         };
+        // Bắt buộc đẩy ngay: nếu vừa hit/miss trong <1000ms, throttle sẽ nuốt
+        // mất gameOver:true và điện thoại kẹt "Đang chơi".
+        this._notifyMirror({ immediate: true });
         this.finishSession();
 
         this.canvas.style.cursor = 'default';
@@ -415,6 +435,93 @@ class CatchGame extends BinocularGameEngine {
                 if (typeof window.closeTherapyModule === 'function') window.closeTherapyModule();
             }
         }, 700);
+    }
+
+    /**
+     * Thời gian chơi thực tế (đã trừ đếm ngược + các lần tạm dừng), khớp
+     * công thức trong update() — dùng cho mirror Remote.
+     * @returns {number} mili giây, kẹp trong [0, maxDurationMs]
+     */
+    _elapsedMs() {
+        const now = Date.now();
+        const pausedNow = (this._pauseStartedAt !== null) ? (now - this._pauseStartedAt) : 0;
+        const elapsed = now - this.startTime - this._countdownTotalMs
+            - this._pausedTotalMs - pausedNow;
+        return Math.max(0, Math.min(elapsed, this.maxDurationMs));
+    }
+
+    // ================================================================
+    //  Remote v2.1.1 — bảng giám sát & 3 nút điều khiển (KHÔNG kéo paddle)
+    // ================================================================
+
+    /** Trạng thái công khai cho Remote — KHÔNG chứa PHI. */
+    getMirrorState() {
+        return {
+            testId: this.testId || 'catch',
+            label: this.label || 'M1: Hứng hạt',
+            level: this.level,
+            weakEye: this.weakEye || 'R',
+            score: this.score,
+            targetScore: this.targetScore,
+            hits: this.hits,
+            misses: this.misses,
+            completionRate: computeCompletionRate(this.hits, this.misses),
+            healthyContrastPct: Math.round(this.healthyAlpha * 100),
+            dropsSpawned: this.dropsSpawned,
+            maxDrops: this.maxDrops,
+            elapsedSec: Math.floor(this._elapsedMs() / 1000),
+            maxDurationSec: Math.round(this.maxDurationMs / 1000),
+            paused: !!this._paused,
+            countdownActive: !!this._countdownActive,
+            muted: !!this._muted,
+            gameOver: !!this.gameOver,
+        };
+    }
+
+    /**
+     * Thực thi lệnh chuyên biệt M1 từ Remote.
+     * @param {{type:string, payload?:Object}} cmd
+     * @returns {{ok:boolean, message?:string}}
+     */
+    handleRemoteCommand(cmd) {
+        const type = cmd && cmd.type;
+        switch (type) {
+            case 'PAUSE': {
+                if (this.gameOver) return { ok: false, message: 'Bài tập đã kết thúc' };
+                this._setPaused(!this._paused);
+                return { ok: true, message: this._paused ? 'Đã tạm dừng' : 'Đã tiếp tục' };
+            }
+            case 'MUTE': {
+                if (this.gameOver) return { ok: false, message: 'Bài tập đã kết thúc' };
+                this._setMuted(!this._muted);
+                return { ok: true, message: this._muted ? 'Đã tắt âm thanh' : 'Đã bật âm thanh' };
+            }
+            case 'STOP_AND_SAVE': {
+                if (this.gameOver) return { ok: false, message: 'Bài tập đã kết thúc' };
+                // Dùng đúng đường kết thúc sẵn có: đóng gói metrics → finishSession
+                // → Global Result Modal + EMR; không có đường lưu thứ hai.
+                this._endGame('remote_stop');
+                return { ok: true, message: 'Đã dừng và lưu bài tập' };
+            }
+            default:
+                return { ok: false, message: 'Lệnh không hỗ trợ' };
+        }
+    }
+
+    /**
+     * Đẩy mirror sang Host. CHỈ gọi ở sự kiện rời rạc (hit/miss/pause/mute/end),
+     * throttle ≥ 1000ms — tuyệt đối không gọi trong update/render mỗi khung hình.
+     */
+    _notifyMirror(opts = {}) {
+        const now = Date.now();
+        if (!opts.immediate && now - this._lastMirrorPushAt < 1000) return;
+        this._lastMirrorPushAt = now;
+        try {
+            if (typeof window !== 'undefined' && window.__remoteHost &&
+                typeof window.__remoteHost.publishMirror === 'function') {
+                window.__remoteHost.publishMirror(this.getMirrorState());
+            }
+        } catch (e) { /* Remote là tuỳ chọn — không được phá luồng tập */ }
     }
 
     /**
@@ -484,8 +591,7 @@ class CatchGame extends BinocularGameEngine {
             e.preventDefault();
             this._setPaused(!this._paused);
         } else if (e.key === 'm' || e.key === 'M') {
-            this._muted = !this._muted;
-            if (this._muteBtn) this._muteBtn.textContent = this._muted ? '🔇' : '🔊';
+            this._setMuted(!this._muted);
         }
     }
 

@@ -72,6 +72,36 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
   }
   const browser = await chromium.launch({ headless: true, env: launchEnv });
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  // Dev CDN có thể cache asset 4h → cho phép bust khi cần (TEST_CACHE_BUST=1).
+  if (process.env.TEST_CACHE_BUST === '1') {
+    await context.addInitScript(() => {
+      try {
+        const reg = {
+          scope: '/', addEventListener() {}, removeEventListener() {},
+          update() {}, installing: null, waiting: null, active: null,
+        };
+        Object.defineProperty(navigator, 'serviceWorker', {
+          configurable: true,
+          value: {
+            register: () => Promise.resolve(reg),
+            ready: Promise.resolve(reg),
+            controller: null,
+            addEventListener() {}, removeEventListener() {},
+            getRegistration: () => Promise.resolve(reg),
+            getRegistrations: () => Promise.resolve([reg]),
+          },
+        });
+      } catch (e) { /* ignore */ }
+    });
+    const origin = new URL(baseUrl).origin;
+    const cb = `cb=${Date.now()}`;
+    await context.route('**/*', (route) => {
+      const u = new URL(route.request().url());
+      if (u.origin !== origin) return route.continue();
+      u.searchParams.set('__cb', cb);
+      return route.continue({ url: u.toString() });
+    });
+  }
   // Chặn Firebase để audit không ghi dữ liệu thật; app vẫn chạy offline.
   await context.route('**/firestore.googleapis.com/**', r => r.abort());
   await context.route('**/identitytoolkit.googleapis.com/**', r => r.abort());

@@ -576,6 +576,11 @@ class TherapeuticMenuController {
                 console.warn('[Therapeutic] stop() lỗi khi dọn dẹp game cũ:', err);
             }
             this.currentGame = null;
+            // Thoát M1 (✖ / ESC / đóng modal kết quả) → cập nhật mirror ngay để
+            // điện thoại rời bảng M1, không giữ màn hình cũ tới khi đổi workspace.
+            if (typeof window.__remotePublishMirror === 'function') {
+                try { window.__remotePublishMirror(); } catch (e) { /* Remote tuỳ chọn */ }
+            }
         }
     }
 

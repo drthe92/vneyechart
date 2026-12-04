@@ -124,6 +124,7 @@ button {
 
 .banner-warning { background: #3b2a08; border: 1px solid #a16207; color: #fde68a; }
 .banner-danger { background: #3b0d0d; border: 1px solid #b91c1c; color: #fecaca; }
+.banner-info { background: #0c2a44; border: 1px solid #1d4ed8; color: #bfdbfe; }
 
 /* ================= Mirror ================= */
 .remote-main {
@@ -317,6 +318,95 @@ button {
 .save-btn.is-saved { background: #0f766e; }
 
 .save-note { margin: 0; text-align: center; font-size: 10px; color: var(--remote-muted); }
+
+/* ================= M1 — bảng giám sát ================= */
+.m1-only { display: none; }
+.remote-app.is-m1 .m1-only { display: flex; }
+.remote-app.is-m1 .etdrs-only { display: none !important; }
+.remote-app.is-unsupported .etdrs-only { display: none !important; }
+
+.m1-card { flex-direction: column; gap: 10px; }
+
+.m1-head {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+}
+
+.m1-head-value { font-size: 16px; line-height: 1.2; font-weight: 800; color: #fbbf24; }
+.m1-head .metric-value { color: #fff; }
+
+.m1-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.m1-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #111c31;
+  border: 1px solid var(--remote-line);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.m1-metric span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--remote-muted);
+}
+
+.m1-metric strong {
+  font-size: 18px;
+  line-height: 1.2;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.m1-controls {
+  display: grid;
+  grid-template-columns: 1fr 0.55fr;
+  gap: 8px;
+}
+
+.m1-btn {
+  min-height: 52px;
+  border: 1px solid #3b4d6b;
+  border-radius: 12px;
+  background: #16233a;
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.m1-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.m1-btn-stop { grid-column: 1 / -1; background: #991b1b; border-color: #dc2626; color: #fff; }
+.m1-btn:active:not(:disabled) { transform: scale(0.98); }
+
+.m1-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #b91c1c;
+  border-radius: 12px;
+  background: #3b0d0d;
+  color: #fecaca;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.m1-confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.m1-confirm .m1-btn-stop { grid-column: auto; }
 
 /* ================= Khóa / mất kết nối ================= */
 .remote-app.is-locked .remote-main { opacity: 0.45; pointer-events: none; }

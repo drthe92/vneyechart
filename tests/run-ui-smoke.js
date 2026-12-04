@@ -13,6 +13,8 @@
  * Yêu cầu: Node 18+, Python 3 (để serve tĩnh), Playwright.
  * Biến môi trường:
  *   TEST_BASE_URL — bỏ qua server nội bộ, test thẳng URL đang chạy
+ *   TEST_CACHE_BUST=1 — thêm query đổi cache cho asset cùng origin (dùng khi
+ *                       dev CDN còn cache bản cũ; vẫn test đúng code mới)
  *   TEST_PORT     — cổng server nội bộ (mặc định tự chọn cổng trống)
  *   HEADED=1      — hiện trình duyệt để xem
  */
@@ -245,7 +247,7 @@ const REMOTE_MOCK_INIT = () => {
       if (room.status !== 'paired') throw deny();
       if (room.remoteUid !== uid || data.senderUid !== uid) throw deny();
       if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
-      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE', 'DISCONNECT'];
+      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE', 'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'];
       if (!whitelist.includes(data.type)) throw deny();
       db.commands[roomId] = db.commands[roomId] || {};
       const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -330,7 +332,39 @@ async function dismissCalibrationGate(page) {
       '--disable-renderer-backgrounding',
     ],
   });
+  const cacheBust = process.env.TEST_CACHE_BUST === '1';
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  if (cacheBust) {
+    // Dev CDN có thể còn cache asset cũ (max-age 4h). Bust query + vô hiệu SW
+    // (stub, không chặn) để test đúng code mới mà không sinh lỗi console.
+    await context.addInitScript(() => {
+      try {
+        const reg = {
+          scope: '/', addEventListener() {}, removeEventListener() {},
+          update() {}, installing: null, waiting: null, active: null,
+        };
+        Object.defineProperty(navigator, 'serviceWorker', {
+          configurable: true,
+          value: {
+            register: () => Promise.resolve(reg),
+            ready: Promise.resolve(reg),
+            controller: null,
+            addEventListener() {}, removeEventListener() {},
+            getRegistration: () => Promise.resolve(reg),
+            getRegistrations: () => Promise.resolve([reg]),
+          },
+        });
+      } catch (e) { /* trình duyệt không cho ghi đè: bỏ qua */ }
+    });
+    const origin = new URL(BASE_URL).origin;
+    const cb = `cb=${Date.now()}`;
+    await context.route('**/*', (route) => {
+      const u = new URL(route.request().url());
+      if (u.origin !== origin) return route.continue();
+      u.searchParams.set('__cb', cb);
+      return route.continue({ url: u.toString() });
+    });
+  }
   // Stub Firestore trong bộ nhớ cho Remote (2 tab), KHÔNG ghi dữ liệu thật.
   await context.addInitScript(REMOTE_MOCK_INIT);
   // Chặn Firebase: test không bao giờ ghi dữ liệu thật (khớp audit).
@@ -1414,6 +1448,451 @@ async function dismissCalibrationGate(page) {
     check('Remote: Host < 5 chữ → nút chấm nhanh vượt total bị khóa; khóa → chữ Sloan bị khóa',
       narrowView.overflowLocked && narrowView.lettersLocked,
       `enabled=${narrowView.enabled.join(',')}, overflowLocked=${narrowView.overflowLocked}, lettersLocked=${narrowView.lettersLocked}`);
+
+    // ================================================================
+    // REMOTE v2.1.1 (M1) — giám sát + PAUSE/MUTE/STOP, throttle mirror
+    // ================================================================
+    const etdrsMirrorBefore = await page.evaluate((roomId) => {
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+    }, qr.debug?.roomId);
+
+    await page.evaluate(() => {
+      window.__m1RemoteSaves = [];
+      if (!window.__m1RemoteSaveBound) {
+        window.__m1RemoteSaveBound = true;
+        document.addEventListener('onTherapeuticSessionEnd', (e) => {
+          if (e.detail && /M1:/.test(e.detail.gameName)) {
+            window.__m1RemoteSaves.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+    });
+    // P0#1 — Lobby Huấn luyện: KHÔNG được fallback về ETDRS của workspace Khám.
+    const etdrsGuardBefore = await page.evaluate(() => ({
+      stepIndex: window.__state?.stepIndex,
+      eye: document.getElementById('etdrs-eye')?.value ?? null,
+    }));
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(900);
+    const lobbyResolve = await page.evaluate((guard) => {
+      const h = window.__remoteHost;
+      const cur = window.therapeuticMenu?.currentGame;
+      const a = h._resolveActiveModule();
+      const setEye = h._executeCommandNow({ type: 'SET_EYE', payload: { eye: 'OS' }, seq: 1 });
+      const setLens = h._executeCommandNow({ type: 'SET_LENS', payload: { lens: 'BCVA' }, seq: 2 });
+      const after = { stepIndex: window.__state?.stepIndex, eye: document.getElementById('etdrs-eye')?.value ?? null };
+      h.publishMirror(undefined, { force: true });
+      return {
+        cur: !!cur, workspace: a.workspace, testId: a.testId, module: !!a.module,
+        setEye, setLens, before: guard, after,
+      };
+    }, etdrsGuardBefore);
+    await page.waitForTimeout(900);
+    const lobbyPhone = await remote.evaluate(() => ({
+      isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+      unsupported: document.getElementById('remote-app')?.classList.contains('is-unsupported'),
+      banner: document.getElementById('remote-unsupported-banner')?.hidden === false,
+      bannerText: (document.getElementById('remote-unsupported-banner')?.textContent || '').trim(),
+      mirrorCardHidden: getComputedStyle(document.getElementById('mirror-card')).display === 'none',
+      m1CardHidden: getComputedStyle(document.getElementById('m1-card')).display === 'none',
+      eyeDisabled: Array.from(document.querySelectorAll('#eye-seg [data-eye]')).every((b) => b.disabled),
+      lensDisabled: Array.from(document.querySelectorAll('#lens-seg [data-lens]')).every((b) => b.disabled),
+      lettersLive: document.querySelectorAll('.remote-letter:not(:disabled)').length,
+    }));
+    check('Remote Lobby Huấn luyện: không fallback ETDRS, SET_EYE/SET_LENS bị từ chối, Host ETDRS không đổi, điện thoại hiện banner thay khung ETDRS',
+      !lobbyResolve.cur && lobbyResolve.workspace === 'therapeutic' && lobbyResolve.testId === null && !lobbyResolve.module &&
+      lobbyResolve.setEye.ok === false && lobbyResolve.setLens.ok === false &&
+      lobbyResolve.before.stepIndex === lobbyResolve.after.stepIndex && lobbyResolve.before.eye === lobbyResolve.after.eye &&
+      !lobbyPhone.isM1 && lobbyPhone.unsupported && lobbyPhone.banner &&
+      lobbyPhone.mirrorCardHidden && lobbyPhone.m1CardHidden &&
+      lobbyPhone.eyeDisabled && lobbyPhone.lensDisabled && lobbyPhone.lettersLive === 0,
+      `cur=${lobbyResolve.cur}, resolve=${lobbyResolve.workspace}/${lobbyResolve.testId}/${lobbyResolve.module}, eye=${lobbyResolve.setEye?.ok}, lens=${lobbyResolve.setLens?.ok}, step ${lobbyResolve.before?.stepIndex}→${lobbyResolve.after?.stepIndex}, phone isM1=${lobbyPhone.isM1}, banner=${lobbyPhone.banner}/"${lobbyPhone.bannerText.slice(0, 30)}", eyeOff=${lobbyPhone.eyeDisabled}, lettersOn=${lobbyPhone.lettersLive}`);
+
+    // P0#1 (tiếp) — bài M2–M13 chưa có handleRemoteCommand: coi như bài không
+    // hỗ trợ Remote; tuyệt đối không chạy ngầm ETDRS.
+    const otherGameResolve = await page.evaluate(() => {
+      const h = window.__remoteHost;
+      window.therapeuticMenu.currentGame = { testId: 'M2', label: 'M2: Khớp khung' };
+      const a = h._resolveActiveModule();
+      const setEye = h._executeCommandNow({ type: 'SET_EYE', payload: { eye: 'OS' }, seq: 3 });
+      h.publishMirror(undefined, { force: true });
+      window.therapeuticMenu.currentGame = null;
+      return { workspace: a.workspace, testId: a.testId, setEye, hasHandler: typeof a.module?.handleRemoteCommand === 'function' };
+    });
+    await page.waitForTimeout(900);
+    const otherPhone = await remote.evaluate(() => ({
+      isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+      banner: document.getElementById('remote-unsupported-banner')?.hidden === false,
+      bannerText: (document.getElementById('remote-unsupported-banner')?.textContent || '').trim(),
+      eyeDisabled: Array.from(document.querySelectorAll('#eye-seg [data-eye]')).every((b) => b.disabled),
+      mirrorCardHidden: getComputedStyle(document.getElementById('mirror-card')).display === 'none',
+    }));
+    check('Remote M2–M13 (không có handleRemoteCommand): SET_EYE bị từ chối, điện thoại báo bài chưa hỗ trợ Remote',
+      otherGameResolve.workspace === 'therapeutic' && otherGameResolve.testId === 'M2' &&
+      otherGameResolve.setEye.ok === false && !otherGameResolve.hasHandler &&
+      !otherPhone.isM1 && otherPhone.banner && /chưa hỗ trợ/.test(otherPhone.bannerText) &&
+      otherPhone.eyeDisabled && otherPhone.mirrorCardHidden,
+      `resolve=${otherGameResolve.workspace}/${otherGameResolve.testId}, eye=${otherGameResolve.setEye?.ok}, handler=${otherGameResolve.hasHandler}, phone banner=${otherPhone.banner}/"${otherPhone.bannerText.slice(0, 30)}", eyeOff=${otherPhone.eyeDisabled}`);
+
+    // Host chuyển sang M1 (workspace Huấn luyện) — UniversalInput bị suspend.
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
+    await page.waitForTimeout(1400);
+    await remote.bringToFront();
+    await page.waitForTimeout(1200);
+
+    const m1Host = await page.evaluate(async (roomId) => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      const st = g && typeof g.getMirrorState === 'function' ? g.getMirrorState() : null;
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      const fields = (await import('/js/remote_protocol.js')).M1_MIRROR_FIELDS;
+      return {
+        game: !!g,
+        state: st,
+        mirror,
+        fields,
+        json: JSON.stringify(mirror || {}),
+      };
+    }, qr.debug?.roomId);
+    const missingFields = (m1Host.fields || []).filter((k) => !m1Host.state || m1Host.state[k] === undefined);
+    const m1NoPhi = !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(m1Host.json);
+    const m1Phone = await remote.evaluate(() => ({
+      isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+      card: getComputedStyle(document.getElementById('m1-card')).display !== 'none',
+      etdrsHidden: getComputedStyle(document.getElementById('mirror-card')).display === 'none',
+      label: (document.getElementById('remote-module-label')?.textContent || '').trim(),
+      level: (document.getElementById('m1-level')?.textContent || '').trim(),
+      eye: (document.getElementById('m1-eye')?.textContent || '').trim(),
+      score: (document.getElementById('m1-score')?.textContent || '').trim(),
+      hits: (document.getElementById('m1-hits')?.textContent || '').trim(),
+      rate: (document.getElementById('m1-rate')?.textContent || '').trim(),
+      contrast: (document.getElementById('m1-contrast')?.textContent || '').trim(),
+      drops: (document.getElementById('m1-drops')?.textContent || '').trim(),
+      time: (document.getElementById('m1-time')?.textContent || '').trim(),
+    }));
+    check('Remote M1: mirror đủ trường SPEC §5 (testId catch) + điện thoại hiện bảng giám sát, không PHI',
+      m1Host.game && missingFields.length === 0 && m1NoPhi &&
+      m1Host.mirror && m1Host.mirror.testId === 'catch' &&
+      m1Host.mirror.workspace === 'therapeutic' &&
+      m1Phone.isM1 && m1Phone.card && m1Phone.etdrsHidden &&
+      /M1/.test(m1Phone.label) && m1Phone.level !== '—' && m1Phone.score.includes('/') &&
+      m1Phone.rate.includes('%') && m1Phone.contrast.includes('%') && m1Phone.time.includes('/'),
+      `missing=${missingFields.join(',')}, testId=${m1Host.mirror?.testId}, ws=${m1Host.mirror?.workspace}, phi=${!m1NoPhi}, view=${m1Phone.isM1}/${m1Phone.card}/${m1Phone.etdrsHidden}, label="${m1Phone.label}", level=${m1Phone.level}, score=${m1Phone.score}, rate=${m1Phone.rate}, contrast=${m1Phone.contrast}, time=${m1Phone.time}`);
+
+    const m1Resp = await remote.evaluate(() => {
+      const card = document.getElementById('m1-card');
+      const buttons = Array.from(document.querySelectorAll('#m1-card button')).filter((b) => b.offsetParent !== null);
+      const stop = document.getElementById('m1-stop')?.getBoundingClientRect();
+      const head = document.getElementById('m1-level')?.getBoundingClientRect();
+      return {
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minButton: buttons.length ? Math.min(...buttons.map((b) => b.getBoundingClientRect().height)) : 0,
+        maxButton: buttons.length ? Math.max(...buttons.map((b) => b.getBoundingClientRect().height)) : 0,
+        cardVisible: !!card && card.getBoundingClientRect().width > 0,
+        cardDir: card ? getComputedStyle(card).flexDirection : '',
+        headW: head ? head.width : 0,
+        stopW: stop ? stop.width : 0,
+        width: window.innerWidth,
+      };
+    });
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-m1-390.png') });
+    check('Remote M1 390×844: bảng giám sát 1 cột không tràn ngang, nút 44–80px, artifact remote-m1-390.png',
+      m1Resp.cardVisible && m1Resp.cardDir === 'column' && m1Resp.width === 390 &&
+      m1Resp.overflowX <= 2 && m1Resp.minButton >= 44 && m1Resp.maxButton <= 80 &&
+      m1Resp.headW >= 60 && m1Resp.stopW > 200,
+      `width=${m1Resp.width}, overflowX=${m1Resp.overflowX}, dir=${m1Resp.cardDir}, button=${m1Resp.minButton?.toFixed(1)}–${m1Resp.maxButton?.toFixed(1)}px, headW=${m1Resp.headW?.toFixed(1)}, stopW=${m1Resp.stopW?.toFixed(1)}, card=${m1Resp.cardVisible}`);
+
+    // PAUSE: Host thật sự tạm dừng + nút trên màn chính đổi nhãn.
+    await remote.click('#m1-pause');
+    await page.waitForTimeout(1400);
+    const pausedState = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      return {
+        paused: !!g?._paused,
+        hostBtn: (document.getElementById('m1-pause-btn')?.textContent || '').trim(),
+      };
+    });
+    const pausedPhone = await remote.evaluate(() => ({
+      btn: (document.getElementById('m1-pause')?.textContent || '').trim(),
+      state: (document.getElementById('m1-state')?.textContent || '').trim(),
+    }));
+    check('Remote M1: PAUSE → Host tạm dừng thật + nút màn chính/điện thoại đổi "Tiếp tục"',
+      pausedState.paused && /Tiếp tục/.test(pausedState.hostBtn) &&
+      /Tiếp tục/.test(pausedPhone.btn) && /Tạm dừng/.test(pausedPhone.state),
+      `hostPaused=${pausedState.paused}, hostBtn="${pausedState.hostBtn}", phoneBtn="${pausedPhone.btn}", phoneState="${pausedPhone.state}"`);
+
+    // MUTE: tắt âm thanh thật trên Host + đồng bộ 2 phía.
+    await remote.click('#m1-mute');
+    await page.waitForTimeout(1400);
+    const muteState = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      return {
+        muted: !!g?._muted,
+        hostBtn: (document.getElementById('m1-mute-btn')?.textContent || '').trim(),
+      };
+    });
+    const mutePhone = await remote.evaluate(() => (document.getElementById('m1-mute')?.textContent || '').trim());
+    check('Remote M1: MUTE → Host tắt tiếng thật + cả 2 nút hiện 🔇',
+      muteState.muted && muteState.hostBtn === '🔇' && mutePhone === '🔇',
+      `muted=${muteState.muted}, host="${muteState.hostBtn}", phone="${mutePhone}"`);
+
+    // Throttle THẬT: đo khoảng cách 2 lần đẩy liên tiếp ≥1000ms (không dựa
+    // vào giá trị mặc định), và 0 publish trong vòng lặp khung hình.
+    const throttle = await page.evaluate(async () => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      const h = window.__remoteHost;
+      if (!h || !g) return null;
+      if (!h.__mirrorSpy) {
+        h.__mirrorSpy = true;
+        window.__mirrorPublishTimes = [];
+        const orig = h.publishMirror.bind(h);
+        h.publishMirror = (state, opts) => {
+          window.__mirrorPublishTimes.push(Date.now());
+          return orig(state, opts);
+        };
+      }
+      window.__mirrorPublishTimes = [];
+      g._paused = false;
+      g._countdownActive = false;
+      g.gameOver = false;
+      g.drops = [];
+      g.dropsSpawned = 0;
+      g.lastSpawnTime = Date.now();
+      g.score = 0;
+      for (let i = 0; i < 30; i++) g.update(1 / 60);
+      const duringFrames = window.__mirrorPublishTimes.length;
+      // Dừng vòng rAF để sự kiện thật không chen vào phép đo khoảng cách.
+      g._paused = true;
+      window.__mirrorPublishTimes = [];
+      g._lastMirrorPushAt = 0;
+      g._notifyMirror();
+      g._notifyMirror();
+      const burst = window.__mirrorPublishTimes.length;
+      await new Promise((r) => setTimeout(r, 1050));
+      g._notifyMirror();
+      const times = window.__mirrorPublishTimes.slice();
+      const gap = times.length >= 2 ? times[times.length - 1] - times[0] : -1;
+      return { duringFrames, burst, gap, pushes: times.length };
+    });
+    check('Remote M1: mirror chỉ publish ở sự kiện rời rạc, throttle thật: 2 lần liên tiếp cách ≥1000ms, 0 publish trong khung hình',
+      !!throttle && throttle.duringFrames === 0 && throttle.burst === 1 &&
+      throttle.pushes === 2 && throttle.gap >= 1000,
+      `frames=${throttle?.duringFrames}, burst=${throttle?.burst}, pushes=${throttle?.pushes}, gap=${throttle?.gap}`);
+
+    // STOP_AND_SAVE: phải xác nhận trên điện thoại; kết thúc + lưu đúng 1 lần.
+    await remote.click('#m1-stop');
+    await page.waitForTimeout(300);
+    const confirmBefore = await remote.evaluate(() => ({
+      bar: document.getElementById('m1-stop-confirm-bar')?.hidden === false,
+    }));
+    const hostOverBeforeConfirm = await page.evaluate(() => !!(window.therapeuticMenu?.currentGame?.gameOver));
+    await remote.click('#m1-stop-confirm');
+    await page.waitForTimeout(1600);
+    const stopState = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      return {
+        over: !!g?.gameOver,
+        saves: (window.__m1RemoteSaves || []).length,
+        endReason: window.__m1RemoteSaves?.[0]?.metrics?.customData?.endReason || null,
+        interrupted: window.__m1RemoteSaves?.[0]?.metrics?.customData?.interrupted,
+        modal: (document.getElementById('global-result-modal')?.style.display || '') === 'flex',
+      };
+    });
+    const stopPhone = await remote.evaluate(() => ({
+      state: (document.getElementById('m1-state')?.textContent || '').trim(),
+      disabled: !!document.getElementById('m1-stop')?.disabled,
+    }));
+    check('Remote M1: STOP có hộp xác nhận trên điện thoại → dừng + lưu đúng 1 lần qua đường kết thúc sẵn có',
+      confirmBefore.bar && !hostOverBeforeConfirm &&
+      stopState.over && stopState.saves === 1 && stopState.endReason === 'remote_stop' &&
+      stopState.interrupted === false && stopState.modal &&
+      /Đã kết thúc/.test(stopPhone.state) && stopPhone.disabled,
+      `confirm=${confirmBefore.bar}/${hostOverBeforeConfirm}, over=${stopState.over}, saves=${stopState.saves}, reason=${stopState.endReason}, interrupted=${stopState.interrupted}, modal=${stopState.modal}, phone="${stopPhone.state}"/${stopPhone.disabled}`);
+
+    // P0#2 — đạt targetScore ngay sau hit: gameOver:true phải tới điện thoại.
+    await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
+    await page.waitForTimeout(1200);
+    const targetEnd = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      const h = window.__remoteHost;
+      if (!g || !h) return null;
+      if (!h.__mirrorSpy) {
+        h.__mirrorSpy = true;
+        window.__mirrorPublishTimes = [];
+        const orig = h.publishMirror.bind(h);
+        h.publishMirror = (state, opts) => {
+          window.__mirrorPublishTimes.push(Date.now());
+          return orig(state, opts);
+        };
+      }
+      g._paused = true;
+      g.gameOver = false;
+      g._countdownActive = false;
+      g.score = g.targetScore - 1;
+      g.drops = [];
+      g.dropsSpawned = 0;
+      g._mouseX = g.canvas.width / 2;
+      g._paused = false;
+      g.update(0.016); // chốt vị trí paddle
+      g._paused = true;
+      g.drops = [{ x: g.paddle.x + 2, y: g.paddle.y + 2, width: g.dropSizePx, height: g.dropSizePx }];
+      g._paused = false;
+      g._lastMirrorPushAt = Date.now(); // giả lập hit vừa đẩy mirror (<1000ms)
+      g.update(0.016); // hit → score = targetScore; notify bị throttle nuốt
+      const scoreAfterHit = g.score;
+      const overAfterHit = g.gameOver;
+      window.__mirrorPublishTimes = [];
+      g.update(0.016); // khung kế tiếp → _endGame('target_score') phải đẩy ngay
+      const pushes = window.__mirrorPublishTimes.length;
+      g._paused = true;
+      return { scoreAfterHit, target: g.targetScore, overAfterHit, pushes, endReason: g._endReason, stateOver: g.getMirrorState().gameOver };
+    });
+    await page.waitForTimeout(1400);
+    const targetRoomMirror = await page.evaluate((roomId) => {
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      const m = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      return m ? { gameOver: m.gameOver === true, testId: m.testId } : null;
+    }, qr.debug?.roomId);
+    const targetPhone = await remote.evaluate(() => ({
+      state: (document.getElementById('m1-state')?.textContent || '').trim(),
+      pauseDisabled: !!document.getElementById('m1-pause')?.disabled,
+      stopDisabled: !!document.getElementById('m1-stop')?.disabled,
+    }));
+    check('Remote M1: đạt targetScore ngay sau hit → mirror đẩy gameOver:true, điện thoại rời "Đang chơi"',
+      !!targetEnd && targetEnd.scoreAfterHit === targetEnd.target && targetEnd.overAfterHit === false &&
+      targetEnd.pushes >= 1 && targetEnd.stateOver && targetEnd.endReason === 'target_score' &&
+      !!targetRoomMirror && targetRoomMirror.gameOver && targetRoomMirror.testId === 'catch' &&
+      /Đã kết thúc/.test(targetPhone.state) && targetPhone.pauseDisabled && targetPhone.stopDisabled,
+      `score=${targetEnd?.scoreAfterHit}/${targetEnd?.target}, overAfterHit=${targetEnd?.overAfterHit}, pushes=${targetEnd?.pushes}, reason=${targetEnd?.endReason}, room=${targetRoomMirror?.gameOver}/${targetRoomMirror?.testId}, phone="${targetPhone.state}"/${targetPhone.pauseDisabled}/${targetPhone.stopDisabled}`);
+
+    // P2#5 — MUTE khi gameOver phải bị từ chối ở Host.
+    const muteAfterOver = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (!g) return null;
+      const before = !!g._muted;
+      const res = g.handleRemoteCommand({ type: 'MUTE' });
+      return { before, after: !!g._muted, res };
+    });
+    check('Remote M1: MUTE khi gameOver → { ok:false }, không đổi trạng thái Host',
+      !!muteAfterOver && muteAfterOver.res?.ok === false && muteAfterOver.before === muteAfterOver.after,
+      `ok=${muteAfterOver?.res?.ok}, muted=${muteAfterOver?.before}→${muteAfterOver?.after}, msg="${muteAfterOver?.res?.message || ''}"`);
+
+    // P0#2 — Host pause/mute trong <1000ms sau hit/miss vẫn phải tới điện thoại.
+    await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.startTherapyModule('M1'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
+    await page.waitForTimeout(1100);
+
+    const pauseAfterHit = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (!g) return null;
+      g._paused = true; g.gameOver = false; g._countdownActive = false;
+      g.score = 0; g.drops = []; g.dropsSpawned = 0;
+      g._mouseX = g.canvas.width / 2;
+      g._paused = false; g.update(0.016);
+      g._paused = true;
+      g.drops = [{ x: g.paddle.x + 2, y: g.paddle.y + 2, width: g.dropSizePx, height: g.dropSizePx }];
+      g._paused = false;
+      window.__mirrorPublishTimes = [];
+      g._lastMirrorPushAt = 0;
+      g.update(0.016); // hit → _notifyMirror đặt mốc throttle
+      const afterHit = window.__mirrorPublishTimes.length;
+      g._setPaused(true); // <1000ms sau hit → phải đẩy ngay
+      const afterPause = window.__mirrorPublishTimes.length;
+      return { hit: g.hits >= 1, afterHit, afterPause, gap: (window.__mirrorPublishTimes[1] || 0) - (window.__mirrorPublishTimes[0] || 0), paused: g._paused };
+    });
+    await page.waitForTimeout(1300);
+    const pausePhone = await remote.evaluate(() => ({
+      state: (document.getElementById('m1-state')?.textContent || '').trim(),
+      btn: (document.getElementById('m1-pause')?.textContent || '').trim(),
+    }));
+    check('Remote M1: Host pause trong <1000ms sau hit → điện thoại vẫn nhận "Tạm dừng" (không bị throttle nuốt)',
+      !!pauseAfterHit && pauseAfterHit.hit && pauseAfterHit.afterHit >= 1 &&
+      pauseAfterHit.afterPause === pauseAfterHit.afterHit + 1 && pauseAfterHit.gap < 1000 &&
+      pauseAfterHit.paused && /Tạm dừng/.test(pausePhone.state) && /Tiếp tục/.test(pausePhone.btn),
+      `hit=${pauseAfterHit?.hit}, pushes=${pauseAfterHit?.afterHit}→${pauseAfterHit?.afterPause}, gap=${pauseAfterHit?.gap}ms, paused=${pauseAfterHit?.paused}, phone="${pausePhone.state}"/"${pausePhone.btn}"`);
+
+    const muteAfterMiss = await page.evaluate(() => {
+      const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      if (!g) return null;
+      g._setPaused(false);
+      g._paused = true;
+      g.drops = [{ x: 10, y: g.canvas.height + 5, width: g.dropSizePx, height: g.dropSizePx }];
+      g._paused = false;
+      window.__mirrorPublishTimes = [];
+      g._lastMirrorPushAt = 0;
+      g.update(0.016); // miss → _notifyMirror đặt mốc throttle
+      const afterMiss = window.__mirrorPublishTimes.length;
+      g._setMuted(true); // <1000ms sau miss → phải đẩy ngay
+      const afterMute = window.__mirrorPublishTimes.length;
+      return { miss: g.misses >= 1, afterMiss, afterMute, muted: !!g._muted };
+    });
+    await page.waitForTimeout(1300);
+    const mutePhoneLate = await remote.evaluate(() => (document.getElementById('m1-mute')?.textContent || '').trim());
+    check('Remote M1: Host mute trong <1000ms sau miss → điện thoại vẫn nhận 🔇 (không bị throttle nuốt)',
+      !!muteAfterMiss && muteAfterMiss.miss && muteAfterMiss.afterMiss >= 1 &&
+      muteAfterMiss.afterMute === muteAfterMiss.afterMiss + 1 && muteAfterMiss.muted && mutePhoneLate === '🔇',
+      `miss=${muteAfterMiss?.miss}, pushes=${muteAfterMiss?.afterMiss}→${muteAfterMiss?.afterMute}, muted=${muteAfterMiss?.muted}, phone="${mutePhoneLate}"`);
+
+    // P1#3 — thoát M1 về Lobby Huấn luyện phải cập nhật mirror ngay.
+    const lobbyExit = await page.evaluate(() => {
+      window.therapeuticMenu.stopCurrentGame();
+      return { game: !!window.therapeuticMenu.currentGame };
+    });
+    await page.waitForTimeout(1200);
+    const lobbyExitMirror = await page.evaluate((roomId) => {
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+    }, qr.debug?.roomId);
+    const lobbyExitPhone = await remote.evaluate(() => ({
+      isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+      banner: document.getElementById('remote-unsupported-banner')?.hidden === false,
+      m1Hidden: getComputedStyle(document.getElementById('m1-card')).display === 'none',
+    }));
+    check('Remote M1: thoát về Lobby Huấn luyện → mirror testId null + điện thoại rời view M1',
+      !lobbyExit.game && !!lobbyExitMirror && lobbyExitMirror.workspace === 'therapeutic' &&
+      lobbyExitMirror.testId == null && !lobbyExitPhone.isM1 && lobbyExitPhone.m1Hidden && lobbyExitPhone.banner,
+      `game=${lobbyExit.game}, mirror=${lobbyExitMirror?.workspace}/${lobbyExitMirror?.testId}, phone isM1=${lobbyExitPhone.isM1}, m1Hidden=${lobbyExitPhone.m1Hidden}, banner=${lobbyExitPhone.banner}`);
+
+    // Đóng modal, quay lại ETDRS → điện thoại đổi view ngược lại.
+    await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
+        document.getElementById('workspace-toggle-btn')?.click();
+      }
+    });
+    await page.waitForTimeout(900);
+    await openTest('far-vision-etdrs');
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 7;
+      await window.__getTestModule('far-vision-etdrs').render(7);
+    });
+    await page.waitForTimeout(1500);
+    const backToEtdrs = await page.evaluate((roomId) => {
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+    }, qr.debug?.roomId);
+    const backPhone = await remote.evaluate(() => ({
+      isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+      letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
+      row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+    }));
+    check('Remote M1: Host đổi ETDRS → M1 → ETDRS thì mirror testId + view điện thoại đổi theo',
+      etdrsMirrorBefore?.testId === 'far-vision-etdrs' &&
+      m1Host.mirror?.testId === 'catch' && m1Phone.isM1 &&
+      backToEtdrs?.testId === 'far-vision-etdrs' && !backPhone.isM1 &&
+      /^[A-Z]{5}$/.test(backPhone.letters) && /Dòng \d+\/14/.test(backPhone.row),
+      `before=${etdrsMirrorBefore?.testId}, m1=${m1Host.mirror?.testId}/${m1Phone.isM1}, back=${backToEtdrs?.testId}/${backPhone.isM1}/${backPhone.letters}/"${backPhone.row}"`);
 
     // 4) Chấm sai & Lưu (cảnh báo chưa phiên khám)
     await page.evaluate(() => {

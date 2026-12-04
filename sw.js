@@ -6,7 +6,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v10';
+const CACHE_NAME = 'vision-emr-cache-v11';
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
@@ -33,7 +33,7 @@ const urlsToCache = [
   '/js/exam_session_manager.js',
   '/js/dashboard_controller.js',
 
-  /* Remote v2.1.0 (ETDRS) */
+  /* Remote v2.1.x (ETDRS + M1) */
   '/js/remote_protocol.js',
   '/js/remote_host.js',
   '/js/remote_client.js',

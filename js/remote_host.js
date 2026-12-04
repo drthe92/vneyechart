@@ -1,5 +1,5 @@
 /**
- * remote_host.js — Phía màn chính (Host) của Remote v2.1.0.
+ * remote_host.js — Phía màn chính (Host) của Remote v2.1.x (ETDRS + M1).
  *
  * Vòng đời room:
  *   waiting (QR 5 phút) → paired (1 remoteUid) → closed (Ngắt / hết hạn / đổi QR)
@@ -471,14 +471,34 @@ export class RemoteHost {
   /** Chờ render của module hiện tại xong (nếu module hỗ trợ whenSettled). */
   _moduleRenderWait() {
     try {
-      const testId = this.getTestId ? this.getTestId() : null;
-      const mod = this.getModule ? this.getModule(testId) : null;
+      const active = this._resolveActiveModule();
+      const mod = active.module;
       if (mod && typeof mod.whenSettled === 'function') {
         const p = mod.whenSettled();
         if (p && typeof p.then === 'function') return p;
       }
     } catch (e) { /* module lỗi: không chặn publish */ }
     return null;
+  }
+
+  /**
+   * Module đang thực sự hiển thị. Workspace Huấn luyện chạy game ngoài
+   * testModules (state.currentTest không đổi) → lấy currentGame của
+   * therapeuticMenu để routing M1 và mirror đúng bài đang chơi.
+   * @returns {{workspace:string, testId:string|null, module:Object|null}}
+   */
+  _resolveActiveModule() {
+    const workspace = this.getWorkspace ? this.getWorkspace() : 'diagnostic';
+    if (workspace === 'therapeutic' && typeof window !== 'undefined') {
+      const game = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+      // Workspace Huấn luyện: TUYỆT ĐỐI không fallback về testModules —
+      // state.currentTest có thể còn là ETDRS từ workspace Khám, khiến điện
+      // thoại điều khiển ngầm ETDRS ở Lobby hoặc khi chạy M2–M13.
+      return { workspace, testId: game?.testId || null, module: game || null };
+    }
+    const testId = this.getTestId ? this.getTestId() : null;
+    const module = this.getModule ? this.getModule(testId) : null;
+    return { workspace, testId, module };
   }
 
   _executeCommand(cmd) {
@@ -492,24 +512,46 @@ export class RemoteHost {
     if (!input || typeof input.inject !== 'function') {
       return { ok: false, message: 'UniversalInput chưa sẵn sàng' };
     }
-    if (input.isSuspended) {
-      return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
-    }
 
     if (NAV_COMMANDS.includes(cmd.type)) {
+      if (input.isSuspended) {
+        return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
+      }
       const ok = input.inject(cmd.type, { source: 'phone-remote', seq: cmd.seq });
       return { ok, message: ok ? 'Đã chuyển bước' : 'Không thực hiện được' };
     }
 
-    const testId = this.getTestId ? this.getTestId() : null;
-    const mod = this.getModule ? this.getModule(testId) : null;
+    const active = this._resolveActiveModule();
+    const testId = active.testId;
+    const mod = active.module;
     if (!mod || typeof mod.handleRemoteCommand !== 'function') {
       return { ok: false, message: 'Module hiện tại chưa hỗ trợ Remote' };
     }
+    const remoteCmd = { type: cmd.type, payload: cmd.payload || {}, seq: cmd.seq };
+
+    // Game trong workspace Huấn luyện tự xử lý input riêng và suspend
+    // UniversalInput; app:remote_command của main.js chỉ nhận state.currentTest
+    // nên với M1 phải gọi thẳng module (đúng testId đang chạy).
+    // Chỉ gọi thẳng module khi đang ở workspace Huấn luyện. Ở workspace Khám
+    // phải đi qua inject() để cơ chế chặn isSuspended vẫn có hiệu lực.
+    if (active.workspace === 'therapeutic') {
+      let res;
+      try {
+        res = mod.handleRemoteCommand(remoteCmd);
+      } catch (e) {
+        return { ok: false, message: 'Không thực hiện được' };
+      }
+      res = res || { ok: false, message: 'Không thực hiện được' };
+      return {
+        ok: !!res.ok,
+        message: res.message || (res.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
+      };
+    }
+
     const ok = input.inject('REMOTE_COMMAND', {
       source: 'phone-remote',
       testId,
-      cmd: { type: cmd.type, payload: cmd.payload || {}, seq: cmd.seq },
+      cmd: remoteCmd,
     });
     if (!ok) return { ok: false, message: 'Không thực hiện được' };
 
@@ -547,14 +589,16 @@ export class RemoteHost {
   //  Mirror
   // ================================================================
   _composeMirror(state, cleared) {
-    const testId = this.getTestId ? this.getTestId() : null;
-    const mod = this.getModule ? this.getModule(testId) : null;
+    const active = this._resolveActiveModule();
+    const testId = active.testId;
+    const mod = active.module;
+    const workspace = this.getWorkspace ? this.getWorkspace() : active.workspace;
     let base = {};
     if (cleared) {
       base = emptyMirror({
         testId,
         label: mod && mod.label ? mod.label : '',
-        workspace: this.getWorkspace ? this.getWorkspace() : 'diagnostic',
+        workspace,
         updatedAt: Date.now(),
       });
     } else {
@@ -566,7 +610,7 @@ export class RemoteHost {
       }
       base = {
         ...base,
-        workspace: this.getWorkspace ? this.getWorkspace() : 'diagnostic',
+        workspace,
         testId: base.testId || testId,
         label: base.label || (mod && mod.label) || '',
         hasExamSession: !!this.hasExamSession(),

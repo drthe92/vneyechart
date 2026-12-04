@@ -1,5 +1,5 @@
 /**
- * remote_client.js — Phía điện thoại của Remote v2.1.0 (ETDRS trước).
+ * remote_client.js — Phía điện thoại của Remote v2.1.x (ETDRS + M1).
  *
  * - Ghép phòng bằng joinRequest + pairSecret trong URL fragment.
  * - Không bật enablePersistence (tránh phát lại lệnh cũ sau mất mạng).
@@ -8,7 +8,7 @@
  */
 
 import {
-  REMOTE_COMMANDS, ROOM_STATUS, ETDRS_TEST_ID, ETDRS_ROW_TOTAL,
+  REMOTE_COMMANDS, ROOM_STATUS, ETDRS_TEST_ID, ETDRS_ROW_TOTAL, M1_TEST_ID,
   parseRemoteHash, deviceLabel, toMillis, isExpired,
   createTransport, JOIN_REQUEST_TTL_MS, QR_WAITING_TTL_MS,
   HOST_STALE_MS, COMMAND_MAX_AGE_MS,
@@ -220,6 +220,28 @@ class RemoteClient {
       this._send(REMOTE_COMMANDS.SAVE, {});
     });
 
+    // M1: 3 nút giám sát/điều khiển. Dừng phải xác nhận trên điện thoại.
+    el('m1-pause')?.addEventListener('click', () => {
+      if (this._canSend()) this._send(REMOTE_COMMANDS.PAUSE, {});
+    });
+    el('m1-mute')?.addEventListener('click', () => {
+      if (this._canSend()) this._send(REMOTE_COMMANDS.MUTE, {});
+    });
+    el('m1-stop')?.addEventListener('click', () => {
+      if (!this._canSend()) return;
+      const bar = el('m1-stop-confirm-bar');
+      if (bar) bar.hidden = false;
+    });
+    el('m1-stop-cancel')?.addEventListener('click', () => {
+      const bar = el('m1-stop-confirm-bar');
+      if (bar) bar.hidden = true;
+    });
+    el('m1-stop-confirm')?.addEventListener('click', () => {
+      const bar = el('m1-stop-confirm-bar');
+      if (bar) bar.hidden = true;
+      if (this._canSend()) this._send(REMOTE_COMMANDS.STOP_AND_SAVE, {});
+    });
+
     el('quick-score')?.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('[data-correct]') : null;
       if (!btn || !this._canSend()) return;
@@ -318,12 +340,32 @@ class RemoteClient {
     const m = this.mirror || {};
     const room = this.room || {};
     const total = Number(m.totalShown) || 5;
+    const isM1 = m.testId === M1_TEST_ID;
+    if (app) app.classList.toggle('is-m1', isM1);
 
     // Module
     const moduleLabel = el('remote-module-label');
-    if (moduleLabel) moduleLabel.textContent = m.label || (m.testId === ETDRS_TEST_ID ? 'ETDRS' : (m.testId || 'Remote'));
+    if (moduleLabel) moduleLabel.textContent = m.label || (isM1 ? 'M1' : (m.testId === ETDRS_TEST_ID ? 'ETDRS' : (m.testId || 'Remote')));
 
-    const supported = (!m.testId || m.testId === ETDRS_TEST_ID) && m.workspace !== 'therapeutic';
+    // ETDRS chỉ hỗ trợ ở workspace chẩn đoán; M1 ở workspace Huấn luyện.
+    const supported = !isM1 && (!m.testId || m.testId === ETDRS_TEST_ID) && m.workspace !== 'therapeutic';
+    if (app) app.classList.toggle('is-unsupported', !supported && !isM1);
+    if (isM1) this._renderM1(m);
+    else {
+      const bar = el('m1-stop-confirm-bar');
+      if (bar) bar.hidden = true;
+    }
+    // Banner thay cho khung ETDRS bị disable khi Host ở Lobby Huấn luyện
+    // hoặc chạy bài chưa hỗ trợ Remote (M2–M13).
+    const unsupportedBanner = el('remote-unsupported-banner');
+    if (unsupportedBanner) {
+      unsupportedBanner.hidden = supported || isM1;
+      if (!supported && !isM1) {
+        unsupportedBanner.textContent = (m.workspace === 'therapeutic' && !m.testId)
+          ? 'Đang ở sảnh Huấn luyện — chọn bài M1 để điều khiển từ điện thoại.'
+          : 'Bài này chưa hỗ trợ Remote.';
+      }
+    }
     // Chỉ số
     const rowLogmar = m.rowLogmar;
     const provisional = m.provisionalLogmar;
@@ -376,11 +418,11 @@ class RemoteClient {
     const lens = m.lens || 'UCVA';
     el('eye-seg')?.querySelectorAll('[data-eye]').forEach((btn) => {
       btn.setAttribute('aria-pressed', btn.dataset.eye === eye ? 'true' : 'false');
-      btn.disabled = this.locked || !this._canSend();
+      btn.disabled = this.locked || !this._canSend() || !supported;
     });
     el('lens-seg')?.querySelectorAll('[data-lens]').forEach((btn) => {
       btn.setAttribute('aria-pressed', btn.dataset.lens === lens ? 'true' : 'false');
-      btn.disabled = this.locked || !this._canSend();
+      btn.disabled = this.locked || !this._canSend() || !supported;
     });
 
     // Banner
@@ -419,6 +461,53 @@ class RemoteClient {
     if (!this.locked && typeof navigator !== 'undefined' && navigator.onLine === false) {
       this._setStatus('offline', STATUS.OFFLINE);
     }
+  }
+
+  /** Vẽ bảng giám sát M1 (chỉ số liệu + trạng thái 3 nút). */
+  _renderM1(m) {
+    const fmtTime = (value) => {
+      const n = Math.max(0, Math.floor(Number(value) || 0));
+      return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+    };
+    const put = (id, text) => {
+      const node = el(id);
+      if (node) node.textContent = text;
+    };
+    const num = (value) => (value == null || Number.isNaN(Number(value)) ? '—' : String(value));
+
+    put('m1-level', num(m.level));
+    put('m1-eye', m.weakEye === 'L' ? 'OS (trái)' : (m.weakEye === 'R' ? 'OD (phải)' : '—'));
+    put('m1-score', `${num(m.score)}/${num(m.targetScore)}`);
+    put('m1-hits', num(m.hits));
+    put('m1-misses', num(m.misses));
+    put('m1-rate', m.completionRate == null ? '—'
+      : `${Number(m.completionRate).toFixed(1).replace(/\.0$/, '')}%`);
+    put('m1-contrast', m.healthyContrastPct == null ? '—' : `${num(m.healthyContrastPct)}%`);
+    put('m1-drops', `${num(m.dropsSpawned)}/${num(m.maxDrops)}`);
+    put('m1-time', `${fmtTime(m.elapsedSec)} / ${fmtTime(m.maxDurationSec)}`);
+
+    const over = !!m.gameOver;
+    put('m1-state', over ? 'Đã kết thúc'
+      : m.paused ? 'Tạm dừng'
+        : m.countdownActive ? 'Đếm ngược' : 'Đang chơi');
+
+    const sendable = this._canSend();
+    const pauseBtn = el('m1-pause');
+    if (pauseBtn) {
+      pauseBtn.textContent = m.paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
+      pauseBtn.disabled = over || !sendable;
+    }
+    const muteBtn = el('m1-mute');
+    if (muteBtn) {
+      muteBtn.textContent = m.muted ? '🔇' : '🔊';
+      muteBtn.setAttribute('aria-pressed', m.muted ? 'true' : 'false');
+      muteBtn.disabled = over || !sendable;
+    }
+    const stopBtn = el('m1-stop');
+    if (stopBtn) stopBtn.disabled = over || !sendable;
+
+    const bar = el('m1-stop-confirm-bar');
+    if (bar && (over || !sendable)) bar.hidden = true;
   }
 
   _syncDisabled() {
