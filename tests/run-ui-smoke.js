@@ -2122,6 +2122,271 @@ async function dismissCalibrationGate(page) {
 
     await remote.close();
 
+    // ================================================================
+    // Bảng thị lực hợp nhất v2.1.1 — menu, đổi optotype, 3 kiểu hiển thị,
+    // mặc định Xa = 1 hàng, 2 lỗi hiển thị đã sửa, responsive 390×844.
+    // ================================================================
+    await page.bringToFront();
+    await page.evaluate(() => {
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      }
+    });
+    await page.waitForTimeout(400);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+
+    const vaMenu = await page.evaluate(() => {
+      const ids = ['far-vision-numbers', 'far-vision-lea', 'far-vision-landolt',
+        'far-vision-tumbling-e', 'far-vision-hotv', 'far-vision-auckland', 'near-vision-lea'];
+      return {
+        count: document.querySelectorAll('.menu-item').length,
+        vaItems: Array.from(document.querySelectorAll('.menu-item'))
+          .filter((el) => el.dataset.group === 'far-vision' || el.dataset.group === 'near-vision')
+          .map((el) => el.dataset.test),
+        aliasesOk: ids.every((id) => !!window.__getTestModule(id)),
+      };
+    });
+    // 25 mục (không phải 24) vì Auto Distance/Near VA CHƯA gộp theo quyết định
+    // 04/12; 7 mục thị lực thủ công đã gộp đúng (10 Xa + 4 Gần → 4 Xa + 3 Gần).
+    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 25 menu, alias 7 testId cũ hoạt động',
+      vaMenu.count === 25 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk,
+      `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}`);
+
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(500);
+    const farDefault = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      const svgs = Array.from(document.querySelectorAll('#display-board svg'));
+      return {
+        layout: m._layout,
+        optotype: m._optotype,
+        steps: m.steps.length,
+        stateSteps: window.__state.steps.length,
+        optButtons: document.querySelectorAll('[data-action^="opt-"]').length,
+        layoutButtons: document.querySelectorAll('[data-action^="layout-"]').length,
+        pixelSvg: svgs.length > 0 && svgs.every((s) => parseFloat(s.getAttribute('width')) > 0 && parseFloat(s.getAttribute('height')) > 0),
+      };
+    });
+    check('Bảng Xa hợp nhất: mặc định mở 1 hàng (row), 7 bộ optotype, SVG pixel tuyệt đối',
+      farDefault.layout === 'row' && farDefault.optotype === 'sloan' &&
+      farDefault.steps === 14 && farDefault.stateSteps === 14 &&
+      farDefault.optButtons === 7 && farDefault.layoutButtons === 3 && farDefault.pixelSvg,
+      `layout=${farDefault.layout}, opt=${farDefault.optotype}, steps=${farDefault.steps}, optBtns=${farDefault.optButtons}, pixelSvg=${farDefault.pixelSvg}`);
+
+    // Đổi đủ 7 bộ, giữ nguyên mức LogMAR (step 9 = 0.1).
+    await page.evaluate(() => {
+      window.__state.stepIndex = 9;
+      return window.__getTestModule('far-vision-snellen').render(9);
+    });
+    await page.waitForTimeout(500);
+    const farOptResults = [];
+    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan']) {
+      await page.evaluate((k) => document.querySelector(`[data-action="opt-${k}"]`).click(), key);
+      await page.waitForTimeout(550);
+      farOptResults.push(await page.evaluate((k) => {
+        const m = window.__getTestModule('far-vision-snellen');
+        const svgs = Array.from(document.querySelectorAll('#display-board svg'));
+        return {
+          key: k, opt: m._optotype, step: window.__state.stepIndex, level: m._levelIndex,
+          svg: svgs.length, pixelSvg: svgs.length > 0 && svgs.every((s) => parseFloat(s.getAttribute('width')) > 0),
+        };
+      }, key));
+    }
+    check('Bảng Xa: đổi đủ 7 bộ optotype, giữ nguyên mức LogMAR 0.1, SVG pixel tuyệt đối',
+      farOptResults.every((r) => r.opt === r.key && r.step === 9 && r.level === 9 && r.svg > 0 && r.pixelSvg),
+      farOptResults.map((r) => `${r.key}:${r.opt}/${r.step}/${r.svg}svg`).join(' | '));
+
+    // 3 kiểu hiển thị RIÊNG BIỆT: pyramid (2 phần, 1000px), row (14 mức), single.
+    await page.evaluate(() => document.querySelector('[data-action="layout-pyramid"]').click());
+    await page.waitForTimeout(700);
+    await page.evaluate(() => {
+      window.__state.stepIndex = 0;
+      return window.__getTestModule('far-vision-snellen').render(0);
+    });
+    await page.waitForTimeout(500);
+    const farPyramid = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      const svg = document.querySelector('.va-chart-pyramid');
+      return {
+        layout: m._layout, steps: m.steps.length, stateSteps: window.__state.steps.length,
+        width: parseFloat(svg?.getAttribute('width')),
+        red: !!document.querySelector('.va-chart-pyramid line[stroke="#e53935"]'),
+      };
+    });
+    await page.evaluate(() => {
+      window.__state.stepIndex = 1;
+      return window.__getTestModule('far-vision-snellen').render(1);
+    });
+    await page.waitForTimeout(500);
+    farPyramid.blue = await page.evaluate(() =>
+      !!document.querySelector('.va-chart-pyramid line[stroke="#1e88e5"]'));
+    await page.evaluate(() => document.querySelector('[data-action="layout-row"]').click());
+    await page.waitForTimeout(600);
+    const farRow = await page.evaluate(() => ({
+      layout: window.__getTestModule('far-vision-snellen')._layout,
+      steps: window.__state.steps.length,
+      rowCount: document.querySelectorAll('.va-chart-row svg').length,
+    }));
+    await page.evaluate(() => document.querySelector('[data-action="layout-single"]').click());
+    await page.waitForTimeout(600);
+    const farSingle = await page.evaluate(() => ({
+      layout: window.__getTestModule('far-vision-snellen')._layout,
+      single: !!document.querySelector('.va-chart-single'),
+      barsBtn: !!document.querySelector('[data-action="toggle-bars"]'),
+      width: parseFloat(document.querySelector('.va-chart-single')?.getAttribute('width')),
+    }));
+    check('Bảng Xa: 3 kiểu hiển thị riêng (Snellen 2 phần 1000px + vạch đỏ/xanh / 1 hàng 14 mức / 1 chữ + Bars)',
+      farPyramid.layout === 'pyramid' && farPyramid.steps === 2 && farPyramid.stateSteps === 2 &&
+      farPyramid.width === 1000 && farPyramid.red && farPyramid.blue &&
+      farRow.layout === 'row' && farRow.steps === 14 && farRow.rowCount > 0 &&
+      farSingle.layout === 'single' && farSingle.single && farSingle.barsBtn && farSingle.width > 0,
+      `pyramid=${farPyramid.steps}muc/${farPyramid.width}px/red=${farPyramid.red}/blue=${farPyramid.blue}, row=${farRow.steps}/${farRow.rowCount}svg, single=${farSingle.width}px/bars=${farSingle.barsBtn}`);
+
+    // Chữ E / Vòng C ở chế độ 1 ký tự phải xoay 4 hướng.
+    await page.evaluate(() => document.querySelector('[data-action="opt-tumbling-e"]').click());
+    await page.waitForTimeout(500);
+    const farRotate = await page.evaluate(() => {
+      const g = document.querySelector('.va-chart-single .va-optotype-glyph g');
+      return { layout: window.__getTestModule('far-vision-snellen')._layout, rotate: g ? g.getAttribute('transform') : '' };
+    });
+    check('Bảng Xa: Chữ E ở chế độ 1 ký tự xoay theo 4 hướng',
+      farRotate.layout === 'single' && /^rotate\((0|90|180|270),/.test(farRotate.rotate || ''),
+      `layout=${farRotate.layout}, transform=${farRotate.rotate}`);
+
+    // ---- Bảng Gần: 6 bộ + giữ 3 chế độ + giữ mức LogMAR ----
+    await openTest('near-vision-logmar');
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      window.__state.stepIndex = 4;
+      return window.__getTestModule('near-vision-logmar').render(4);
+    });
+    await page.waitForTimeout(500);
+    const nearDefault = await page.evaluate(() => {
+      const m = window.__getTestModule('near-vision-logmar');
+      const svg = document.querySelector('.va-chart-full');
+      return {
+        layout: m._layout, steps: m.steps.length, stateSteps: window.__state.steps.length,
+        optButtons: document.querySelectorAll('[data-action^="opt-"]').length,
+        layoutButtons: document.querySelectorAll('[data-action^="layout-"]').length,
+        width: parseFloat(svg?.getAttribute('width')),
+        height: parseFloat(svg?.getAttribute('height')),
+      };
+    });
+    const nearOptResults = [];
+    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'sloan']) {
+      await page.evaluate((k) => document.querySelector(`[data-action="opt-${k}"]`).click(), key);
+      await page.waitForTimeout(450);
+      nearOptResults.push(await page.evaluate((k) => {
+        const m = window.__getTestModule('near-vision-logmar');
+        return { key: k, opt: m._optotype, step: window.__state.stepIndex, level: m._levelIndex };
+      }, key));
+    }
+    check('Bảng Gần hợp nhất: 6 bộ optotype, giữ 3 chế độ + mức LogMAR, SVG pixel tuyệt đối',
+      nearDefault.layout === 'full' && nearDefault.steps === 13 && nearDefault.stateSteps === 13 &&
+      nearDefault.optButtons === 6 && nearDefault.layoutButtons === 3 &&
+      nearDefault.width > 0 && nearDefault.height > 0 &&
+      nearOptResults.every((r) => r.opt === r.key && r.step === 4 && r.level === 4),
+      `layout=${nearDefault.layout}, steps=${nearDefault.steps}, optBtns=${nearDefault.optButtons}, ${nearDefault.width}x${nearDefault.height}px, ` +
+      nearOptResults.map((r) => `${r.key}:${r.step}`).join(' | '));
+
+    // 2 lỗi hiển thị: (a) căn giữa 1 ký tự + crowding bars; (b) SVG pixel tuyệt đối.
+    await page.evaluate(() => document.querySelector('[data-action="layout-single"]').click());
+    await page.waitForTimeout(600);
+    const nearSingleGeometry = await page.evaluate(() => {
+      const svg = document.querySelector('.va-chart-single');
+      const g = svg?.querySelector('.va-optotype-glyph');
+      const tr = g?.getAttribute('transform') || '';
+      const m = tr.match(/translate\(([\d.]+),\s*([\d.]+)\)\s+scale\(([\d.]+)\)/);
+      const bars = Array.from(svg?.querySelectorAll('.va-crowding-bar') || []).map((r) => ({
+        bar: r.dataset.bar, x: parseFloat(r.getAttribute('x')), y: parseFloat(r.getAttribute('y')),
+        w: parseFloat(r.getAttribute('width')), h: parseFloat(r.getAttribute('height')),
+      }));
+      if (!m || bars.length !== 4) return { ok: false, tr, bars: bars.length };
+      const mx = parseFloat(m[1]);
+      const my = parseFloat(m[2]);
+      const px = parseFloat(m[3]) * 5;
+      const top = bars.find((b) => b.bar === 'top');
+      const left = bars.find((b) => b.bar === 'left');
+      const viewSize = parseFloat(svg.getAttribute('width'));
+      return {
+        ok: Math.abs((top.x + top.w / 2) - (mx + px / 2)) < 0.5 &&
+          Math.abs((left.y + left.h / 2) - (my + px / 2)) < 0.5 &&
+          mx < viewSize / 2 && my < viewSize / 2,
+        tr, mx, my, px, viewSize,
+        topCenter: top.x + top.w / 2, glyphCx: mx + px / 2,
+        leftCenter: left.y + left.h / 2, glyphCy: my + px / 2,
+      };
+    });
+    const nearSvgPixel = await page.evaluate(() => {
+      const svgs = Array.from(document.querySelectorAll('#display-board svg'));
+      return svgs.length > 0 && svgs.every((s) => {
+        const w = parseFloat(s.getAttribute('width'));
+        const h = parseFloat(s.getAttribute('height'));
+        return Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0;
+      });
+    });
+    check('Hiển thị: ký tự 1 chữ + Crowding bars căn đúng tâm 4 thanh (không lệch xuống-phải)',
+      nearSingleGeometry.ok,
+      `glyph=(${nearSingleGeometry.mx},${nearSingleGeometry.my}) px=${nearSingleGeometry.px}, topCx=${nearSingleGeometry.topCenter} vs glyphCx=${nearSingleGeometry.glyphCx}, view=${nearSingleGeometry.viewSize}`);
+    check('Hiển thị: mọi SVG bảng Gần có width/height pixel tuyệt đối (không chỉ viewBox)',
+      nearSvgPixel, `pixelSvg=${nearSvgPixel}`);
+
+    // ---- Responsive 390×844: không tràn ngang, toolbar không đè nút menu ----
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      if (m._optotype !== 'sloan') {
+        document.querySelector('[data-action="opt-sloan"]').click();
+      }
+    });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelector('[data-action="layout-row"]')?.click());
+    await page.waitForTimeout(600);
+    const mobileFar = await page.evaluate(() => {
+      const doc = document.documentElement;
+      const board = document.getElementById('display-board');
+      const tb = document.querySelector('.va-chart-toolbar')?.getBoundingClientRect();
+      const mb = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
+      const overlap = tb && mb
+        ? !(tb.right < mb.left || tb.left > mb.right || tb.bottom < mb.top || tb.top > mb.bottom)
+        : false;
+      return {
+        docOverflow: doc.scrollWidth - doc.clientWidth,
+        boardOverflow: board.scrollWidth - board.clientWidth,
+        toolbarInside: !!tb && tb.left >= -1 && tb.right <= 391 && tb.bottom <= 845,
+        overlap,
+      };
+    });
+    await openTest('near-vision-logmar');
+    await page.waitForTimeout(600);
+    const mobileNear = await page.evaluate(() => {
+      const doc = document.documentElement;
+      const board = document.getElementById('display-board');
+      const tb = document.querySelector('.va-chart-toolbar')?.getBoundingClientRect();
+      const mb = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
+      const overlap = tb && mb
+        ? !(tb.right < mb.left || tb.left > mb.right || tb.bottom < mb.top || tb.top > mb.bottom)
+        : false;
+      return {
+        docOverflow: doc.scrollWidth - doc.clientWidth,
+        boardOverflow: board.scrollWidth - board.clientWidth,
+        toolbarInside: !!tb && tb.left >= -1 && tb.right <= 391 && tb.bottom <= 845,
+        overlap,
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'va-chart-390.png') });
+    check('390×844: bảng Xa + Gần không tràn ngang, toolbar không đè nút menu',
+      mobileFar.docOverflow <= 2 && mobileFar.boardOverflow <= 2 && mobileFar.toolbarInside && !mobileFar.overlap &&
+      mobileNear.docOverflow <= 2 && mobileNear.boardOverflow <= 2 && mobileNear.toolbarInside && !mobileNear.overlap,
+      `Xa doc=${mobileFar.docOverflow}/board=${mobileFar.boardOverflow}/in=${mobileFar.toolbarInside}/overlap=${mobileFar.overlap}, ` +
+      `Gần doc=${mobileNear.docOverflow}/board=${mobileNear.boardOverflow}/in=${mobileNear.toolbarInside}/overlap=${mobileNear.overlap}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi

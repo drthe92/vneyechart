@@ -6,7 +6,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v11';
+const CACHE_NAME = 'vision-emr-cache-v12';
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
@@ -48,22 +48,14 @@ const urlsToCache = [
 
   /* Modules khám (Diagnostic) */
   '/modules/etdrs_chart.js',
-  '/modules/snellen_chart.js',
-  '/modules/lea_symbols.js',
-  '/modules/landolt_c.js',
-  '/modules/tumbling_e.js',
-  '/modules/number_chart.js',
-  '/modules/hotv.js',
-  '/modules/auckland_logmar.js',
+  '/modules/va_chart_unified.js',
   '/modules/worth4dot.js',
   '/modules/astigmatism.js',
   '/modules/astigmatism_jcc.js',
   '/modules/retina_amsler.js',
   '/modules/retina_ishihara.js',
   '/modules/retina_pelli_robson.js',
-  '/modules/near_logmar.js',
   '/modules/near_npoint.js',
-  '/modules/near_lea.js',
   '/modules/neuro_okn.js',
   '/modules/red_desat.js',
   '/modules/duochrome_test.js',
@@ -73,7 +65,6 @@ const urlsToCache = [
   '/modules/hiding_heidi.js',
   '/modules/dynamic_vergence.js',
   '/modules/maddox_grid_module.js',
-  '/modules/distance_va.js',
   '/modules/accommodation_test.js',
 
   /* Tài liệu y khoa (offline) */

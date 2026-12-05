@@ -730,17 +730,7 @@ const etdrsChart = {
 };
 
 /* Handlers resize được gắn theo từng instance trong render() — không gắn cấp
-   module để tránh bản sao far-vision chồng lên far-vision-etdrs. */
-
-// Đồng bộ tham chiếu etdrsChartFarVision: mỗi instance tự gắn listener resize
-// trong render() (tránh instance cũ re-render đè bài đang mở).
-const etdrsChartFarVision = { ...etdrsChart, id: 'far-vision', label: 'Thị lực nhìn xa' };
-etdrsChartFarVision._resizeHandler = null;
-etdrsChartFarVision._resizeAttached = false;
-etdrsChartFarVision._history = new Map();
-etdrsChartFarVision._currentIndex = null;
-etdrsChartFarVision._wrong = new Set();
-etdrsChartFarVision._letters = pick5();
+   module để tránh bản sao chồng lên far-vision-etdrs. */
 
 export default etdrsChart;
-export { etdrsChart, etdrsChartFarVision, LOGMAR_LEVELS };
+export { etdrsChart, LOGMAR_LEVELS };

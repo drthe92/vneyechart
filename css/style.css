@@ -2664,3 +2664,113 @@ justify-content: center;
     height: 360px;
   }
 }
+
+/* ============================================================
+   UNIFIED VA CHART (Xa / Gần) — toolbar + stage
+   ============================================================ */
+.va-chart-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+.va-chart-row {
+  margin: 0 auto;
+}
+
+.va-chart-toolbar {
+  position: absolute;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(4px);
+  user-select: none;
+  flex-wrap: wrap;
+  max-width: min(96vw, 1200px);
+  z-index: 5;
+}
+
+.va-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.va-toolbar-sep {
+  width: 1px;
+  height: 20px;
+  background: #e0e0e0;
+  flex: 0 0 auto;
+}
+
+.va-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #555;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.va-toolbar-btn:hover:not(:disabled) {
+  background: #eef3fc;
+  border-color: #4a90d9;
+  color: #4a90d9;
+}
+
+.va-toolbar-btn:active:not(:disabled) {
+  background: #dce6f5;
+}
+
+.va-toolbar-btn.is-active {
+  background: #e8f0fe;
+  border-color: #4a90d9;
+  color: #1a5fb4;
+  font-weight: 600;
+}
+
+.va-toolbar-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  #display-board.va-chart-active {
+    padding-bottom: 96px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+
+  .va-chart-toolbar {
+    position: static;
+    transform: none;
+    margin-top: 10px;
+    width: auto;
+    max-width: 100%;
+  }
+
+  .va-toolbar-btn {
+    padding: 7px 10px;
+  }
+}

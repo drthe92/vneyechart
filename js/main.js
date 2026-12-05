@@ -14,18 +14,11 @@ import DisplayManager     from './settings.js';
 import DisplayCalibrator  from './calibration.js';
 import CreditCardCalibrator from './credit_card_calibration.js';
 import etdrsChart         from '../modules/etdrs_chart.js';
-import { etdrsChartFarVision } from '../modules/etdrs_chart.js';
-import snellenChart       from '../modules/snellen_chart.js';
-import leaModule          from '../modules/lea_symbols.js';
-import landoltCModule     from '../modules/landolt_c.js';
-import tumblingEModule    from '../modules/tumbling_e.js';
+import { farVaChart, nearVaChart } from '../modules/va_chart_unified.js';
 import autoBcvaCrowdingModule from '../modules/auto_BCVA_tumbling_e_for_amblyopia.js';
 import autoDistanceVaModule from '../modules/auto_distance_va.js';
 import autoNearVaModule from '../modules/auto_near_va.js';
 import autoContrastEModule from '../modules/auto_contrast_e.js';
-import numberChartModule  from '../modules/number_chart.js';
-import hotvModule         from '../modules/hotv.js';
-import aucklandLogmar     from '../modules/auckland_logmar.js';
 import worth4dot          from '../modules/worth4dot.js';
 import astigmatism        from '../modules/astigmatism.js';
 import amslerGrid from '../modules/retina_amsler.js';
@@ -33,9 +26,7 @@ import ishiharaTest from '../modules/retina_ishihara.js';
 import pelliRobson from '../modules/retina_pelli_robson.js';
 
 // ----- Near vision modules -----
-import nearLogmarModule   from '../modules/near_logmar.js';
 import nearNpointModule   from '../modules/near_npoint.js';
-import nearLeaModule      from '../modules/near_lea.js';
 
 // ----- Neuro-ophthalmology modules -----
 import neuroOknModule from '../modules/neuro_okn.js';
@@ -246,7 +237,6 @@ window.__comboResults = {};
  */
 const TEST_DISTANCE_GROUPS = {
   // ----- Nhìn Xa -----
-  'far-vision': 'FAR',
   'far-vision-etdrs': 'FAR',
   'far-vision-snellen': 'FAR',
   'far-vision-lea': 'FAR',
@@ -279,7 +269,6 @@ const TEST_DISTANCE_GROUPS = {
  * chỉ dùng pxPerMm) sẽ KHÔNG hiển thị chip.
  */
 const DISTANCE_INDICATOR_IDS = new Set([
-  'far-vision',
   'far-vision-etdrs',
   'far-vision-snellen',
   'far-vision-lea',
@@ -719,22 +708,17 @@ function getTestModule(id) {
 // ================================================================
 
 // ----- Far‑vision sub‑modules (accordion) -----
-registerTestModule(etdrsChartFarVision);   // id: 'far-vision'
 registerTestModule(etdrsChart);            // id: 'far-vision-etdrs'
-registerTestModule(snellenChart);          // id: 'far-vision-snellen'
-registerTestModule(leaModule);             // id: 'far-vision-lea'
+registerTestModule(farVaChart);            // id: 'far-vision-snellen' (hợp nhất 7 bảng Xa)
+// Alias testId cũ → cùng engine (deep-link / EMR cũ đọc được 100%).
+farVaChart.aliases.forEach((id) => { testModules[id] = farVaChart; });
 
 // New standardised optotype modules
-registerTestModule(landoltCModule);        // id: 'far-vision-landolt'
-registerTestModule(tumblingEModule);       // id: 'far-vision-tumbling-e'
 registerTestModule(autoBcvaCrowdingModule); // id: 'far-vision-auto-bcva-crowding'
 registerTestModule(autoDistanceVaModule);    // id: 'far-vision-auto-distance-va'
 registerTestModule(autoNearVaModule);        // id: 'near-vision-auto-near-va'
-registerTestModule(numberChartModule);      // id: 'far-vision-numbers'
-registerTestModule(aucklandLogmar);         // id: 'far-vision-auckland'
 
 // ----- Other modules -----
-registerTestModule(hotvModule);            // id: 'far-vision-hotv'
 registerTestModule(worth4dot);             // id: 'binocular'
 registerTestModule(astigmatism);           // id: 'astigmatism'
 registerTestModule(stereoAnaglyphModule);  // id: 'binocular-stereo'
@@ -747,9 +731,10 @@ registerTestModule(pelliRobson);           // id: 'retina-pelli-robson'
 registerTestModule(autoContrastEModule);   // id: 'retina-auto-contrast-e'
 
 // ----- Near‑vision sub‑modules (accordion) -----
-registerTestModule(nearLogmarModule);      // id: 'near-vision-logmar'
+registerTestModule(nearVaChart);           // id: 'near-vision-logmar' (hợp nhất 2 bảng Gần)
+// Alias testId cũ → cùng engine.
+nearVaChart.aliases.forEach((id) => { testModules[id] = nearVaChart; });
 registerTestModule(nearNpointModule);      // id: 'near-vision-npoint'
-registerTestModule(nearLeaModule);         // id: 'near-vision-lea'
 
 // ----- Neuro‑ophthalmology sub‑modules (accordion) -----
 registerTestModule(redDesatModule);        // id: 'neuro-red-desat'
