@@ -112,11 +112,11 @@ const OPTO = {
   },
   lea: {
     label: 'LEA', short: 'LEA',
-    pool: Object.keys(LEA), perRow: 4, gapFar: 0.4, gapNear: 1, pyramid: true,
+    pool: Object.keys(LEA), perRow: 4, gapFar: 1, gapNear: 1, pyramid: true,
   },
   hotv: {
     label: 'HOTV', short: 'HOTV',
-    pool: Object.keys(HOTV), perRow: 4, gapFar: 0.3, gapNear: 1, pyramid: true,
+    pool: Object.keys(HOTV), perRow: 4, gapFar: 1, gapNear: 1, pyramid: true,
   },
   'tumbling-e': {
     label: 'Chữ E', short: 'Chữ E',
@@ -133,7 +133,7 @@ const OPTO = {
 };
 
 const FAR_OPTOTYPES = ['sloan', 'numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland'];
-const NEAR_OPTOTYPES = ['sloan', 'numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c'];
+const NEAR_OPTOTYPES = ['sloan', 'numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland'];
 
 // ================================================================
 //  Small helpers
@@ -587,7 +587,9 @@ function createVaChart(config) {
       const logmar = LOGMAR[this._levelIndex];
       const pxSize = this._pxSize(logmar);
       const showBars = this._crowdingBars;
-      const margin = showBars ? pxSize * 2.5 : pxSize * 0.3;
+      // PEDIG ATS / Flom: gap edge-to-edge 0.5H (2.5 MAR), thanh dày 0.2H,
+      // dài 1.0H. Margin 0.8H đủ chứa thanh ngoài cùng (0.5H + 0.2H).
+      const margin = showBars ? pxSize * 0.8 : pxSize * 0.3;
       const viewSize = pxSize + margin * 2;
       const key = (this._rows[this._levelIndex] || [])[0] || OPTO[this._optotype].pool[0];
       const meta = glyphMeta(isFar, this._optotype, key);
@@ -598,17 +600,17 @@ function createVaChart(config) {
       parts.push(`<svg class="va-chart-single" viewBox="0 0 ${num(viewSize)} ${num(viewSize)}" width="${num(viewSize)}" height="${num(viewSize)}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">`);
 
       if (showBars) {
-        const barThickness = pxSize / 12;
-        const gap = pxSize;
-        const barLength = pxSize * 1.2;
-        // Bug fix: ký tự đặt tại (margin, margin) — góc trên-trái của vùng nội
-        // dung, không phải tâm SVG. Các thanh crowding bám đúng tâm ký tự.
+        const barThickness = pxSize * 0.2;
+        const gap = pxSize * 0.5;
+        const barLength = pxSize * 1.0;
+        // Ký tự đặt tại (margin, margin) — góc trên-trái vùng nội dung.
+        // Top/bottom nằm ngang; left/right là thanh DỌC song song cạnh chữ.
         const cx = margin;
         const cy = margin;
         parts.push(`<rect class="va-crowding-bar" data-bar="top" x="${num(cx + (pxSize - barLength) / 2)}" y="${num(cy - gap - barThickness)}" width="${num(barLength)}" height="${num(barThickness)}" fill="#000"/>`);
         parts.push(`<rect class="va-crowding-bar" data-bar="bottom" x="${num(cx + (pxSize - barLength) / 2)}" y="${num(cy + pxSize + gap)}" width="${num(barLength)}" height="${num(barThickness)}" fill="#000"/>`);
-        parts.push(`<rect class="va-crowding-bar" data-bar="left" x="${num(cx - gap - barLength)}" y="${num(cy + (pxSize - barThickness) / 2)}" width="${num(barLength)}" height="${num(barThickness)}" fill="#000"/>`);
-        parts.push(`<rect class="va-crowding-bar" data-bar="right" x="${num(cx + pxSize + gap)}" y="${num(cy + (pxSize - barThickness) / 2)}" width="${num(barLength)}" height="${num(barThickness)}" fill="#000"/>`);
+        parts.push(`<rect class="va-crowding-bar" data-bar="left" x="${num(cx - gap - barThickness)}" y="${num(cy + (pxSize - barLength) / 2)}" width="${num(barThickness)}" height="${num(barLength)}" fill="#000"/>`);
+        parts.push(`<rect class="va-crowding-bar" data-bar="right" x="${num(cx + pxSize + gap)}" y="${num(cy + (pxSize - barLength) / 2)}" width="${num(barThickness)}" height="${num(barLength)}" fill="#000"/>`);
       }
 
       const inner = rotateInner(meta.inner, this._optotype, orientation, meta.base);
@@ -679,7 +681,7 @@ function createVaChart(config) {
 
       const optButtons = OPTOTYPES.map((key) => `
         <button type="button" class="va-toolbar-btn${key === this._optotype ? ' is-active' : ''}"
-          data-action="opt-${key}" aria-pressed="${key === this._optotype}" title="${OPTO[key].label}">
+          data-action="opt-${key}" aria-pressed="${key === this._optotype}" title="${OPTO[key].label} · Đổi bộ ký tự (O)">
           ${OPTO[key].short}
         </button>
       `).join('');
@@ -836,6 +838,20 @@ function createVaChart(config) {
         }
       });
 
+      // Phím O: đổi bộ ký tự (giữ nguyên mức LogMAR + kiểu hiển thị nếu hỗ trợ).
+      if (!this._keyHandlerBound) {
+        this._keyHandlerBound = true;
+        document.addEventListener('keydown', (e) => {
+          if (!this._isActive()) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          const t = e.target;
+          if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+          if (e.key !== 'o' && e.key !== 'O') return;
+          e.preventDefault();
+          this._cycleOptotype();
+        });
+      }
+
       // Space khi focus còn trên nút toolbar: đảo chữ thay vì kích lại nút.
       board.addEventListener('keydown', (e) => {
         if (!this._isActive()) return;
@@ -870,6 +886,18 @@ function createVaChart(config) {
       return this.render(this._currentStep());
     },
 
+    /** Chuyển sang bộ ký tự kế tiếp (cùng thứ tự nút toolbar), giữ mức LogMAR. */
+    _cycleOptotype() {
+      const idx = OPTOTYPES.indexOf(this._optotype);
+      const key = OPTOTYPES[(idx + 1) % OPTOTYPES.length];
+      if (!OPTO[key]) return;
+      this._optotype = key;
+      this._layout = this._fallbackLayout(key, this._layout);
+      this._syncLayoutSteps();
+      this._generateRows();
+      return this.render(this._currentStep());
+    },
+
     /** Reset trạng thái khi sang phiên mới. */
     reset() {
       this._optotype = DEFAULT_OPTOTYPE;
@@ -899,7 +927,7 @@ function createVaChart(config) {
 const farVaChart = createVaChart({
   distance: 'FAR',
   id: 'far-vision-snellen',
-  label: 'Snellen / Bảng Thị lực Xa',
+  label: 'Bảng thị lực xa',
   optotypes: FAR_OPTOTYPES,
   defaultOptotype: 'sloan',
   defaultLayout: DISPLAY_MODE.ROW,
@@ -916,7 +944,7 @@ const farVaChart = createVaChart({
 const nearVaChart = createVaChart({
   distance: 'NEAR',
   id: 'near-vision-logmar',
-  label: 'LogMAR Gần 40 cm',
+  label: 'Bảng thị lực gần',
   optotypes: NEAR_OPTOTYPES,
   defaultOptotype: 'sloan',
   defaultLayout: DISPLAY_MODE.FULL,

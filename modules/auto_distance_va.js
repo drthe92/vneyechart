@@ -56,11 +56,13 @@ function rotateE(orientation) {
 }
 
 function crowdingBars() {
+  // PEDIG ATS / Flom trên lưới 5×5: gap 0.5H (2.5 đơn vị), dày 0.2H (1),
+  // dài 1.0H (5). Left/right là thanh DỌC; top/bottom nằm ngang.
   return `
-    <rect x="-1"   y="0"    width="0.5" height="5" fill="#000000"/>
-    <rect x="5.5"  y="0"    width="0.5" height="5" fill="#000000"/>
-    <rect x="0"    y="-1"   width="5"   height="0.5" fill="#000000"/>
-    <rect x="0"    y="5.5"  width="5"   height="0.5" fill="#000000"/>
+    <rect x="-3.5" y="0"    width="1" height="5" fill="#000000"/>
+    <rect x="7.5"  y="0"    width="1" height="5" fill="#000000"/>
+    <rect x="0"    y="-3.5" width="5" height="1" fill="#000000"/>
+    <rect x="0"    y="7.5"  width="5" height="1" fill="#000000"/>
   `;
 }
 
@@ -264,11 +266,11 @@ const autoDistanceVaModule = {
 
     const logmarDisplay = typeof this._currentLogmar === 'number' ? this._currentLogmar.toFixed(2) : String(this._currentLogmar);
     const pxSize = getOptotypeSize(this._currentLogmar, calib);
-    // Bù trừ tỷ lệ viewBox (7 đơn vị) so với optotype (5 đơn vị)
-    const svgPxSize = pxSize * (7 / 5);
+    // Lưới 5×5 + 4 thanh: viewBox 12 đơn vị, chữ E vẫn đúng pxSize vật lý.
+    const svgPxSize = pxSize * (12 / 5);
 
     const svg = `
-      <svg viewBox="-1 -1 7 7" width="${svgPxSize}" height="${svgPxSize}" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="-3.5 -3.5 12 12" width="${svgPxSize}" height="${svgPxSize}" xmlns="http://www.w3.org/2000/svg">
         ${crowdingBars()}
         ${rotateE(this._orientation)}
       </svg>`;

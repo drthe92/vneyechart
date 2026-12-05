@@ -59,11 +59,13 @@ function rotateE(orientation) {
 }
 
 function crowdingBars() {
+  // PEDIG ATS / Flom trên lưới 5×5: gap 0.5H (2.5 đơn vị), dày 0.2H (1),
+  // dài 1.0H (5). Left/right là thanh DỌC; top/bottom nằm ngang.
   return `
-    <rect x="-1"   y="0"    width="0.5" height="5" fill="#000000"/>
-    <rect x="5.5"  y="0"    width="0.5" height="5" fill="#000000"/>
-    <rect x="0"    y="-1"   width="5"   height="0.5" fill="#000000"/>
-    <rect x="0"    y="5.5"  width="5"   height="0.5" fill="#000000"/>
+    <rect x="-3.5" y="0"    width="1" height="5" fill="#000000"/>
+    <rect x="7.5"  y="0"    width="1" height="5" fill="#000000"/>
+    <rect x="0"    y="-3.5" width="5" height="1" fill="#000000"/>
+    <rect x="0"    y="7.5"  width="5" height="1" fill="#000000"/>
   `;
 }
 
@@ -127,7 +129,8 @@ const autoBcvaCrowdingModule = {
       </div>
     `;
     const btn = board.querySelector('#bcva-start-btn');
-    if (btn) btn.addEventListener('click', () => this._startTest());
+    // Giống phím Enter: luôn qua màn hình nhắc che mắt OD trước khi đo.
+    if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
   },
 
   _renderPrepScreen(eye) {
@@ -178,15 +181,40 @@ const autoBcvaCrowdingModule = {
   },
 
   _startPhase2() {
+    const p1 = this._logmarPhase1 === '> 1.0'
+      ? MAX_LOGMAR
+      : Number(this._logmarPhase1);
+    // Phase 2 CHỈ chạy khi P1 >= 0.20 (giữ MIN_LOGMAR = 0.0): target
+    // P1 - 0.20 luôn >= 0.0 nên không còn ngưỡng dưới 0 gây treo vô hạn.
+    if (!Number.isFinite(p1) || p1 < 0.2) {
+      this._logmarPhase2 = null;
+      this._finishCurrentEye();
+      return;
+    }
     this._phase = 2;
-    let startLogmar = this._logmarPhase1 === '> 1.0' ? MAX_LOGMAR : Math.max(MIN_LOGMAR, Math.min(MAX_LOGMAR, this._currentLogmar));
-    this._resetPhase2State(startLogmar);
+    this._resetPhase2State(Math.max(MIN_LOGMAR, Math.min(MAX_LOGMAR, p1)));
     this._nextTrial();
   },
 
+  /** Chênh P1 - P2 để kết luận Crowding; P1 < 0.20 chắc chắn âm tính. */
+  _computeCrowding(p1, p2) {
+    const n1 = p1 === '> 1.0' ? MAX_LOGMAR : parseFloat(p1);
+    const n2 = p2 === null || p2 === undefined
+      ? null
+      : parseFloat(String(p2).replace(/[≤<>=]/g, '').trim());
+    if (Number.isFinite(n1) && Number.isFinite(n2)) {
+      return roundLogmar(n1 - n2) >= 0.2 ? 'DƯƠNG TÍNH' : 'ÂM TÍNH';
+    }
+    // Không chạy Phase 2 vì P1 < 0.20: chênh tối đa < 0.20 → âm tính.
+    if (Number.isFinite(n1) && n1 < 0.2) return 'ÂM TÍNH';
+    return 'N/A';
+  },
+
   _finishCurrentEye() {
-    this._results[this._currentEye].p1 = this._logmarPhase1;
-    this._results[this._currentEye].p2 = this._logmarPhase2;
+    const eye = this._currentEye;
+    this._results[eye].p1 = this._logmarPhase1;
+    this._results[eye].p2 = this._logmarPhase2;
+    this._results[eye].crowding = this._computeCrowding(this._logmarPhase1, this._logmarPhase2);
 
     if (this._currentEye === 'OD') {
       this._currentEye = 'OS';
@@ -207,8 +235,8 @@ const autoBcvaCrowdingModule = {
 
     function parseLogmar(val) {
       if (typeof val === 'string') {
-        if (val.startsWith('>')) return MAX_LOGMAR;
-        const parsed = parseFloat(val);
+        if (val.trim().startsWith('>')) return MAX_LOGMAR;
+        const parsed = parseFloat(val.replace(/[≤<>=]/g, '').trim());
         return isNaN(parsed) ? null : parsed;
       }
       return typeof val === 'number' ? val : null;
@@ -222,19 +250,22 @@ const autoBcvaCrowdingModule = {
     const odDiff = (odP1Num !== null && odP2Num !== null) ? roundLogmar(odP1Num - odP2Num) : null;
     const osDiff = (osP1Num !== null && osP2Num !== null) ? roundLogmar(osP1Num - osP2Num) : null;
 
-    function buildConclusion(p1, p2, diff) {
+    function buildConclusion(p1, p2, diff, crowding) {
       let phaseStr = `Phase 1: [${formatLogmar(p1)}] LogMAR`;
       phaseStr += p2 !== null && p2 !== undefined ? ` | Phase 2: [${formatLogmar(p2)}] LogMAR` : ` | Phase 2: N/A`;
-      phaseStr += diff !== null ? ` | Crowding: ${diff >= 0.2 ? 'DƯƠNG TÍNH' : 'ÂM TÍNH'}` : ` | Crowding: N/A`;
+      phaseStr += diff !== null || crowding ? ` | Crowding: ${crowding || (diff >= 0.2 ? 'DƯƠNG TÍNH' : 'ÂM TÍNH')}` : ` | Crowding: N/A`;
       return phaseStr;
     }
+
+    const odCrowding = this._results.OD.crowding;
+    const osCrowding = this._results.OS.crowding;
 
     const payload = {
       test_type: 'Auto BCVA (Crowding Eval)',
       is_manual_entry: false,
       clinical_metrics: {
-        'OD (Mắt phải)': buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff),
-        'OS (Mắt trái)': buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff)
+        'OD (Mắt phải)': buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff, odCrowding),
+        'OS (Mắt trái)': buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff, osCrowding)
       }
     };
 
@@ -245,8 +276,8 @@ const autoBcvaCrowdingModule = {
     board.innerHTML = `
       <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;text-align:center;">
         <h2 style="color:#111;">✅ Hoàn thành bài test</h2>
-        <p><strong>OD:</strong> ${buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff)}</p>
-        <p><strong>OS:</strong> ${buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff)}</p>
+        <p><strong>OD:</strong> ${buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff, odCrowding)}</p>
+        <p><strong>OS:</strong> ${buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff, osCrowding)}</p>
       </div>
     `;
   },
@@ -276,11 +307,11 @@ const autoBcvaCrowdingModule = {
     const logmarDisplay = typeof this._currentLogmar === 'number' ? this._currentLogmar.toFixed(2) : String(this._currentLogmar);
     const pxSize = getOptotypeSize(this._currentLogmar, calib);
     const showBars = this._phase === 1;
-    // Bù trừ tỷ lệ viewBox (7 đơn vị) so với optotype (5 đơn vị)
-    const svgPxSize = pxSize * (7 / 5);
+    // Lưới 5×5 + 4 thanh: viewBox 12 đơn vị, chữ E vẫn đúng pxSize vật lý.
+    const svgPxSize = pxSize * (12 / 5);
 
     const svg = `
-      <svg viewBox="-1 -1 7 7" width="${svgPxSize}" height="${svgPxSize}" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="-3.5 -3.5 12 12" width="${svgPxSize}" height="${svgPxSize}" xmlns="http://www.w3.org/2000/svg">
         ${showBars ? crowdingBars() : ''}
         ${rotateE(this._orientation)}
       </svg>`;
@@ -346,7 +377,7 @@ const autoBcvaCrowdingModule = {
           } else {
             const threshold = roundLogmar(logmarPresented + this._stepSize);
             this._logmarPhase1 = threshold;
-            if (this._logmarPhase1 > 0.1) {
+            if (this._logmarPhase1 >= 0.2) {
               this._startPhase2();
             } else {
               this._logmarPhase2 = null;
@@ -370,15 +401,31 @@ const autoBcvaCrowdingModule = {
     else if (this._phase === 2) {
       if (this._phase2Positive || this._phase2Negative) return;
 
+      const atTarget = logmarPresented <= this._phase2Target + 1e-9;
+
       if (correct) {
-        if (!this._firstMistakeMade) {
-          this._currentLogmar = roundLogmar(this._currentLogmar - this._stepSize);
-          this._currentLogmar = Math.max(MIN_LOGMAR, Math.min(MAX_LOGMAR, this._currentLogmar));
+        if (atTarget) {
+          // Phải trả lời ĐÚNG 3 lần tại chính mức đích mới chốt dương tính
+          // (giống tiêu chí xác nhận 0.0 ở Phase 1), tránh đoán 4AFC may mắn.
+          this._consecutiveCorrect++;
+          if (this._consecutiveCorrect >= 3) {
+            this._phase2Positive = true;
+            this._logmarPhase2 = `≤ ${this._phase2Target.toFixed(2)}`;
+            this._finishCurrentEye();
+            return;
+          }
+        } else if (!this._firstMistakeMade) {
+          this._currentLogmar = Math.max(
+            this._phase2Target,
+            roundLogmar(this._currentLogmar - this._stepSize)
+          );
         } else {
           this._consecutiveCorrect++;
           if (this._consecutiveCorrect === 3) {
-            this._currentLogmar = roundLogmar(this._currentLogmar - this._stepSize);
-            this._currentLogmar = Math.max(MIN_LOGMAR, Math.min(MAX_LOGMAR, this._currentLogmar));
+            this._currentLogmar = Math.max(
+              this._phase2Target,
+              roundLogmar(this._currentLogmar - this._stepSize)
+            );
             this._consecutiveCorrect = 0;
           }
         }
@@ -396,13 +443,6 @@ const autoBcvaCrowdingModule = {
         this._firstMistakeMade = true;
         this._currentLogmar = Math.min(MAX_LOGMAR, roundLogmar(this._currentLogmar + this._stepSize));
         this._consecutiveCorrect = 0;
-      }
-
-      if (this._currentLogmar <= this._phase2Target) {
-        this._phase2Positive = true;
-        this._logmarPhase2 = this._currentLogmar;
-        this._finishCurrentEye();
-        return;
       }
 
       this._nextTrial();

@@ -873,6 +873,29 @@ if (nmEl) nmEl.disabled = false;
             return isNaN(n) ? null : n;
         };
 
+        // Auto BCVA (Crowding Eval): metric dạng
+        // "Phase 1: [0.30] LogMAR | Phase 2: [≤ 0.10] LogMAR | Crowding: DƯƠNG TÍNH"
+        if (/crowding|auto bcva/.test(type)) {
+            const rows = Object.entries(metrics).map(([k, v]) => {
+                const s = String(v);
+                const st = s.match(/Crowding:\s*(DƯƠNG TÍNH|ÂM TÍNH)/i);
+                const p1 = s.match(/Phase\s*1\s*[:=]\s*\[?\s*([^\]|]+)/i);
+                return {
+                    eye: String(k),
+                    status: st ? st[1].toUpperCase() : '',
+                    p1: p1 ? p1[1].trim() : '',
+                };
+            });
+            const detail = (list) => list
+                .map((r) => `${r.eye}${r.p1 ? ` (P1 ${r.p1})` : ''}`)
+                .join('; ');
+            const positive = rows.filter((r) => r.status.includes('DƯƠNG'));
+            const negative = rows.filter((r) => r.status.includes('ÂM'));
+            if (positive.length) return `Có hiệu ứng đám đông (Crowding +): ${detail(positive)}`;
+            if (negative.length) return `Không có hiệu ứng đám đông (Crowding −): ${detail(negative)}`;
+            return 'Chưa đủ dữ liệu để nhận định Crowding';
+        }
+
         // Thị lực (ETDRS, Snellen, LogMAR, Auto VA, Near VA...)
         if (/etdrs|snellen|logmar|visual acuity|auto distance va|auto near va|near lea|hotv|numbers|tumbling|landolt|auckland|lea/.test(type)) {
             const logmar = num(find(['logmar', 'thị lực logmar']));
@@ -1975,16 +1998,24 @@ if (nmEl) nmEl.disabled = false;
      */
     function _extractODOS(metrics) {
         let od = null, os = null;
+        // Auto BCVA (Crowding Eval) lưu dạng "Phase 1: [0.30] LogMAR | ...":
+        // parseFloat thẳng sẽ ra NaN — đọc riêng giá trị Phase 1 (thị lực có
+        // crowding), vẫn tương thích ngược với metric số/chuỗi cũ.
+        const parseMetric = (v) => {
+            if (typeof v === 'number') return isFinite(v) ? v : null;
+            if (v == null) return null;
+            const s = String(v);
+            const m = s.match(/Phase\s*1\s*[:=]\s*\[?\s*(>?\s*-?\d+(?:\.\d+)?)/i);
+            if (m) {
+                const n = parseFloat(m[1].replace(/[^0-9.-]/g, ''));
+                if (!isNaN(n)) return m[1].trim().startsWith('>') ? Math.max(n, 1) : n;
+            }
+            const n = parseFloat(s);
+            return isNaN(n) ? null : n;
+        };
         for (const [k, v] of Object.entries(metrics || {})) {
             const ku = String(k).toUpperCase();
-            let num = null;
-            if (typeof v === 'number') {
-                num = isFinite(v) ? v : null;
-            } else if (v != null) {
-                // LogMAR 0.00 (20/20) là giá trị hợp lệ — không được nuốt thành null.
-                const n = parseFloat(String(v));
-                num = isNaN(n) ? null : n;
-            }
+            const num = parseMetric(v);
             if (num === null) continue;
             if (ku.includes('OD') || ku.includes('MẮT PHẢI')) od = num;
             else if (ku.includes('OS') || ku.includes('MẮT TRÁI')) os = num;
@@ -4367,6 +4398,14 @@ document.addEventListener('click', function(e) {
          */
         getCurrentExam() {
             return window.__currentExam;
+        },
+
+        /**
+         * Nhận định lâm sàng tham chiếu (read-only) cho một kết quả test.
+         * Dùng cho báo cáo/PDF và kiểm thử; không ghi dữ liệu.
+         */
+        getClinicalInterpretation(result) {
+            return getClinicalInterpretation(result);
         },
 
         /**

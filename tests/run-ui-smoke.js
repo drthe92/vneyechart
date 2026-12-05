@@ -2139,19 +2139,24 @@ async function dismissCalibrationGate(page) {
     const vaMenu = await page.evaluate(() => {
       const ids = ['far-vision-numbers', 'far-vision-lea', 'far-vision-landolt',
         'far-vision-tumbling-e', 'far-vision-hotv', 'far-vision-auckland', 'near-vision-lea'];
+      const labelOf = (id) => (document.querySelector(`[data-test="${id}"] .menu-item-label`)?.textContent || '').trim();
       return {
         count: document.querySelectorAll('.menu-item').length,
         vaItems: Array.from(document.querySelectorAll('.menu-item'))
           .filter((el) => el.dataset.group === 'far-vision' || el.dataset.group === 'near-vision')
           .map((el) => el.dataset.test),
         aliasesOk: ids.every((id) => !!window.__getTestModule(id)),
+        farLabel: labelOf('far-vision-snellen'),
+        nearLabel: labelOf('near-vision-logmar'),
       };
     });
     // 25 mục (không phải 24) vì Auto Distance/Near VA CHƯA gộp theo quyết định
     // 04/12; 7 mục thị lực thủ công đã gộp đúng (10 Xa + 4 Gần → 4 Xa + 3 Gần).
-    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 25 menu, alias 7 testId cũ hoạt động',
-      vaMenu.count === 25 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk,
-      `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}`);
+    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 25 menu, tên mới, alias 7 testId cũ hoạt động',
+      vaMenu.count === 25 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk &&
+      vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
+      `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}, ` +
+      `labels=${vaMenu.farLabel}/${vaMenu.nearLabel}`);
 
     await openTest('far-vision-snellen');
     await page.waitForTimeout(500);
@@ -2274,7 +2279,7 @@ async function dismissCalibrationGate(page) {
       };
     });
     const nearOptResults = [];
-    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'sloan']) {
+    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan']) {
       await page.evaluate((k) => document.querySelector(`[data-action="opt-${k}"]`).click(), key);
       await page.waitForTimeout(450);
       nearOptResults.push(await page.evaluate((k) => {
@@ -2282,9 +2287,9 @@ async function dismissCalibrationGate(page) {
         return { key: k, opt: m._optotype, step: window.__state.stepIndex, level: m._levelIndex };
       }, key));
     }
-    check('Bảng Gần hợp nhất: 6 bộ optotype, giữ 3 chế độ + mức LogMAR, SVG pixel tuyệt đối',
+    check('Bảng Gần hợp nhất: 7 bộ optotype (có Auckland), giữ 3 chế độ + mức LogMAR, SVG pixel tuyệt đối',
       nearDefault.layout === 'full' && nearDefault.steps === 13 && nearDefault.stateSteps === 13 &&
-      nearDefault.optButtons === 6 && nearDefault.layoutButtons === 3 &&
+      nearDefault.optButtons === 7 && nearDefault.layoutButtons === 3 &&
       nearDefault.width > 0 && nearDefault.height > 0 &&
       nearOptResults.every((r) => r.opt === r.key && r.step === 4 && r.level === 4),
       `layout=${nearDefault.layout}, steps=${nearDefault.steps}, optBtns=${nearDefault.optButtons}, ${nearDefault.width}x${nearDefault.height}px, ` +
@@ -2620,6 +2625,283 @@ async function dismissCalibrationGate(page) {
       afterPyramidClick.part === 1 && afterPyramidClick.level === 8,
       `trước=${beforePyramidClick.layout}/hàng ${beforePyramidClick.level + 1}, ` +
       `sau=${afterPyramidClick.layout}/phần ${afterPyramidClick.part + 1}/hàng ${afterPyramidClick.level + 1}/dom=${afterPyramidClick.pyramidDom}`);
+
+    // ================================================================
+    // VA CHART v3 — PEDIG ATS/Flom, Phase 2, EMR, phím O, Auckland Gần
+    // ================================================================
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+
+    // (a) Bảng thủ công: 4 thanh crowding đúng PEDIG ATS / Flom.
+    await openTest('far-vision-snellen');
+    await vaSetLayout('single', 9);
+    const pediGeo = await page.evaluate(() => {
+      const svg = document.querySelector('.va-chart-single');
+      if (!svg) return { ok: false, reason: 'no svg' };
+      const width = parseFloat(svg.getAttribute('width'));
+      const px = width / 2.6;
+      const bars = {};
+      svg.querySelectorAll('.va-crowding-bar').forEach((r) => {
+        bars[r.dataset.bar] = {
+          x: parseFloat(r.getAttribute('x')), y: parseFloat(r.getAttribute('y')),
+          w: parseFloat(r.getAttribute('width')), h: parseFloat(r.getAttribute('height')),
+        };
+      });
+      const tr = svg.querySelector('.va-optotype-glyph')?.getAttribute('transform') || '';
+      const m = tr.match(/translate\(([\d.]+),\s*([\d.]+)\)/);
+      if (!m || Object.keys(bars).length !== 4) return { ok: false, width, bars };
+      const cx = parseFloat(m[1]);
+      const cy = parseFloat(m[2]);
+      const near = (a, b) => Math.abs(a - b) < 0.6;
+      return {
+        ok: near(bars.left.w, px * 0.2) && near(bars.left.h, px * 1.0) &&
+          near(bars.right.w, px * 0.2) && near(bars.right.h, px * 1.0) &&
+          near(bars.top.w, px * 1.0) && near(bars.top.h, px * 0.2) &&
+          near(bars.bottom.w, px * 1.0) && near(bars.bottom.h, px * 0.2) &&
+          near(cx - (bars.left.x + bars.left.w), px * 0.5) &&
+          near(bars.right.x - (cx + px), px * 0.5) &&
+          near(cy - (bars.top.y + bars.top.h), px * 0.5) &&
+          near(bars.bottom.y - (cy + px), px * 0.5) &&
+          near(width, px * 2.6) && bars.left.w < bars.left.h && bars.top.w > bars.top.h,
+        width, px, cx, cy, bars,
+      };
+    });
+    check('v3: Crowding bars bảng thủ công đúng PEDIG (gap 0.5H, dày 0.2H, dài 1.0H, khung 2.6H, left/right dọc)',
+      pediGeo.ok,
+      `H=${pediGeo.px?.toFixed(1)}px, view=${pediGeo.width?.toFixed(1)}, left=${pediGeo.bars?.left?.w}×${pediGeo.bars?.left?.h}, top=${pediGeo.bars?.top?.w}×${pediGeo.bars?.top?.h}`);
+
+    // (b) 3 module Auto: cùng bộ số PEDIG trên lưới 5×5, viewBox 12.
+    const autoGeo = [];
+    for (const id of ['far-vision-auto-distance-va', 'far-vision-auto-bcva-crowding', 'near-vision-auto-near-va']) {
+      await openTest(id);
+      autoGeo.push(await page.evaluate(async (tid) => {
+        const m = window.__getTestModule(tid);
+        m._startTest();
+        const svg = document.querySelector('#display-board svg');
+        if (!svg) return { id: tid, ok: false };
+        const vb = svg.getAttribute('viewBox');
+        const w = parseFloat(svg.getAttribute('width'));
+        const rects = Array.from(svg.querySelectorAll('rect')).map((r) => ({
+          x: parseFloat(r.getAttribute('x')), y: parseFloat(r.getAttribute('y')),
+          w: parseFloat(r.getAttribute('width')), h: parseFloat(r.getAttribute('height')),
+        }));
+        const { getOptotypeSize } = await import(new URL('js/calibration.js', location.href).href);
+        const cal = window.__calibrator || {};
+        const calib = { distanceM: cal.distanceM, ppi: cal.ppi > 0 ? cal.ppi : 96 };
+        const cc = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+        if (!isNaN(cc) && cc > 0) calib.ppi = cc * 25.4;
+        const px = getOptotypeSize(m._currentLogmar, calib);
+        const hit = (x, y, ww, hh) => rects.some((b) => b.x === x && b.y === y && b.w === ww && b.h === hh);
+        return {
+          id: tid, vb, w, px,
+          ok: vb === '-3.5 -3.5 12 12' && rects.length === 4 &&
+            hit(-3.5, 0, 1, 5) && hit(7.5, 0, 1, 5) &&
+            hit(0, -3.5, 5, 1) && hit(0, 7.5, 5, 1) &&
+            Math.abs(w - px * 12 / 5) < 0.5,
+        };
+      }, id));
+      await page.waitForTimeout(150);
+    }
+    check('v3: 3 module Auto dùng lưới 5×5 + viewBox 12 (gap 0.5H, dày 0.2H, dài 1.0H), E giữ đúng pxSize',
+      autoGeo.every((r) => r.ok),
+      autoGeo.map((r) => `${r.id.split('-').pop()}:${r.ok}/${r.vb}/${r.w?.toFixed(1)}px`).join(' | '));
+
+    // (c) Phase 2: chỉ chạy khi P1 ≥ 0.20; target không âm; cần đúng 3 lần tại đích.
+    await openTest('far-vision-auto-bcva-crowding');
+    const phase2 = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-auto-bcva-crowding');
+      const fresh = () => ({ OD: { p1: null, p2: null }, OS: { p1: null, p2: null } });
+
+      m._results = fresh();
+      m._currentEye = 'OD'; m._phase = 1; m._state = 'test_od';
+      m._logmarPhase1 = 0.15; m._logmarPhase2 = null;
+      m._startPhase2();
+      const low = {
+        phase: m._phase, p2: m._results.OD.p2, crowd: m._results.OD.crowding,
+        target: m._phase2Target, state: m._state,
+      };
+
+      m._results = fresh();
+      m._currentEye = 'OD'; m._phase = 1; m._state = 'test_od';
+      m._logmarPhase1 = 0.20; m._logmarPhase2 = null;
+      m._startPhase2();
+      const run = { phase: m._phase, target: m._phase2Target, current: m._currentLogmar };
+
+      m._currentLogmar = 0;
+      m._firstMistakeMade = false;
+      m._consecutiveCorrect = 0;
+      m._mistakesMap = {};
+      m._phase2Positive = false;
+      m._phase2Negative = false;
+      m._state = 'test_od';
+      m._handleResponse(true);
+      const one = { positive: m._phase2Positive, consec: m._consecutiveCorrect, p2: m._logmarPhase2 };
+      m._handleResponse(true);
+      m._handleResponse(true);
+      const three = {
+        positive: m._phase2Positive, p2: m._logmarPhase2,
+        crowd: m._results.OD.crowding, p1: m._results.OD.p1, state: m._state,
+      };
+      return { low, run, one, three };
+    });
+    check('v3: Phase 2 chỉ chạy khi P1 ≥ 0.20 (P1=0.15 dừng âm tính; P1=0.20 target 0.00, không treo)',
+      phase2.low.phase === 1 && phase2.low.p2 === null && phase2.low.crowd === 'ÂM TÍNH' &&
+      phase2.run.phase === 2 && phase2.run.target === 0 && phase2.run.current === 0.2,
+      `P1=0.15→phase ${phase2.low.phase}/p2=${phase2.low.p2}/${phase2.low.crowd}; ` +
+      `P1=0.20→phase ${phase2.run.phase}/target ${phase2.run.target}`);
+    check('v3: Phase 2 cần đúng 3 lần tại mức đích mới chốt DƯƠNG TÍNH, nhãn "≤ target"',
+      phase2.one.positive === false && phase2.one.consec === 1 && phase2.one.p2 === null &&
+      phase2.three.positive === true && phase2.three.p2 === '≤ 0.00' &&
+      phase2.three.crowd === 'DƯƠNG TÍNH' && phase2.three.state === 'prep_os',
+      `1 đúng→positive=${phase2.one.positive}/consec=${phase2.one.consec}; ` +
+      `3 đúng→${phase2.three.positive}/${phase2.three.p2}/${phase2.three.crowd}`);
+
+    // (d) Nút Bắt đầu Auto BCVA phải qua màn hình nhắc che mắt OD.
+    await page.evaluate(() => window.__getTestModule('far-vision-auto-bcva-crowding').render(0));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const btn = document.getElementById('bcva-start-btn');
+      if (btn) btn.click();
+    });
+    await page.waitForTimeout(300);
+    const prepGate = await page.evaluate(() => ({
+      state: window.__getTestModule('far-vision-auto-bcva-crowding')._state,
+      hasPrep: !!document.getElementById('bcva-prep-start-btn'),
+      text: (document.querySelector('.bcva-prep p')?.textContent || '').trim(),
+    }));
+    check('v3: nút Bắt đầu Auto BCVA qua màn hình che mắt OD (không vào test thẳng)',
+      prepGate.state === 'prep_od' && prepGate.hasPrep && /che mắt/i.test(prepGate.text),
+      `state=${prepGate.state}, prep=${prepGate.hasPrep}, text="${prepGate.text}"`);
+
+    // (e) LEA/HOTV nhìn xa: gap chữ = 1.0H như các bộ khác.
+    const gapRow = async (opt) => {
+      await openTest('far-vision-snellen');
+      return page.evaluate(async (k) => {
+        const m = window.__getTestModule('far-vision-snellen');
+        document.querySelector(`[data-action="opt-${k}"]`).click();
+        await new Promise((r) => setTimeout(r, 400));
+        const b = document.querySelector('[data-action="layout-row"]');
+        if (b && !b.disabled) b.click();
+        window.__state.stepIndex = 9;
+        await m.render(9);
+        const row = document.querySelector('.va-chart-row');
+        const svg = row?.querySelector('svg');
+        return {
+          opt: m._optotype, gap: parseFloat(row?.style.gap || 'NaN'),
+          px: parseFloat(svg?.getAttribute('width') || 'NaN'),
+          count: row?.querySelectorAll('svg').length || 0,
+        };
+      }, opt);
+    };
+    const leaGap = await gapRow('lea');
+    const hotvGap = await gapRow('hotv');
+    const gapRatio = (r) => r.gap / r.px;
+    check('v3: khoảng cách chữ LEA/HOTV nhìn xa = 1.0H (khớp các bộ khác)',
+      leaGap.count > 1 && hotvGap.count > 1 &&
+      Math.abs(gapRatio(leaGap) - 1) < 0.02 && Math.abs(gapRatio(hotvGap) - 1) < 0.02,
+      `LEA ${leaGap.gap?.toFixed(1)}/${leaGap.px?.toFixed(1)}=${gapRatio(leaGap).toFixed(2)}H, ` +
+      `HOTV ${hotvGap.gap?.toFixed(1)}/${hotvGap.px?.toFixed(1)}=${gapRatio(hotvGap).toFixed(2)}H`);
+
+    // (f) Phím O đổi đủ 7 bộ ký tự ở Xa + Gần, giữ nguyên LogMAR.
+    const cycleByKey = async (testId, step) => {
+      await page.evaluate(() => document.querySelector('.cc-modal-close')?.click());
+      await page.waitForTimeout(200);
+      await openTest(testId);
+      await page.evaluate(({ tid, st }) => {
+        const opt = document.querySelector('[data-action="opt-sloan"]');
+        if (opt) opt.click();
+      }, { tid: testId, st: step });
+      await page.waitForTimeout(350);
+      await page.evaluate(({ tid, st }) => {
+        window.__state.stepIndex = st;
+        return window.__getTestModule(tid).render(st);
+      }, { tid: testId, st: step });
+      await page.waitForTimeout(350);
+      const seq = [];
+      for (let i = 0; i < 7; i++) {
+        await page.keyboard.press('o');
+        await page.waitForTimeout(450);
+        seq.push(await page.evaluate((tid) => {
+          const m = window.__getTestModule(tid);
+          return {
+            opt: m._optotype, step: window.__state.stepIndex,
+            hud: (document.querySelector('[data-test="va-hud-optotype"]')?.textContent || '').trim(),
+          };
+        }, testId));
+      }
+      const titles = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-action^="opt-"]')).map((b) => b.getAttribute('title') || ''));
+      return { seq, titles };
+    };
+    const farCycle = await cycleByKey('far-vision-snellen', 9);
+    const nearCycle = await cycleByKey('near-vision-logmar', 6);
+    const expectFar = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
+    const expectNear = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
+    check('v3: phím O đổi đủ 7 bộ ký tự ở bảng Xa + Gần, giữ nguyên LogMAR, HUD cập nhật',
+      JSON.stringify(farCycle.seq.map((r) => r.opt)) === JSON.stringify(expectFar) &&
+      JSON.stringify(nearCycle.seq.map((r) => r.opt)) === JSON.stringify(expectNear) &&
+      farCycle.seq.every((r) => r.step === 9 && r.hud) &&
+      nearCycle.seq.every((r) => r.step === 6 && r.hud) &&
+      farCycle.titles.length === 7 && nearCycle.titles.length === 7 &&
+      farCycle.titles.every((t) => /\(O\)/.test(t)),
+      `Xa=${farCycle.seq.map((r) => `${r.opt}@${r.step}`).join(',')}, ` +
+      `Gần=${nearCycle.seq.map((r) => `${r.opt}@${r.step}`).join(',')}`);
+
+    // Auckland phải có trong bảng Gần (loader stroke-only như bảng Xa).
+    await page.evaluate(() => document.querySelector('[data-action="opt-auckland"]').click());
+    await page.waitForTimeout(700);
+    const nearAuckland = await page.evaluate(() => {
+      const m = window.__getTestModule('near-vision-logmar');
+      return {
+        opt: m._optotype,
+        paths: document.querySelectorAll('.va-chart-stage svg path').length,
+        step: window.__state.stepIndex,
+      };
+    });
+    check('v3: Auckland có trong bảng Gần (đủ 7 bộ), giữ nguyên mức LogMAR',
+      nearAuckland.opt === 'auckland' && nearAuckland.paths > 0 && nearAuckland.step === 6,
+      `opt=${nearAuckland.opt}, paths=${nearAuckland.paths}, step=${nearAuckland.step}`);
+
+    // (g) EMR: Auto BCVA (Crowding Eval) đọc được Phase 1 + Crowding.
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      document.dispatchEvent(new CustomEvent('visionTestCompleted', {
+        detail: {
+          test_type: 'Auto BCVA (Crowding Eval)',
+          is_manual_entry: false,
+          clinical_metrics: {
+            'OD (Mắt phải)': 'Phase 1: [0.30] LogMAR | Phase 2: [≤ 0.10] LogMAR | Crowding: DƯƠNG TÍNH',
+            'OS (Mắt trái)': 'Phase 1: [0.50] LogMAR | Phase 2: N/A | Crowding: N/A',
+          },
+        },
+        bubbles: true,
+      }));
+    });
+    await page.waitForTimeout(800);
+    const emrBcva = await page.evaluate(() => {
+      const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+      const entry = sessions.find((s) => s && s.patientId === 'SMOKE_LOCAL');
+      const recs = (entry && Array.isArray(entry.therapy_records) ? entry.therapy_records : [])
+        .filter((r) => r && r.test_id === 'far-vision-auto-bcva-crowding');
+      const rec = recs[recs.length - 1];
+      const interp = window.examSessionManager.getClinicalInterpretation({
+        test_type: 'Auto BCVA (Crowding Eval)',
+        clinical_metrics: {
+          'OD (Mắt phải)': 'Phase 1: [0.30] LogMAR | Phase 2: [≤ 0.10] LogMAR | Crowding: DƯƠNG TÍNH',
+          'OS (Mắt trái)': 'Phase 1: [0.50] LogMAR | Phase 2: N/A | Crowding: N/A',
+        },
+      });
+      return {
+        has: !!rec,
+        od: rec?.metrics?.customData?.['OD (Mắt phải)'],
+        os: rec?.metrics?.customData?.['OS (Mắt trái)'],
+        interp,
+      };
+    });
+    check('v3: EMR Auto BCVA đọc Phase 1 + Crowding (Dashboard có số, nhận định không "—")',
+      emrBcva.has && emrBcva.od === 0.3 && emrBcva.os === 0.5 &&
+      emrBcva.interp && emrBcva.interp !== '—' && /DƯƠNG TÍNH|Crowding \+/.test(emrBcva.interp),
+      `has=${emrBcva.has}, OD=${emrBcva.od}, OS=${emrBcva.os}, interp="${emrBcva.interp}"`);
 
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
