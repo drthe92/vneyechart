@@ -967,6 +967,91 @@ async function dismissCalibrationGate(page) {
     await page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
     await page.waitForTimeout(800);
 
+    // ================================================================
+    // Dynamic vergence distance — Hợp thị động đo Nhìn Gần 0.4m,
+    // không được kế thừa mặc định FAR 4m (prism→mm sai 10 lần).
+    // ================================================================
+    await openTest('dynamic-vergence');
+    const dvNear = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('dynamic-vergence');
+      return {
+        active: cal.distanceM,
+        rendered: !!mod && !!document.getElementById('dv-sidebar'),
+        sidebar: (document.getElementById('dv-sidebar')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      };
+    });
+    check('Dynamic vergence distance: mở Hợp thị động → distanceM = 0.4m (Nhìn Gần)',
+      Math.abs(dvNear.active - 0.4) < 1e-6 && dvNear.rendered,
+      `active=${dvNear.active}m, rendered=${dvNear.rendered}`);
+    check('Dynamic vergence distance: HUD hiển thị khoảng cách 0.4m',
+      /Khoảng cách:\s*0\.4m/.test(dvNear.sidebar),
+      `sidebar="${dvNear.sidebar.slice(0, 120)}"`);
+
+    const dvPrism = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._currentPrism = 10;
+      mod._direction = 'BO';
+      mod._updateLayers();
+      mod._updateHUD();
+      const tx = (el) => {
+        const m = /translateX\((-?[\d.]+)px\)/.exec(el?.style.transform || '');
+        return m ? parseFloat(m[1]) : NaN;
+      };
+      const redX = tx(mod._redLayer);
+      const cyanX = tx(mod._cyanLayer);
+      const pxPerMm = cal.pxPerMm > 0 ? cal.pxPerMm : NaN;
+      const totalMm = (Math.abs(redX) + Math.abs(cyanX)) / pxPerMm;
+      return {
+        active: cal.distanceM, redX, cyanX, pxPerMm, totalMm,
+        prismLabel: (document.getElementById('dv-prism-val')?.textContent || '').trim(),
+      };
+    });
+    check('Dynamic vergence distance: prism 10Δ tại 0.4m → độ lệch 40mm (không phải 400mm)',
+      Math.abs(dvPrism.totalMm - 40) < 0.01 && dvPrism.totalMm < 100 &&
+      dvPrism.prismLabel === '10Δ',
+      `distance=${dvPrism.active}m, translate=${dvPrism.redX}/${dvPrism.cyanX}px, pxPerMm=${dvPrism.pxPerMm}, deviation=${dvPrism.totalMm?.toFixed(2)}mm, label=${dvPrism.prismLabel}`);
+    check('Dynamic vergence distance: chip "Đo tại" hiển thị cự ly gần 0.4m',
+      /Đo tại:\s*0\.4\s*m/.test(dvNear.chip),
+      `chip="${dvNear.chip}"`);
+
+    const dvEmr = await page.evaluate(() => {
+      window.__dvCaps = [];
+      if (!window.__dvListenerBound) {
+        window.__dvListenerBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.test_type === 'Dynamic_Fusional_Vergence') {
+            window.__dvCaps.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._results = { blur: 10, break: 12, recovery: 11 };
+      mod._stepIndex = 3;
+      mod._dispatchResult();
+      return window.__dvCaps[0] || null;
+    });
+    const dvSavedDistance = dvEmr?.clinical_metrics?.['Khoảng cách (m)'];
+    check('Dynamic vergence distance: payload EMR Dynamic_Fusional_Vergence ghi cự ly Nhìn Gần 0.4m (không phải 4m)',
+      !!dvEmr && Number(dvSavedDistance) === 0.4 &&
+      dvEmr.direction === 'BO' &&
+      dvEmr.clinical_metrics?.break === 12 &&
+      dvEmr.clinical_metrics?.recovery === 11,
+      `test_type=${dvEmr?.test_type}, distance=${dvSavedDistance}m, direction=${dvEmr?.direction}, metrics=${JSON.stringify(dvEmr?.clinical_metrics || {})}`);
+
+    await openTest('far-vision-etdrs');
+    const dvBackFar = await page.evaluate(() => ({
+      active: window.__calibrator.distanceM,
+      test: window.__state.currentTest,
+      chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+    }));
+    check('Dynamic vergence distance: mở lại bài Nhìn Xa → distanceM trở về 4m (không dính trạng thái)',
+      Math.abs(dvBackFar.active - 4) < 1e-6 && dvBackFar.test === 'far-vision-etdrs' &&
+      /4\s*m/.test(dvBackFar.chip),
+      `active=${dvBackFar.active}m, test=${dvBackFar.test}, chip="${dvBackFar.chip}"`);
+
     // Chuyển workspace Huấn luyện
     await page.evaluate(() => document.getElementById('workspace-toggle-btn').click());
     await page.waitForTimeout(1500);

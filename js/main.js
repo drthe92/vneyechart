@@ -260,13 +260,16 @@ const TEST_DISTANCE_GROUPS = {
   'near-vision-auto-near-va': 'NEAR',
   'neuro-okn': 'NEAR',
   'binocular-auto-stereo-random-dot': 'NEAR',
+  // Hợp thị động đo ở cự ly gần (40cm): độ lệch prism→mm tỷ lệ với distanceM,
+  // nên phải áp distanceNearM thay vì mặc định FAR 4m.
+  'dynamic-vergence': 'NEAR',
 };
 
 /**
- * Các bài test nhóm FAR CÓ ĐỌC biến khoảng cách
- * (window.__calibrator.distanceM) → đủ điều kiện hiển thị chip
- * "Đo tại: X m". Bài FAR nào không dùng khoảng cách (vd maddox-grid
- * chỉ dùng pxPerMm) sẽ KHÔNG hiển thị chip.
+ * Các bài test CÓ ĐỌC biến khoảng cách (window.__calibrator.distanceM) →
+ * đủ điều kiện hiển thị chip "Đo tại: X m". Bài nào không dùng khoảng cách
+ * (vd maddox-grid chỉ dùng pxPerMm) sẽ KHÔNG hiển thị chip. Gồm cả bài FAR
+ * lẫn bài NEAR đọc distanceM (dynamic-vergence).
  */
 const DISTANCE_INDICATOR_IDS = new Set([
   'far-vision-etdrs',
@@ -282,6 +285,9 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'retina-auto-contrast-e',
   'neuro-duochrome',
   'schober-heterophoria',
+  // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm) → hiện chip
+  // "Đo tại: 0.4 m" để bác sĩ thấy đúng cự ly đang dùng.
+  'dynamic-vergence',
 ]);
 
 /**

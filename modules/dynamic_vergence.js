@@ -302,10 +302,15 @@ const dynamicVergence = {
   },
 
   _dispatchResult() {
+    const cal = window.__calibrator;
+    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
     const payload = {
       test_type: 'Dynamic_Fusional_Vergence',
       direction: this._direction,
       clinical_metrics: {
+        // Ghi rõ cự ly đã dùng để tính prism→mm (bài đo Nhìn Gần, 0.4m).
+        // Trước đây payload không có khoảng cách nên báo cáo dễ hiểu nhầm là đo xa.
+        'Khoảng cách (m)': distanceM,
         blur: this._results.blur !== undefined ? this._results.blur : null,
         break: this._results.break !== undefined ? this._results.break : null,
         recovery: this._results.recovery !== undefined ? this._results.recovery : null
