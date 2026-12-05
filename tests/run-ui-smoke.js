@@ -2400,22 +2400,25 @@ async function dismissCalibrationGate(page) {
           .filter((el) => el.dataset.group === 'far-vision' || el.dataset.group === 'near-vision')
           .map((el) => el.dataset.test),
         aliasesOk: ids.every((id) => !!window.__getTestModule(id)),
-        farLabel: labelOf('far-vision-snellen'),
+        farLabel: labelOf('far-vision-unified'),
+        snellenLabel: labelOf('far-vision-snellen'),
         nearLabel: labelOf('near-vision-logmar'),
       };
     });
-    // 25 mục (không phải 24) vì Auto Distance/Near VA CHƯA gộp theo quyết định
-    // 04/12; 7 mục thị lực thủ công đã gộp đúng (10 Xa + 4 Gần → 4 Xa + 3 Gần).
-    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 26 menu (thêm D-15), tên mới, alias 7 testId cũ hoạt động',
-      vaMenu.count === 26 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk &&
+    // Tách Snellen thành module riêng → thêm 1 mục menu (Snellen) bên cạnh
+    // "Bảng thị lực xa" 6 bộ còn lại: 8 mục Xa/Gần, tổng 27 menu.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 8 mục Xa/Gần, 27 menu, alias cũ hoạt động',
+      vaMenu.count === 27 && vaMenu.vaItems.length === 8 && vaMenu.aliasesOk &&
+      vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
+      vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
       `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}, ` +
-      `labels=${vaMenu.farLabel}/${vaMenu.nearLabel}`);
+      `labels=${vaMenu.snellenLabel}/${vaMenu.farLabel}/${vaMenu.nearLabel}`);
 
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await page.waitForTimeout(500);
     const farDefault = await page.evaluate(() => {
-      const m = window.__getTestModule('far-vision-snellen');
+      const m = window.__getTestModule('far-vision-unified');
       const svgs = Array.from(document.querySelectorAll('#display-board svg'));
       return {
         layout: m._layout,
@@ -2424,27 +2427,30 @@ async function dismissCalibrationGate(page) {
         stateSteps: window.__state.steps.length,
         optButtons: document.querySelectorAll('[data-action^="opt-"]').length,
         layoutButtons: document.querySelectorAll('[data-action^="layout-"]').length,
+        pyramidButton: !!document.querySelector('[data-action="layout-pyramid"]'),
         pixelSvg: svgs.length > 0 && svgs.every((s) => parseFloat(s.getAttribute('width')) > 0 && parseFloat(s.getAttribute('height')) > 0),
       };
     });
-    check('Bảng Xa hợp nhất: mặc định mở 1 hàng (row), 7 bộ optotype, SVG pixel tuyệt đối',
-      farDefault.layout === 'row' && farDefault.optotype === 'sloan' &&
+    check('Bảng Xa hợp nhất: mặc định 1 hàng, 6 bộ (không Sloan), không còn layout kim tự tháp',
+      farDefault.layout === 'row' && farDefault.optotype === 'numbers' &&
       farDefault.steps === 14 && farDefault.stateSteps === 14 &&
-      farDefault.optButtons === 7 && farDefault.layoutButtons === 3 && farDefault.pixelSvg,
-      `layout=${farDefault.layout}, opt=${farDefault.optotype}, steps=${farDefault.steps}, optBtns=${farDefault.optButtons}, pixelSvg=${farDefault.pixelSvg}`);
+      farDefault.optButtons === 6 && farDefault.layoutButtons === 2 &&
+      !farDefault.pyramidButton && farDefault.pixelSvg,
+      `layout=${farDefault.layout}, opt=${farDefault.optotype}, steps=${farDefault.steps}, optBtns=${farDefault.optButtons}, ` +
+      `layoutBtns=${farDefault.layoutButtons}, pyramidBtn=${farDefault.pyramidButton}, pixelSvg=${farDefault.pixelSvg}`);
 
-    // Đổi đủ 7 bộ, giữ nguyên mức LogMAR (step 9 = 0.1).
+    // Đổi đủ 6 bộ còn lại, giữ nguyên mức LogMAR (step 9 = 0.1).
     await page.evaluate(() => {
       window.__state.stepIndex = 9;
-      return window.__getTestModule('far-vision-snellen').render(9);
+      return window.__getTestModule('far-vision-unified').render(9);
     });
     await page.waitForTimeout(500);
     const farOptResults = [];
-    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan']) {
+    for (const key of ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland']) {
       await page.evaluate((k) => document.querySelector(`[data-action="opt-${k}"]`).click(), key);
       await page.waitForTimeout(550);
       farOptResults.push(await page.evaluate((k) => {
-        const m = window.__getTestModule('far-vision-snellen');
+        const m = window.__getTestModule('far-vision-unified');
         const svgs = Array.from(document.querySelectorAll('#display-board svg'));
         return {
           key: k, opt: m._optotype, step: window.__state.stepIndex, level: m._levelIndex,
@@ -2452,62 +2458,39 @@ async function dismissCalibrationGate(page) {
         };
       }, key));
     }
-    check('Bảng Xa: đổi đủ 7 bộ optotype, giữ nguyên mức LogMAR 0.1, SVG pixel tuyệt đối',
+    check('Bảng Xa: đổi đủ 6 bộ optotype còn lại, giữ LogMAR 0.1, SVG pixel tuyệt đối',
       farOptResults.every((r) => r.opt === r.key && r.step === 9 && r.level === 9 && r.svg > 0 && r.pixelSvg),
       farOptResults.map((r) => `${r.key}:${r.opt}/${r.step}/${r.svg}svg`).join(' | '));
 
-    // 3 kiểu hiển thị RIÊNG BIỆT: pyramid (2 phần, 1000px), row (14 mức), single.
-    await page.evaluate(() => document.querySelector('[data-action="layout-pyramid"]').click());
-    await page.waitForTimeout(700);
-    await page.evaluate(() => {
-      window.__state.stepIndex = 0;
-      return window.__getTestModule('far-vision-snellen').render(0);
-    });
-    await page.waitForTimeout(500);
-    const farPyramid = await page.evaluate(() => {
-      const m = window.__getTestModule('far-vision-snellen');
-      const svg = document.querySelector('.va-chart-pyramid');
-      return {
-        layout: m._layout, steps: m.steps.length, stateSteps: window.__state.steps.length,
-        width: parseFloat(svg?.getAttribute('width')),
-        red: !!document.querySelector('.va-chart-pyramid line[stroke="#e53935"]'),
-      };
-    });
-    await page.evaluate(() => {
-      window.__state.stepIndex = 1;
-      return window.__getTestModule('far-vision-snellen').render(1);
-    });
-    await page.waitForTimeout(500);
-    farPyramid.blue = await page.evaluate(() =>
-      !!document.querySelector('.va-chart-pyramid line[stroke="#1e88e5"]'));
+    // 2 kiểu hiển thị của bảng Xa hợp nhất: row (14 mức) + single (1 chữ + Bars).
     await page.evaluate(() => document.querySelector('[data-action="layout-row"]').click());
     await page.waitForTimeout(600);
     const farRow = await page.evaluate(() => ({
-      layout: window.__getTestModule('far-vision-snellen')._layout,
+      layout: window.__getTestModule('far-vision-unified')._layout,
       steps: window.__state.steps.length,
       rowCount: document.querySelectorAll('.va-chart-row svg').length,
     }));
     await page.evaluate(() => document.querySelector('[data-action="layout-single"]').click());
     await page.waitForTimeout(600);
     const farSingle = await page.evaluate(() => ({
-      layout: window.__getTestModule('far-vision-snellen')._layout,
+      layout: window.__getTestModule('far-vision-unified')._layout,
       single: !!document.querySelector('.va-chart-single'),
       barsBtn: !!document.querySelector('[data-action="toggle-bars"]'),
       width: parseFloat(document.querySelector('.va-chart-single')?.getAttribute('width')),
+      pyramidDom: !!document.querySelector('.va-chart-pyramid'),
     }));
-    check('Bảng Xa: 3 kiểu hiển thị riêng (Snellen 2 phần 1000px + vạch đỏ/xanh / 1 hàng 14 mức / 1 chữ + Bars)',
-      farPyramid.layout === 'pyramid' && farPyramid.steps === 2 && farPyramid.stateSteps === 2 &&
-      farPyramid.width === 1000 && farPyramid.red && farPyramid.blue &&
+    check('Bảng Xa hợp nhất: chỉ còn 2 kiểu (1 hàng 14 mức / 1 chữ + Bars), không dựng kim tự tháp',
       farRow.layout === 'row' && farRow.steps === 14 && farRow.rowCount > 0 &&
-      farSingle.layout === 'single' && farSingle.single && farSingle.barsBtn && farSingle.width > 0,
-      `pyramid=${farPyramid.steps}muc/${farPyramid.width}px/red=${farPyramid.red}/blue=${farPyramid.blue}, row=${farRow.steps}/${farRow.rowCount}svg, single=${farSingle.width}px/bars=${farSingle.barsBtn}`);
+      farSingle.layout === 'single' && farSingle.single && farSingle.barsBtn &&
+      farSingle.width > 0 && !farSingle.pyramidDom,
+      `row=${farRow.steps}/${farRow.rowCount}svg, single=${farSingle.width}px/bars=${farSingle.barsBtn}/pyramid=${farSingle.pyramidDom}`);
 
     // Chữ E / Vòng C ở chế độ 1 ký tự phải xoay 4 hướng.
     await page.evaluate(() => document.querySelector('[data-action="opt-tumbling-e"]').click());
     await page.waitForTimeout(500);
     const farRotate = await page.evaluate(() => {
       const g = document.querySelector('.va-chart-single .va-optotype-glyph g');
-      return { layout: window.__getTestModule('far-vision-snellen')._layout, rotate: g ? g.getAttribute('transform') : '' };
+      return { layout: window.__getTestModule('far-vision-unified')._layout, rotate: g ? g.getAttribute('transform') : '' };
     });
     check('Bảng Xa: Chữ E ở chế độ 1 ký tự xoay theo 4 hướng',
       farRotate.layout === 'single' && /^rotate\((0|90|180|270),/.test(farRotate.rotate || ''),
@@ -2594,14 +2577,7 @@ async function dismissCalibrationGate(page) {
     // ---- Responsive 390×844: không tràn ngang, toolbar không đè nút menu ----
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
-    await openTest('far-vision-snellen');
-    await page.waitForTimeout(500);
-    await page.evaluate(() => {
-      const m = window.__getTestModule('far-vision-snellen');
-      if (m._optotype !== 'sloan') {
-        document.querySelector('[data-action="opt-sloan"]').click();
-      }
-    });
+    await openTest('far-vision-unified');
     await page.waitForTimeout(500);
     await page.evaluate(() => document.querySelector('[data-action="layout-row"]')?.click());
     await page.waitForTimeout(600);
@@ -2682,11 +2658,7 @@ async function dismissCalibrationGate(page) {
     });
     const vaSetLayout = async (layout, step) => {
       await page.evaluate(({ layout, step }) => {
-        const m = window.__getTestModule('far-vision-snellen');
-        if (m._optotype !== 'sloan') {
-          const opt = document.querySelector('[data-action="opt-sloan"]');
-          if (opt) opt.click();
-        }
+        const m = window.__getTestModule('far-vision-unified');
         const btn = document.querySelector(`[data-action="layout-${layout}"]`);
         if (btn && !btn.disabled) btn.click();
         window.__state.stepIndex = step;
@@ -2694,21 +2666,35 @@ async function dismissCalibrationGate(page) {
       }, { layout, step });
       await page.waitForTimeout(750);
     };
+    const openSnellenPart = async (part) => {
+      await openTest('far-vision-snellen');
+      await page.evaluate(async (p) => {
+        const m = window.__getTestModule('far-vision-snellen');
+        window.__state.stepIndex = p;
+        await m.render(p);
+      }, part);
+      await page.waitForTimeout(650);
+    };
 
-    // 1) HUD ở DÒNG TRÊN CÙNG, không đè chữ ở single/row/pyramid — 1920 + 390.
+    // 1) HUD ở DÒNG TRÊN CÙNG, không đè chữ ở single/row (Xa hợp nhất) và
+    // kim tự tháp 2 phần (Snellen riêng) — 1920 + 390.
     const hudCases = [];
     for (const vp of [{ w: 1920, h: 1080 }, { w: 390, h: 844 }]) {
       await page.setViewportSize({ width: vp.w, height: vp.h });
       await page.waitForTimeout(400);
-      await openTest('far-vision-snellen');
       const cases = [
-        { layout: 'single', step: 0, label: 'single' },
-        { layout: 'row', step: 0, label: 'row' },
-        { layout: 'pyramid', step: 0, label: 'pyramid1' },
-        { layout: 'pyramid', step: 1, label: 'pyramid2' },
+        { snellen: false, layout: 'single', step: 0, label: 'single' },
+        { snellen: false, layout: 'row', step: 0, label: 'row' },
+        { snellen: true, layout: 'pyramid', step: 0, label: 'snellen1' },
+        { snellen: true, layout: 'pyramid', step: 1, label: 'snellen2' },
       ];
       for (const c of cases) {
-        await vaSetLayout(c.layout, c.step);
+        if (c.snellen) {
+          await openSnellenPart(c.step);
+        } else {
+          await openTest('far-vision-unified');
+          await vaSetLayout(c.layout, c.step);
+        }
         const s = await vaSnapshot();
         const chipOverlap = s.hud && s.chip
           ? !(s.hud.right <= s.chip.left || s.chip.right <= s.hud.left || s.hud.bottom <= s.chip.top || s.chip.bottom <= s.hud.top)
@@ -2730,7 +2716,7 @@ async function dismissCalibrationGate(page) {
         });
       }
     }
-    check('v2: HUD kết quả ở DÒNG TRÊN CÙNG, không đè chữ (single/row/pyramid 2 phần; 1920 + 390)',
+    check('v2: HUD ở DÒNG TRÊN CÙNG, không đè chữ (Xa single/row + Snellen 2 phần; 1920 + 390)',
       hudCases.every((c) => c.ok), hudCases.map((c) => c.detail).join(' | '));
 
     // 2) Toolbar quấn ỔN ĐỊNH qua 2 lần tải: 1 hàng ở màn rộng, 3 hàng ở 390.
@@ -2739,14 +2725,7 @@ async function dismissCalibrationGate(page) {
       await page.waitForTimeout(3200);
       const gate = page.locator('.global-dialog-cancel:visible');
       if (await gate.count()) { await gate.first().click(); await page.waitForTimeout(400); }
-      await openTest('far-vision-snellen');
-      await page.evaluate(() => {
-        const m = window.__getTestModule('far-vision-snellen');
-        if (m._optotype !== 'sloan') {
-          const opt = document.querySelector('[data-action="opt-sloan"]');
-          if (opt) opt.click();
-        }
-      });
+      await openTest('far-vision-unified');
       await page.waitForTimeout(500);
       await page.evaluate(() => {
         const b = document.querySelector('[data-action="layout-row"]');
@@ -2766,7 +2745,7 @@ async function dismissCalibrationGate(page) {
     };
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.waitForTimeout(400);
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     const snap1920a = await vaSnapshot();
     const snap1920b = await reloadFarRow();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -2790,7 +2769,7 @@ async function dismissCalibrationGate(page) {
     // 3) 390×844 chế độ row: optotype LogMAR 1.0 không bị cắt mép trên.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await vaSetLayout('row', 0);
     const row390 = await vaSnapshot();
     const rowGlyphTop = row390.glyphs.length ? Math.min(...row390.glyphs.map((g) => g.top)) : -999;
@@ -2818,7 +2797,7 @@ async function dismissCalibrationGate(page) {
     // 5) Space sau khi bấm nút toolbar vẫn đảo chữ (không kích lại nút).
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(400);
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await vaSetLayout('row', 0);
     // Giả lập đúng trạng thái lỗi: nút đang focus rồi được bấm (click chuột).
     await page.evaluate(() => {
@@ -2827,12 +2806,12 @@ async function dismissCalibrationGate(page) {
       b.click();
     });
     await page.waitForTimeout(700);
-    const keysBeforeSpace = await page.evaluate(() => window.__getTestModule('far-vision-snellen')._currentKeys().join(''));
+    const keysBeforeSpace = await page.evaluate(() => window.__getTestModule('far-vision-unified')._currentKeys().join(''));
     await page.keyboard.press(' ');
     await page.waitForTimeout(700);
     const spaceAfterClick = await page.evaluate(() => ({
-      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
-      layout: window.__getTestModule('far-vision-snellen')._layout,
+      keys: window.__getTestModule('far-vision-unified')._currentKeys().join(''),
+      layout: window.__getTestModule('far-vision-unified')._layout,
       step: window.__state.stepIndex,
       focus: document.activeElement ? document.activeElement.tagName : '',
     }));
@@ -2843,7 +2822,7 @@ async function dismissCalibrationGate(page) {
     await page.keyboard.press(' ');
     await page.waitForTimeout(700);
     const focusedSpace = await page.evaluate(() => ({
-      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+      keys: window.__getTestModule('far-vision-unified')._currentKeys().join(''),
       step: window.__state.stepIndex,
     }));
     check('v2: Space sau khi bấm/focus nút toolbar vẫn đảo chữ, không kích lại nút',
@@ -2856,7 +2835,7 @@ async function dismissCalibrationGate(page) {
     await vaSetLayout('row', 5);
     const beforeBlankClick = await page.evaluate(() => ({
       step: window.__state.stepIndex,
-      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+      keys: window.__getTestModule('far-vision-unified')._currentKeys().join(''),
     }));
     const stageBlank = await page.evaluate(() => {
       const s = document.querySelector('[data-test="va-chart-stage"]').getBoundingClientRect();
@@ -2866,33 +2845,46 @@ async function dismissCalibrationGate(page) {
     await page.waitForTimeout(700);
     const afterBlankClick = await page.evaluate(() => ({
       step: window.__state.stepIndex,
-      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+      keys: window.__getTestModule('far-vision-unified')._currentKeys().join(''),
     }));
     check('v2: bấm nền trống vùng bảng không đổi dòng',
       afterBlankClick.step === beforeBlankClick.step && afterBlankClick.keys === beforeBlankClick.keys,
       `step ${beforeBlankClick.step}→${afterBlankClick.step}, keys ${beforeBlankClick.keys}→${afterBlankClick.keys}`);
 
-    // 7) Từ chế độ 1 chữ, nút "Snellen" chuyển sang kim tự tháp và giữ dòng.
+    // 7) Module Snellen riêng mở từ menu, dựng kim tự tháp đủ 2 phần 1000px.
     await vaSetLayout('single', 8);
-    const beforePyramidClick = await page.evaluate(() => ({
-      layout: window.__getTestModule('far-vision-snellen')._layout,
-      level: window.__getTestModule('far-vision-snellen')._levelIndex,
+    const beforeSnellenOpen = await page.evaluate(() => ({
+      layout: window.__getTestModule('far-vision-unified')._layout,
+      level: window.__getTestModule('far-vision-unified')._levelIndex,
     }));
-    await page.evaluate(() => document.querySelector('[data-action="layout-pyramid"]').click());
-    await page.waitForTimeout(800);
-    const afterPyramidClick = await page.evaluate(() => {
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(500);
+    await page.evaluate(async () => {
       const m = window.__getTestModule('far-vision-snellen');
+      window.__state.stepIndex = 1;
+      await m.render(1);
+    });
+    await page.waitForTimeout(500);
+    const afterSnellenOpen = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      const svg = document.querySelector('.snellen-chart.va-chart-pyramid');
       return {
-        layout: m._layout, part: m._partIndex, level: m._levelIndex,
-        pyramidDom: !!document.querySelector('.va-chart-pyramid'),
+        test: window.__state.currentTest,
+        steps: m.steps.length,
+        part: window.__state.stepIndex,
+        width: parseFloat(svg?.getAttribute('width') || 'NaN'),
+        blue: !!document.querySelector('.snellen-chart line[stroke="#1e88e5"]'),
+        pyramidDom: !!svg,
+        unifiedSingle: window.__getTestModule('far-vision-unified')._layout,
       };
     });
-    check('v2: từ 1 chữ bấm "Snellen" → kim tự tháp, giữ đúng dòng hiện tại',
-      beforePyramidClick.layout === 'single' && beforePyramidClick.level === 8 &&
-      afterPyramidClick.layout === 'pyramid' && afterPyramidClick.pyramidDom &&
-      afterPyramidClick.part === 1 && afterPyramidClick.level === 8,
-      `trước=${beforePyramidClick.layout}/hàng ${beforePyramidClick.level + 1}, ` +
-      `sau=${afterPyramidClick.layout}/phần ${afterPyramidClick.part + 1}/hàng ${afterPyramidClick.level + 1}/dom=${afterPyramidClick.pyramidDom}`);
+    check('v2: menu Snellen mở module riêng (2 phần, SVG 1000px, vạch xanh 20/20), không dùng layout kim tự tháp của bảng hợp nhất',
+      beforeSnellenOpen.layout === 'single' && afterSnellenOpen.test === 'far-vision-snellen' &&
+      afterSnellenOpen.steps === 2 && afterSnellenOpen.part === 1 &&
+      afterSnellenOpen.width === 1000 && afterSnellenOpen.blue && afterSnellenOpen.pyramidDom &&
+      afterSnellenOpen.unifiedSingle === 'single',
+      `unified trước=${beforeSnellenOpen.layout}/hàng ${beforeSnellenOpen.level + 1}, ` +
+      `Snellen=${afterSnellenOpen.test}/phần ${afterSnellenOpen.part + 1}/${afterSnellenOpen.steps} bước/${afterSnellenOpen.width}px/blue=${afterSnellenOpen.blue}`);
 
     // ================================================================
     // Mouse control — hồi quy dcd9472: stage chặn mọi mousedown làm chết
@@ -2900,11 +2892,11 @@ async function dismissCalibrationGate(page) {
     // ================================================================
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(300);
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await vaSetLayout('row', 4);
 
     const mouseSnapshot = () => page.evaluate(() => {
-      const m = window.__getTestModule('far-vision-snellen');
+      const m = window.__getTestModule('far-vision-unified');
       return {
         step: window.__state.stepIndex,
         level: m._levelIndex,
@@ -2993,30 +2985,27 @@ async function dismissCalibrationGate(page) {
       mouseAfterShuffle.level === mouseBeforeShuffle.level,
       `keys ${mouseBeforeShuffle.keys}→${mouseAfterShuffle.keys}, LogMAR ${mouseBeforeShuffle.logmar}, step ${mouseBeforeShuffle.step}→${mouseAfterShuffle.step}`);
 
-    // (5) Nút toolbar ("Snellen") vẫn bấm được sau khi sửa chuột.
-    // Lưu ý: row → pyramid chủ động neo lại mức về đầu phần (0.3 → index 7,
-    // xem _renderNow), nên chỉ kiểm nút chuyển layout + dựng SVG; việc giữ
-    // mức single → pyramid đã có check v2 riêng.
+    // (5) Nút toolbar đổi kiểu hiển thị vẫn bấm được sau khi sửa chuột.
     const mouseBeforeToolbar = await mouseSnapshot();
-    await page.click('[data-action="layout-pyramid"]');
+    await page.click('[data-action="layout-single"]');
     await page.waitForTimeout(900);
     const mouseAfterToolbar = await page.evaluate(() => {
-      const m = window.__getTestModule('far-vision-snellen');
+      const m = window.__getTestModule('far-vision-unified');
       return {
         layout: m._layout, level: m._levelIndex, steps: m.steps.length,
-        pyramidDom: !!document.querySelector('.va-chart-pyramid'),
+        singleDom: !!document.querySelector('.va-chart-single'),
       };
     });
-    check('Mouse: nút toolbar "Snellen" vẫn bấm được (không bị chặn mousedown)',
-      mouseAfterToolbar.layout === 'pyramid' && mouseAfterToolbar.pyramidDom &&
-      mouseAfterToolbar.steps === 2,
-      `layout=${mouseAfterToolbar.layout}, pyramidDom=${mouseAfterToolbar.pyramidDom}, ` +
+    check('Mouse: nút toolbar đổi kiểu hiển thị vẫn bấm được (không bị chặn mousedown)',
+      mouseAfterToolbar.layout === 'single' && mouseAfterToolbar.singleDom &&
+      mouseAfterToolbar.steps === 14 && mouseAfterToolbar.level === mouseBeforeToolbar.level,
+      `layout=${mouseAfterToolbar.layout}, singleDom=${mouseAfterToolbar.singleDom}, ` +
       `bước=${mouseAfterToolbar.steps}, level ${mouseBeforeToolbar.level}→${mouseAfterToolbar.level}`);
 
     // (6) 390×844: click chuột thật trên ký tự bảng Xa chuyển dòng + artifact.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(500);
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await page.waitForTimeout(500);
     await vaSetLayout('row', 4);
     await page.waitForTimeout(400);
@@ -3053,7 +3042,7 @@ async function dismissCalibrationGate(page) {
     await page.waitForTimeout(400);
 
     // (a) Bảng thủ công: 4 thanh crowding đúng PEDIG ATS / Flom.
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await vaSetLayout('single', 9);
     const pediGeo = await page.evaluate(() => {
       const svg = document.querySelector('.va-chart-single');
@@ -3196,9 +3185,9 @@ async function dismissCalibrationGate(page) {
     // (e) LEA/HOTV nhìn xa: gap chữ = 0.5H theo giao thức nhi khoa
     // (VA-CHARTS-DOCS mục 24, ghi đè chuẩn hoá 1.0H trước đây).
     const gapRow = async (opt) => {
-      await openTest('far-vision-snellen');
+      await openTest('far-vision-unified');
       return page.evaluate(async (k) => {
-        const m = window.__getTestModule('far-vision-snellen');
+        const m = window.__getTestModule('far-vision-unified');
         document.querySelector(`[data-action="opt-${k}"]`).click();
         await new Promise((r) => setTimeout(r, 400));
         const b = document.querySelector('[data-action="layout-row"]');
@@ -3224,14 +3213,14 @@ async function dismissCalibrationGate(page) {
       `HOTV ${hotvGap.gap?.toFixed(1)}/${hotvGap.px?.toFixed(1)}=${gapRatio(hotvGap).toFixed(2)}H`);
 
     // (f) Phím O đổi đủ 7 bộ ký tự ở Xa + Gần, giữ nguyên LogMAR.
-    const cycleByKey = async (testId, step) => {
+    const cycleByKey = async (testId, step, count, startKey) => {
       await page.evaluate(() => document.querySelector('.cc-modal-close')?.click());
       await page.waitForTimeout(200);
       await openTest(testId);
-      await page.evaluate(({ tid, st }) => {
-        const opt = document.querySelector('[data-action="opt-sloan"]');
+      await page.evaluate(({ tid, key }) => {
+        const opt = document.querySelector(`[data-action="opt-${key}"]`);
         if (opt) opt.click();
-      }, { tid: testId, st: step });
+      }, { tid: testId, key: startKey });
       await page.waitForTimeout(350);
       await page.evaluate(({ tid, st }) => {
         window.__state.stepIndex = st;
@@ -3239,7 +3228,7 @@ async function dismissCalibrationGate(page) {
       }, { tid: testId, st: step });
       await page.waitForTimeout(350);
       const seq = [];
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < count; i++) {
         await page.keyboard.press('o');
         await page.waitForTimeout(450);
         seq.push(await page.evaluate((tid) => {
@@ -3254,16 +3243,16 @@ async function dismissCalibrationGate(page) {
         Array.from(document.querySelectorAll('[data-action^="opt-"]')).map((b) => b.getAttribute('title') || ''));
       return { seq, titles };
     };
-    const farCycle = await cycleByKey('far-vision-snellen', 9);
-    const nearCycle = await cycleByKey('near-vision-logmar', 6);
-    const expectFar = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
+    const farCycle = await cycleByKey('far-vision-unified', 9, 6, 'numbers');
+    const nearCycle = await cycleByKey('near-vision-logmar', 6, 7, 'sloan');
+    const expectFar = ['lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'numbers'];
     const expectNear = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
-    check('v3: phím O đổi đủ 7 bộ ký tự ở bảng Xa + Gần, giữ nguyên LogMAR, HUD cập nhật',
+    check('v3: phím O đổi đủ 6 bộ bảng Xa + 7 bộ bảng Gần, giữ nguyên LogMAR, HUD cập nhật',
       JSON.stringify(farCycle.seq.map((r) => r.opt)) === JSON.stringify(expectFar) &&
       JSON.stringify(nearCycle.seq.map((r) => r.opt)) === JSON.stringify(expectNear) &&
       farCycle.seq.every((r) => r.step === 9 && r.hud) &&
       nearCycle.seq.every((r) => r.step === 6 && r.hud) &&
-      farCycle.titles.length === 7 && nearCycle.titles.length === 7 &&
+      farCycle.titles.length === 6 && nearCycle.titles.length === 7 &&
       farCycle.titles.every((t) => /\(O\)/.test(t)),
       `Xa=${farCycle.seq.map((r) => `${r.opt}@${r.step}`).join(',')}, ` +
       `Gần=${nearCycle.seq.map((r) => `${r.opt}@${r.step}`).join(',')}`);
@@ -3409,7 +3398,7 @@ async function dismissCalibrationGate(page) {
         s.fill === 'none' && Math.abs(s.sw - 0.7) < 0.001 &&
         Math.abs(s.h - 5) < 0.01 && Math.abs(s.top) < 0.01 && Math.abs(s.bottom - 5) < 0.01),
       `keys=${v4Lea.keys.join(',')}, h=${v4LeaVals.map((s) => s.h.toFixed(3)).join('/')}, sw=${v4LeaVals[0]?.sw}`);
-    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    await v4SetChart('far-vision-unified', 'lea', 'row', 10);
     const v4LeaFar = await page.evaluate(() => {
       const els = Array.from(document.querySelectorAll('.va-chart-row .va-optotype-glyph > *'));
       return {
@@ -3432,12 +3421,12 @@ async function dismissCalibrationGate(page) {
       `Xa=${v4LeaFar.count} outline=${v4LeaFar.allOutline}, Gần=${v4LeaNear.count} rows=${v4LeaNear.perRow}`);
 
     // #21 — LEA/HOTV 5 ký tự/hàng (0.02 LogMAR/ký tự).
-    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    await v4SetChart('far-vision-unified', 'lea', 'row', 10);
     const v4LeaCount = await page.evaluate(() => {
       const row = document.querySelector('.va-chart-row');
       return { n: row ? row.querySelectorAll('svg').length : 0, data: row?.dataset.count };
     });
-    await v4SetChart('far-vision-snellen', 'hotv', 'row', 10);
+    await v4SetChart('far-vision-unified', 'hotv', 'row', 10);
     const v4HotvCount = await page.evaluate(() => {
       const row = document.querySelector('.va-chart-row');
       return { n: row ? row.querySelectorAll('svg').length : 0, data: row?.dataset.count };
@@ -3446,12 +3435,12 @@ async function dismissCalibrationGate(page) {
       v4LeaCount.n === 5 && v4LeaCount.data === '5' && v4HotvCount.n === 5 && v4HotvCount.data === '5',
       `LEA=${v4LeaCount.n}/${v4LeaCount.data}, HOTV=${v4HotvCount.n}/${v4HotvCount.data}`);
 
-    // #6 — Nhãn Snellen theo bảng mẫu số chuẩn.
-    await v4SetChart('far-vision-snellen', 'sloan', 'row', 1);
+    // #6 — Nhãn Snellen theo bảng mẫu số chuẩn (HUD của bảng Xa 6 bộ).
+    await v4SetChart('far-vision-unified', 'numbers', 'row', 1);
     const v4Snellen = [];
     for (const [step, expected] of [[1, '20/160'], [2, '20/125'], [10, '20/20'], [12, '20/12.5']]) {
       v4Snellen.push(await page.evaluate(async ({ step, expected }) => {
-        const m = window.__getTestModule('far-vision-snellen');
+        const m = window.__getTestModule('far-vision-unified');
         window.__state.stepIndex = step;
         await m.render(step);
         return { expected, text: (document.querySelector('[data-test="va-hud-snellen"]')?.textContent || '').trim() };
@@ -3462,10 +3451,14 @@ async function dismissCalibrationGate(page) {
       v4Snellen.map((r) => `${r.expected}:${r.text}`).join(' | '));
 
     // #19 — Auckland: hiệu chỉnh TAO 7.6' (khung 1.52× Sloan), không dùng 41.14=5'.
-    await v4SetChart('far-vision-snellen', 'sloan', 'row', 10);
-    const v4SloanPx = await page.evaluate(() =>
-      parseFloat(document.querySelector('.va-chart-row svg')?.getAttribute('width') || 'NaN'));
-    await v4SetChart('far-vision-snellen', 'auckland', 'row', 10);
+    // Bảng Xa hợp nhất không còn Sloan → lấy cỡ Sloan chuẩn trực tiếp từ
+    // calibration (cùng getOptotypeSize) làm mốc so sánh.
+    const v4SloanPx = await page.evaluate(async () => {
+      const mod = await import(new URL('js/calibration.js', location.href).href);
+      const cal = window.__calibrator;
+      return mod.getOptotypeSize(0.0, cal && cal.ppi > 0 ? { distanceM: cal.distanceM, ppi: cal.ppi } : null);
+    });
+    await v4SetChart('far-vision-unified', 'auckland', 'row', 10);
     const v4TaoGeo = await page.evaluate(() => {
       const svg = document.querySelector('.va-chart-row svg');
       const path = svg?.querySelector('path');
@@ -3505,7 +3498,7 @@ async function dismissCalibrationGate(page) {
       const px = parseFloat(row?.querySelector('svg')?.getAttribute('width') || 'NaN');
       return { ratio: parseFloat(row?.style.gap || 'NaN') / px };
     });
-    await v4SetChart('far-vision-snellen', 'hotv', 'row', 10);
+    await v4SetChart('far-vision-unified', 'hotv', 'row', 10);
     const v4HotvGapFar = await page.evaluate(() => {
       const row = document.querySelector('.va-chart-row');
       const px = parseFloat(row?.querySelector('svg')?.getAttribute('width') || 'NaN');
@@ -3515,10 +3508,10 @@ async function dismissCalibrationGate(page) {
       v4IsoOk && Math.abs(v4LeaGapNear.ratio - 0.5) < 0.02 && Math.abs(v4HotvGapFar.ratio - 0.5) < 0.02,
       `Landolt=${v4Iso.map((r) => `${r.step}:${r.ratio.toFixed(2)}`).join('/')}, LEA Gần=${v4LeaGapNear.ratio.toFixed(2)}H, HOTV Xa=${v4HotvGapFar.ratio.toFixed(2)}H`);
 
-    // #26 — Pyramid: khoảng dọc 1.0H của hàng nhỏ hơn bên dưới.
-    await v4SetChart('far-vision-snellen', 'sloan', 'pyramid', 0);
+    // #26 — Pyramid (module Snellen riêng): khoảng dọc 1.0H của hàng nhỏ hơn.
+    await openSnellenPart(0);
     const v4Pyramid = await page.evaluate(() => {
-      const glyphs = Array.from(document.querySelectorAll('.va-chart-pyramid .va-optotype-glyph'))
+      const glyphs = Array.from(document.querySelectorAll('.snellen-chart .va-optotype-glyph'))
         .map((g) => g.getBoundingClientRect());
       const rows = [];
       glyphs.forEach((r) => {
@@ -3533,7 +3526,7 @@ async function dismissCalibrationGate(page) {
       }
       return { rows: rows.length, gaps };
     });
-    check('v4 #26 Pyramid: khoảng dọc giữa các hàng = 1.0H của hàng nhỏ hơn bên dưới (không còn 0.5H)',
+    check('v4 #26 Pyramid (Snellen riêng): khoảng dọc giữa các hàng = 1.0H của hàng nhỏ hơn bên dưới (không còn 0.5H)',
       v4Pyramid.rows >= 5 && v4Pyramid.gaps.length >= 4 &&
       v4Pyramid.gaps.every((g) => g.gap > 0 && Math.abs(g.gap - g.nextH) < 1.5),
       v4Pyramid.gaps.map((g) => `${g.gap.toFixed(1)}/${g.nextH.toFixed(1)}`).join(' | '));
@@ -3614,17 +3607,17 @@ async function dismissCalibrationGate(page) {
       Object.entries(v4SloanGeo).map(([k, g]) =>
         `${k}:${g.left.toFixed(2)}..${g.right.toFixed(2)}/${g.top.toFixed(2)}..${g.bottom.toFixed(2)}`).join(' | '));
 
-    // #28 — 1600: chart vừa thì KHÔNG cảnh báo; 390: giữ nguyên kích thước + cảnh báo.
+    // #28 — 1600: chart Xa vừa thì KHÔNG cảnh báo; 390: Snellen giữ 1000px + cảnh báo.
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(400);
-    await v4SetChart('far-vision-snellen', 'sloan', 'row', 10);
+    await v4SetChart('far-vision-unified', 'numbers', 'row', 10);
     const v4Wide = await page.evaluate(() => {
       const warn = document.querySelector('[data-test="va-chart-warning"]');
       return { hidden: warn?.hidden, text: warn?.textContent || '' };
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(600);
-    await v4SetChart('far-vision-snellen', 'sloan', 'pyramid', 0);
+    await openSnellenPart(0);
     const v4NarrowPyramid = await page.evaluate(() => {
       const svg = document.querySelector('.va-chart-pyramid');
       const warn = document.querySelector('[data-test="va-chart-warning"]');
@@ -3637,16 +3630,17 @@ async function dismissCalibrationGate(page) {
         stageW: document.querySelector('[data-test="va-chart-stage"]')?.clientWidth,
       };
     });
-    check('v4 #28 Bảo toàn kích thước: không co SVG (attr = rect), vừa màn thì im lặng, vượt màn thì hiện cảnh báo rõ',
+    check('v4 #28 Bảo toàn kích thước: không co SVG (attr = rect), vừa màn thì im lặng, vượt màn thì cảnh báo rõ',
       v4Wide.hidden === true &&
       v4NarrowPyramid.attrW === 1000 && Math.abs(v4NarrowPyramid.rectW - 1000) < 1 &&
       v4NarrowPyramid.rectW > v4NarrowPyramid.stageW &&
-      v4NarrowPyramid.warnHidden === false && /Kích thước góc/.test(v4NarrowPyramid.text) &&
+      v4NarrowPyramid.warnHidden === false &&
+      /kích thước thật/i.test(v4NarrowPyramid.text) && /vuốt ngang/i.test(v4NarrowPyramid.text) &&
       /width|both/.test(v4NarrowPyramid.overflow),
       `wideHidden=${v4Wide.hidden}, attr=${v4NarrowPyramid.attrW}, rect=${v4NarrowPyramid.rectW?.toFixed(1)}, stage=${v4NarrowPyramid.stageW}, warn=${v4NarrowPyramid.warnHidden}`);
 
     // #22 — 390: giữ đủ 5 ký tự/hàng, chỉ cảnh báo thay vì rút còn 1.
-    await v4SetChart('far-vision-snellen', 'sloan', 'row', 0);
+    await v4SetChart('far-vision-unified', 'lea', 'row', 0);
     const v4NarrowRow = await page.evaluate(() => {
       const row = document.querySelector('.va-chart-row');
       const svg = row?.querySelector('svg');
@@ -3671,7 +3665,7 @@ async function dismissCalibrationGate(page) {
       `row=${v4NarrowRow.rowW?.toFixed(1)}>stage=${v4NarrowRow.stageW}, warn=${v4NarrowRow.warnHidden}`);
 
     // Artifact bắt buộc: bảng LEA mới ở 390×844 (Xa + Gần).
-    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    await v4SetChart('far-vision-unified', 'lea', 'row', 10);
     await page.waitForTimeout(400);
     const v4FarShot = path.join(ARTIFACTS, 'lea-new-far-390.png');
     await page.screenshot({ path: v4FarShot });
@@ -3707,12 +3701,12 @@ async function dismissCalibrationGate(page) {
         return origFetch(input, init);
       };
     });
-    await v4ErrPage.evaluate(() => document.querySelector('[data-test="far-vision-snellen"]')?.click());
+    await v4ErrPage.evaluate(() => document.querySelector('[data-test="far-vision-unified"]')?.click());
     await v4ErrPage.waitForTimeout(900);
     await v4DismissGateJS();
     await v4ErrPage.waitForTimeout(400);
     await v4ErrPage.evaluate(async () => {
-      const m = window.__getTestModule('far-vision-snellen');
+      const m = window.__getTestModule('far-vision-unified');
       m._optotype = 'auckland';
       m._layout = 'row';
       m._syncLayoutSteps();
@@ -3759,14 +3753,12 @@ async function dismissCalibrationGate(page) {
     });
     await page.waitForTimeout(900);
 
-    // Mở bảng Xa, đưa về Sloan + 1 hàng, dòng 5 để kiểm tra mirror/điều hướng.
-    await openTest('far-vision-snellen');
+    // Mở bảng Xa hợp nhất (6 bộ), đưa về 1 hàng, dòng 5 để kiểm tra mirror.
+    await openTest('far-vision-unified');
     await page.evaluate(async () => {
-      const m = window.__getTestModule('far-vision-snellen');
-      if (m._optotype !== 'sloan') {
-        const b = document.querySelector('[data-action="opt-sloan"]');
-        if (b) b.click();
-      }
+      const m = window.__getTestModule('far-vision-unified');
+      const opt = document.querySelector('[data-action="opt-numbers"]');
+      if (opt) opt.click();
       await new Promise((r) => setTimeout(r, 400));
       const rowBtn = document.querySelector('[data-action="layout-row"]');
       if (rowBtn && !rowBtn.disabled) rowBtn.click();
@@ -3835,7 +3827,7 @@ async function dismissCalibrationGate(page) {
       btnDisabled: !!document.getElementById('remote-optotype')?.disabled,
     }));
 
-    const farVa = await readVaMirror('far-vision-snellen');
+    const farVa = await readVaMirror('far-vision-unified');
     const farPhone = await phoneVaView();
     const farMissing = (farVa.fields || []).filter((k) => !farVa.state || farVa.state[k] === undefined);
     const farMirrorMissing = (farVa.fields || []).filter((k) => !farVa.mirror || farVa.mirror[k] === undefined);
@@ -3862,7 +3854,7 @@ async function dismissCalibrationGate(page) {
       farMissing.length === 0 && nearMissing.length === 0 &&
       farMirrorMissing.length === 0 && nearMirrorMissing.length === 0 &&
       farVa.state.vaGroup === 'far' && nearVa.state.vaGroup === 'near' &&
-      farVa.mirror.testId === 'far-vision-snellen' && nearVa.mirror.testId === 'near-vision-logmar' &&
+      farVa.mirror.testId === 'far-vision-unified' && nearVa.mirror.testId === 'near-vision-logmar' &&
       farVa.noPhi && nearVa.noPhi &&
       farPhone.card && nearPhone.card && !farPhone.banner && !nearPhone.banner &&
       !farPhone.unsupported && !nearPhone.unsupported && !farPhone.btnDisabled &&
@@ -3875,25 +3867,261 @@ async function dismissCalibrationGate(page) {
       `far=${farVa.state?.vaGroup}/${farPhone.name}/"${farPhone.row}"/${farPhone.logmar}/"${farPhone.btn}", ` +
       `near=${nearVa.state?.vaGroup}/${nearPhone.name}/"${nearPhone.row}"/${nearPhone.logmar}, phi=${!(farVa.noPhi && nearVa.noPhi)}, banner=${farPhone.banner}/${nearPhone.banner}`);
 
-    // SET_OPTOTYPE: Xa + Gần, đủ 7 bộ, cùng thứ tự phím O; Host và điện thoại
-    // phải cùng tên bộ sau từng lần bấm "Đổi bảng".
-    const cycleVa = async (testId, step) => {
+    // ================================================================
+    // Snellen separate — module riêng, kích thước chuẩn, cuộn ngang 390,
+    // 2 phần + vạch đỏ/xanh 1920, Remote mirror đủ trường + đổi bảng + NEXT.
+    // ================================================================
+    const snellenExpectedPx = async (logmar) => page.evaluate(async (lm) => {
+      const mod = await import(new URL('js/calibration.js', location.href).href);
+      const cal = window.__calibrator;
+      return mod.getOptotypeSize(lm, cal && cal.ppi > 0 ? { distanceM: cal.distanceM, ppi: cal.ppi } : null);
+    }, logmar);
+
+    // --- 390×844: kim tự tháp cuộn ngang tới hết, đúng px hiệu chuẩn ---
+    await page.bringToFront();
+    await page.evaluate(() => {
+      // Đóng overlay QR (nếu còn) để artifact chụp đúng bảng, room vẫn paired.
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      }
+    });
+    await page.waitForTimeout(400);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await openSnellenPart(0);
+    const snellenPxExpected = await snellenExpectedPx(1.0);
+    const snellen390 = await page.evaluate(() => {
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      const svg = document.querySelector('.snellen-chart.va-chart-pyramid');
+      const firstRow = svg.querySelector('.va-optotype-glyph');
+      const firstRowH = firstRow ? firstRow.getBoundingClientRect().height : -1;
+      stage.scrollLeft = stage.scrollWidth;
+      const maxScroll = stage.scrollWidth - stage.clientWidth;
+      const after = stage.scrollLeft;
+      const sr = stage.getBoundingClientRect();
+      const glyphs = Array.from(svg.querySelectorAll('.va-optotype-glyph')).map((g) => g.getBoundingClientRect());
+      const right = glyphs.length ? Math.max(...glyphs.map((r) => r.right)) : -1;
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return {
+        attrW: parseFloat(svg.getAttribute('width')),
+        scrollWidth: stage.scrollWidth,
+        clientWidth: stage.clientWidth,
+        maxScroll, after,
+        lastRight: right, stageRight: sr.right, stageLeft: sr.left,
+        firstRowH,
+        warnHidden: warn ? warn.hidden : true,
+        warnText: warn ? warn.textContent : '',
+        overflow: warn ? warn.dataset.overflow : '',
+        steps: window.__getTestModule('far-vision-snellen').steps.length,
+      };
+    });
+    check('Snellen separate 390: kim tự tháp 1000px cuộn ngang tới hết, chữ giữ đúng px hiệu chuẩn, banner cảnh báo + hướng dẫn vuốt',
+      snellen390.attrW === 1000 && snellen390.steps === 2 &&
+      snellen390.scrollWidth > snellen390.clientWidth &&
+      snellen390.maxScroll > 0 && snellen390.after > 0 &&
+      Math.abs(snellen390.after - snellen390.maxScroll) <= 1 &&
+      snellen390.lastRight <= snellen390.stageRight + 1 &&
+      snellen390.lastRight >= snellen390.stageLeft &&
+      Math.abs(snellen390.firstRowH - snellenPxExpected) < 2 &&
+      snellen390.warnHidden === false &&
+      /kích thước thật/i.test(snellen390.warnText) && /vuốt ngang/i.test(snellen390.warnText) &&
+      /width|both/.test(snellen390.overflow),
+      `attr=${snellen390.attrW}, scroll=${snellen390.scrollWidth}/${snellen390.clientWidth}→${snellen390.after}/${snellen390.maxScroll}, ` +
+      `lastRight=${snellen390.lastRight?.toFixed(1)}≤stageRight=${snellen390.stageRight.toFixed(1)}, ` +
+      `row1=${snellen390.firstRowH?.toFixed(2)}px vs chuẩn=${snellenPxExpected.toFixed(2)}px, warn=${snellen390.warnHidden}, overflow=${snellen390.overflow}`);
+
+    // Artifact: mép trái (đầu bảng) và mép phải (đã cuộn hết) ở 390.
+    await page.evaluate(() => {
+      const s = document.querySelector('[data-test="va-chart-stage"]');
+      if (s) s.scrollLeft = 0;
+    });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'snellen-390-left.png') });
+    await page.evaluate(() => {
+      const s = document.querySelector('[data-test="va-chart-stage"]');
+      if (s) s.scrollLeft = s.scrollWidth;
+    });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'snellen-390-right.png') });
+
+    // --- 390×844: bảng Xa hợp nhất (hàng + 1 chữ) vẫn xem được ---
+    await openTest('far-vision-unified');
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-unified');
+      document.querySelector('[data-action="opt-lea"]')?.click();
+      await new Promise((r) => setTimeout(r, 350));
+      document.querySelector('[data-action="layout-row"]')?.click();
+      window.__state.stepIndex = 0;
+      await m.render(0);
+    });
+    await page.waitForTimeout(700);
+    const unifiedRow390 = await page.evaluate(() => {
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      const row = document.querySelector('.va-chart-row');
+      const firstH = row.querySelector('.va-optotype-glyph')?.getBoundingClientRect().height || -1;
+      stage.scrollLeft = stage.scrollWidth;
+      const maxScroll = stage.scrollWidth - stage.clientWidth;
+      const after = stage.scrollLeft;
+      const sr = stage.getBoundingClientRect();
+      const glyphs = Array.from(row.querySelectorAll('.va-optotype-glyph')).map((g) => g.getBoundingClientRect());
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return {
+        n: row.querySelectorAll('svg').length,
+        scrollWidth: stage.scrollWidth, clientWidth: stage.clientWidth,
+        maxScroll, after,
+        lastRight: glyphs.length ? Math.max(...glyphs.map((r) => r.right)) : -1,
+        stageRight: sr.right,
+        firstH,
+        warnHidden: warn ? warn.hidden : true,
+        warnText: warn ? warn.textContent : '',
+      };
+    });
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-unified');
+      document.querySelector('[data-action="layout-single"]')?.click();
+      window.__state.stepIndex = 10;
+      await m.render(10);
+    });
+    await page.waitForTimeout(600);
+    const unifiedSingle390 = await page.evaluate(() => {
+      const svg = document.querySelector('.va-chart-single');
+      const glyph = svg?.querySelector('.va-optotype-glyph');
+      const r = glyph ? glyph.getBoundingClientRect() : null;
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return {
+        hasSingle: !!svg,
+        glyphW: r ? r.width : 0,
+        glyphH: r ? r.height : 0,
+        inViewport: r ? (r.top >= -1 && r.bottom <= window.innerHeight + 1 && r.left >= -1 && r.right <= window.innerWidth + 1) : false,
+        warnHidden: warn ? warn.hidden : true,
+      };
+    });
+    check('Snellen separate 390: bảng Xa hợp nhất vẫn dùng được — hàng 5 chữ cuộn hết, chế độ 1 chữ hiển thị trọn trong màn',
+      unifiedRow390.n === 5 && unifiedRow390.scrollWidth > unifiedRow390.clientWidth &&
+      unifiedRow390.maxScroll > 0 && Math.abs(unifiedRow390.after - unifiedRow390.maxScroll) <= 1 &&
+      unifiedRow390.lastRight <= unifiedRow390.stageRight + 1 &&
+      Math.abs(unifiedRow390.firstH - snellenPxExpected) < 12 &&
+      unifiedRow390.warnHidden === false && /không tự rút/i.test(unifiedRow390.warnText) &&
+      unifiedSingle390.hasSingle && unifiedSingle390.glyphW > 0 && unifiedSingle390.glyphH > 0 &&
+      unifiedSingle390.inViewport,
+      `row n=${unifiedRow390.n}, scroll=${unifiedRow390.scrollWidth}/${unifiedRow390.clientWidth}→${unifiedRow390.after}/${unifiedRow390.maxScroll}, ` +
+      `lastRight=${unifiedRow390.lastRight?.toFixed(1)}≤${unifiedRow390.stageRight.toFixed(1)}, h1=${unifiedRow390.firstH?.toFixed(1)}px, ` +
+      `single=${unifiedSingle390.hasSingle}/${unifiedSingle390.glyphW?.toFixed(1)}×${unifiedSingle390.glyphH?.toFixed(1)}px/inViewport=${unifiedSingle390.inViewport}`);
+
+    // --- 1920×1080: Snellen 2 phần + vạch đỏ 20/40 / xanh 20/20; Xa hợp nhất 6 bộ ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(500);
+    await openSnellenPart(0);
+    const snellen1920Part1 = await page.evaluate(() => ({
+      width: parseFloat(document.querySelector('.snellen-chart')?.getAttribute('width') || 'NaN'),
+      red: !!document.querySelector('.snellen-chart line[stroke="#e53935"]'),
+      blue: !!document.querySelector('.snellen-chart line[stroke="#1e88e5"]'),
+      steps: window.__getTestModule('far-vision-snellen').steps.length,
+    }));
+    await openSnellenPart(1);
+    const snellen1920Part2 = await page.evaluate(() => ({
+      red: !!document.querySelector('.snellen-chart line[stroke="#e53935"]'),
+      blue: !!document.querySelector('.snellen-chart line[stroke="#1e88e5"]'),
+      part: window.__state.stepIndex,
+      glyphs: document.querySelectorAll('.snellen-chart .va-optotype-glyph').length,
+    }));
+    await page.evaluate(() => {
+      const s = document.querySelector('[data-test="va-chart-stage"]');
+      if (s) { s.scrollLeft = 0; s.scrollTop = 0; }
+    });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'snellen-1920-part2.png') });
+    await openTest('far-vision-unified');
+    await page.waitForTimeout(500);
+    const unified1920 = await page.evaluate(() => ({
+      optButtons: document.querySelectorAll('[data-action^="opt-"]').length,
+      pyramidButton: !!document.querySelector('[data-action="layout-pyramid"]'),
+      pyramidDom: !!document.querySelector('.va-chart-pyramid'),
+      test: window.__state.currentTest,
+    }));
+    check('Snellen separate 1920: đủ 2 phần, vạch đỏ 20/40 (phần 1) + vạch xanh 20/20 (phần 2), Xa hợp nhất 6 bộ và không còn kim tự tháp',
+      snellen1920Part1.width === 1000 && snellen1920Part1.steps === 2 &&
+      snellen1920Part1.red && !snellen1920Part1.blue &&
+      snellen1920Part2.part === 1 && snellen1920Part2.blue && snellen1920Part2.glyphs >= 5 &&
+      unified1920.test === 'far-vision-unified' && unified1920.optButtons === 6 &&
+      !unified1920.pyramidButton && !unified1920.pyramidDom,
+      `p1=${snellen1920Part1.width}px/red=${snellen1920Part1.red}/blue=${snellen1920Part1.blue}, ` +
+      `p2=part${snellen1920Part2.part + 1}/blue=${snellen1920Part2.blue}/glyphs=${snellen1920Part2.glyphs}, ` +
+      `unified optBtns=${unified1920.optButtons}/pyramidBtn=${unified1920.pyramidButton}/dom=${unified1920.pyramidDom}`);
+
+    const snellenShots = [
+      'snellen-390-left.png', 'snellen-390-right.png', 'snellen-1920-part2.png',
+    ].map((name) => path.join(ARTIFACTS, name));
+    check('Snellen separate: artifact 390 (mép trái/mép phải đã cuộn) + 1920 (phần 2, vạch xanh)',
+      snellenShots.every((p) => fs.existsSync(p) && fs.statSync(p).size > 1000),
+      snellenShots.map((p) => `${path.basename(p)}=${fs.existsSync(p) ? fs.statSync(p).size : 0}B`).join(', '));
+
+    // --- Remote: mirror Snellen đủ trường, "Đổi bảng" không kẹt, NEXT qua UniversalInput ---
+    await openSnellenPart(0);
+    await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
+    await page.waitForTimeout(800);
+    const snellenVa = await readVaMirror('far-vision-snellen');
+    const snellenMissing = (snellenVa.fields || []).filter((k) => !snellenVa.state || snellenVa.state[k] === undefined);
+    const snellenMirrorMissing = (snellenVa.fields || []).filter((k) => !snellenVa.mirror || snellenVa.mirror[k] === undefined);
+    await remoteVa.bringToFront();
+    await page.waitForTimeout(700);
+    const snellenPhone = await phoneVaView();
+    await remoteVa.click('#remote-optotype');
+    await page.waitForTimeout(900);
+    const snellenAfterOptBtn = await page.evaluate(() => ({
+      test: window.__state.currentTest,
+      opt: window.__getTestModule('far-vision-snellen')._optotype,
+      step: window.__state.stepIndex,
+    }));
+    await remoteVa.click('#remote-next');
+    await page.waitForTimeout(1400);
+    const snellenAfterNext = await page.evaluate(() => ({
+      test: window.__state.currentTest,
+      step: window.__state.stepIndex,
+      blue: !!document.querySelector('.snellen-chart line[stroke="#1e88e5"]'),
+    }));
+    const snellenPhoneNext = await remoteVa.evaluate(() =>
+      (document.getElementById('va-row')?.textContent || '').trim());
+    await remoteVa.click('#remote-prev');
+    await page.waitForTimeout(1400);
+    const snellenAfterPrev = await page.evaluate(() => window.__state.stepIndex);
+    check('Snellen separate Remote: mirror đủ trường/không PHI, "Đổi bảng" không kẹt, NEXT/PREV qua UniversalInput đổi 2 phần',
+      snellenVa.state && snellenVa.mirror &&
+      snellenMissing.length === 0 && snellenMirrorMissing.length === 0 &&
+      snellenVa.mirror.testId === 'far-vision-snellen' && snellenVa.state.vaGroup === 'far' &&
+      snellenVa.state.optotype === 'sloan' && snellenVa.state.layout === 'pyramid' &&
+      snellenVa.state.rowTotal === 2 && snellenVa.state.levelTotal === 2 &&
+      snellenVa.noPhi &&
+      snellenPhone.card && !snellenPhone.banner && !snellenPhone.unsupported && !snellenPhone.btnDisabled &&
+      /Snellen/.test(snellenPhone.name) && /Xa/.test(snellenPhone.name) &&
+      snellenPhone.row === `Dòng ${Number(snellenVa.state.rowIndex) + 1}/2` &&
+      snellenPhone.opt === 'Chữ (Sloan)' && snellenPhone.layout === 'Snellen 2 phần' &&
+      snellenPhone.btn.includes('Chữ (Sloan)') &&
+      snellenAfterOptBtn.test === 'far-vision-snellen' && snellenAfterOptBtn.opt === 'sloan' &&
+      snellenAfterNext.test === 'far-vision-snellen' && snellenAfterNext.step === 1 && snellenAfterNext.blue &&
+      /Dòng 2\/2/.test(snellenPhoneNext) && snellenAfterPrev === 0,
+      `missing=${snellenMissing.join(',')}/${snellenMirrorMissing.join(',')}, ` +
+      `phone=${snellenPhone.name}/"${snellenPhone.row}"/${snellenPhone.opt}/${snellenPhone.layout}/"${snellenPhone.btn}", ` +
+      `btn→${snellenAfterOptBtn.test}/${snellenAfterOptBtn.opt}@${snellenAfterOptBtn.step}, ` +
+      `next→${snellenAfterNext.test}@${snellenAfterNext.step}/blue=${snellenAfterNext.blue}/"${snellenPhoneNext}", prev→${snellenAfterPrev}`);
+
+    // SET_OPTOTYPE: bảng Xa 6 bộ + Gần 7 bộ, cùng thứ tự phím O; Host và
+    // điện thoại phải cùng tên bộ sau từng lần bấm "Đổi bảng".
+    const cycleVa = async (testId, step, count, startKey) => {
       await openTest(testId);
-      await page.evaluate(async ({ tid, st }) => {
+      await page.evaluate(async ({ tid, st, key }) => {
         const m = window.__getTestModule(tid);
-        if (m._optotype !== 'sloan') {
-          const b = document.querySelector('[data-action="opt-sloan"]');
-          if (b) b.click();
-        }
+        const b = document.querySelector(`[data-action="opt-${key}"]`);
+        if (b) b.click();
         await new Promise((r) => setTimeout(r, 450));
         window.__state.stepIndex = st;
         await m.render(st);
-      }, { tid: testId, st: step });
+      }, { tid: testId, st: step, key: startKey });
       await page.waitForTimeout(750);
       await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
       await page.waitForTimeout(800);
       const seq = [];
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < count; i++) {
         await remoteVa.click('#remote-optotype');
         await page.waitForTimeout(900);
         const hostRow = await page.evaluate(({ tid, roomId }) => {
@@ -3929,20 +4157,21 @@ async function dismissCalibrationGate(page) {
       return seq;
     };
 
-    const farCycleVa = await cycleVa('far-vision-snellen', 9);
-    const nearCycleVa = await cycleVa('near-vision-logmar', 6);
-    const expectVa = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
-    const cycleOk = (seq, step) => JSON.stringify(seq.map((r) => r.host)) === JSON.stringify(expectVa) &&
+    const farCycleVa = await cycleVa('far-vision-unified', 9, 6, 'numbers');
+    const nearCycleVa = await cycleVa('near-vision-logmar', 6, 7, 'sloan');
+    const expectFarVa = ['lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'numbers'];
+    const expectNearVa = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
+    const cycleOk = (seq, step, expected) => JSON.stringify(seq.map((r) => r.host)) === JSON.stringify(expected) &&
       seq.every((r) => r.step === step && r.phoneOpt === r.label && r.phoneBtn.includes(r.label));
-    check('Remote SET_OPTOTYPE: chuyển đủ 7 bộ ở Xa + Gần (cùng thứ tự phím O), giữ dòng, Host và điện thoại đồng bộ tên bộ',
-      cycleOk(farCycleVa, 9) && cycleOk(nearCycleVa, 6),
+    check('Remote SET_OPTOTYPE: chuyển đủ 6 bộ Xa + 7 bộ Gần (cùng thứ tự phím O), giữ dòng, Host và điện thoại đồng bộ tên bộ',
+      cycleOk(farCycleVa, 9, expectFarVa) && cycleOk(nearCycleVa, 6, expectNearVa),
       `Xa=${farCycleVa.map((r) => `${r.host}@${r.step}/"${r.phoneOpt}"/db=${r.mirrorOpt}`).join(',')} | ` +
       `Gần=${nearCycleVa.map((r) => `${r.host}@${r.step}/"${r.phoneOpt}"/db=${r.mirrorOpt}`).join(',')}`);
 
     // NEXT/PREV qua Remote đổi dòng trên bảng hợp nhất (không đi qua ETDRS).
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await page.evaluate(async () => {
-      const m = window.__getTestModule('far-vision-snellen');
+      const m = window.__getTestModule('far-vision-unified');
       if (m._layout !== 'row') {
         const b = document.querySelector('[data-action="layout-row"]');
         if (b && !b.disabled) b.click();
@@ -3962,16 +4191,16 @@ async function dismissCalibrationGate(page) {
     await page.waitForTimeout(1000);
     const vaNavNext = await page.evaluate(() => ({
       step: window.__state.stepIndex,
-      mirror: window.__getTestModule('far-vision-snellen').getMirrorState(),
+      mirror: window.__getTestModule('far-vision-unified').getMirrorState(),
     }));
     const vaNavNextPhone = await phoneVaView();
     await remoteVa.click('#remote-prev');
     await page.waitForTimeout(1000);
     const vaNavPrev = await page.evaluate(() => window.__state.stepIndex);
     check('Remote NEXT/PREV trên bảng hợp nhất: Host đổi đúng dòng, mirror + điện thoại cập nhật Dòng X/N',
-      vaNavBefore.test === 'far-vision-snellen' &&
+      vaNavBefore.test === 'far-vision-unified' &&
       vaNavNext.step === vaNavBefore.step + 1 && vaNavPrev === vaNavBefore.step &&
-      vaNavNext.mirror.testId === 'far-vision-snellen' &&
+      vaNavNext.mirror.testId === 'far-vision-unified' &&
       vaNavNext.mirror.rowIndex === vaNavBefore.step + 1 &&
       vaNavNextPhone.row === `Dòng ${vaNavNext.mirror.rowIndex + 1}/${vaNavNext.mirror.rowTotal}`,
       `test=${vaNavBefore.test}, step ${vaNavBefore.step}→${vaNavNext.step}→${vaNavPrev}, ` +
@@ -4009,7 +4238,7 @@ async function dismissCalibrationGate(page) {
       `createdAtTs=${/createdAt is timestamp/.test(rulesVa)}, payload<=5=${/payload\.keys\(\)\.size\(\) <= 5/.test(rulesVa)}, updateFalse=${/allow update: if false;/.test(rulesVa)}`);
 
     // Artifact bắt buộc: điện thoại 390×844 ở bảng Xa.
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await page.waitForTimeout(1100);
     await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
     await page.waitForTimeout(800);
@@ -4411,7 +4640,7 @@ async function dismissCalibrationGate(page) {
 
     // Regression: rời D-15 sang bảng thị lực Xa → filter khôi phục, resume input,
     // click glyph vẫn NEXT/PREV.
-    await openTest('far-vision-snellen');
+    await openTest('far-vision-unified');
     await page.waitForTimeout(500);
     const d15Reg = await page.evaluate(() => ({
       filter: getComputedStyle(document.getElementById('app')).filter,
@@ -4430,7 +4659,7 @@ async function dismissCalibrationGate(page) {
     }
     check('D-15 regression: rời bài khôi phục filter DisplayManager + resume UniversalInput, glyph vẫn NEXT',
       /contrast\(1\.35\)/.test(d15Reg.filter) && d15Reg.suspended === false &&
-      d15Reg.test === 'far-vision-snellen' && d15Reg.glyph &&
+      d15Reg.test === 'far-vision-unified' && d15Reg.glyph &&
       d15GlyphStep && d15GlyphStep.after === d15GlyphStep.before + 1,
       `filter="${d15Reg.filter}", suspended=${d15Reg.suspended}, test=${d15Reg.test}, ` +
       `glyph=${d15GlyphStep ? `${d15GlyphStep.before}→${d15GlyphStep.after}` : 'none'}`);

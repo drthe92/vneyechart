@@ -4,13 +4,14 @@
  *
  * Một engine duy nhất, tham số hoá 3 trục:
  *   - distanceMode: 'FAR' (Xa, 4 m) | 'NEAR' (Gần, 40 cm)
- *   - optotype    : Sloan | Số 0–9 | LEA | HOTV | Chữ E | Vòng C | Auckland
- *   - layoutMode  : pyramid (Snellen 2 phần) | row (1 hàng LogMAR)
- *                   | full (toàn bảng 40 cm) | single (1 ký tự + Crowding bars)
+ *   - optotype    : Số 0–9 | LEA | HOTV | Chữ E | Vòng C | Auckland
+ *                   (Xa chỉ còn 6 bộ — Sloan đã tách về modules/snellen_chart.js)
+ *   - layoutMode  : row (1 hàng LogMAR) | full (toàn bảng 40 cm)
+ *                   | single (1 ký tự + Crowding bars)
  *
- * Hai instance xuất ra giữ nguyên testId gốc để không gãy EMR / Dashboard /
- * Remote / smoke test:
- *   - farVaChart  : id 'far-vision-snellen'  (thay 7 mục menu Xa cũ)
+ * Hai instance:
+ *   - farVaChart  : id 'far-vision-unified' (bảng Xa 6 bộ thị tiêu, không còn
+ *                   layout kim tự tháp — Snellen là module riêng)
  *   - nearVaChart : id 'near-vision-logmar'  (thay 2 mục menu Gần cũ)
  *
  * Nguyên tắc kích thước:
@@ -57,29 +58,6 @@ const NEAR_HEIGHT_MM = {
 
 const NEAR_REFERENCE_M = 0.4;
 
-/** Snellen pyramid: 20/200 → 20/10, chia 2 phần (giữ nguyên bảng cũ). */
-const SNELLEN_ROWS = [
-  { snellen: '20/200', logmar: 1.00, count: 1, decimal: '0.10' },
-  { snellen: '20/100', logmar: 0.70, count: 2, decimal: '0.20' },
-  { snellen: '20/70', logmar: 0.54, count: 3, decimal: '0.29' },
-  { snellen: '20/50', logmar: 0.40, count: 4, decimal: '0.40' },
-  { snellen: '20/40', logmar: 0.30, count: 5, decimal: '0.50', marker: 'red' },
-  { snellen: '20/32', logmar: 0.204, count: 5, decimal: '0.625' },
-  { snellen: '20/25', logmar: 0.097, count: 5, decimal: '0.80' },
-  { snellen: '20/20', logmar: 0.00, count: 5, decimal: '1.00', marker: 'blue' },
-  { snellen: '20/16', logmar: -0.097, count: 5, decimal: '1.25' },
-  { snellen: '20/13', logmar: -0.187, count: 5, decimal: '1.54' },
-  { snellen: '20/10', logmar: -0.301, count: 5, decimal: '2.00' },
-];
-const SNELLEN_PARTS = [SNELLEN_ROWS.slice(0, 5), SNELLEN_ROWS.slice(5)];
-
-const PYRAMID_W = 1000;
-const PYRAMID_LABEL_X = 20;
-const PYRAMID_DECIMAL_X = 980;
-const MARKER_LEN = 36;
-const MARKER_INNER = 70;
-const MARKER_W = 4;
-
 const ORIENTATIONS = ['right', 'left', 'up', 'down'];
 const ROTATION_ANGLE = { right: 0, left: 180, up: 270, down: 90 };
 
@@ -118,7 +96,6 @@ const AUCKLAND_SYMBOLS = [
 ];
 
 const DISPLAY_MODE = {
-  PYRAMID: 'pyramid',
   ROW: 'row',
   FULL: 'full',
   SINGLE: 'single',
@@ -129,41 +106,44 @@ const DISPLAY_MODE = {
 // ================================================================
 
 const OPTO = {
+  // Sloan vẫn cần cho bảng Gần và cho tra cứu tên; bảng Xa dùng module
+  // Snellen riêng nên FAR_OPTOTYPES không chứa 'sloan'.
   sloan: {
     label: 'Chữ (Sloan)', short: 'Chữ (Sloan)',
-    pool: Object.keys(SLOAN), perRow: 5, gapFar: 1, gapNear: 1, pyramid: true,
+    pool: Object.keys(SLOAN), perRow: 5, gapFar: 1, gapNear: 1,
   },
   numbers: {
     label: 'Số (0–9)', short: 'Số 0–9',
     pool: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
-    perRow: 5, gapFar: 1, gapNear: 1, pyramid: true,
+    perRow: 5, gapFar: 1, gapNear: 1,
   },
   lea: {
     // 5 ký tự/hàng (0.02 LogMAR/ký tự); pool 4 hình nên ký tự thứ 5 lặp
     // vòng — đúng thực hành bảng LEA 5 hình/hàng.
     label: 'LEA', short: 'LEA',
-    pool: Object.keys(LEA), perRow: 5, gapFar: 0.5, gapNear: 0.5, pyramid: true,
+    pool: Object.keys(LEA), perRow: 5, gapFar: 0.5, gapNear: 0.5,
   },
   hotv: {
     label: 'HOTV', short: 'HOTV',
-    pool: Object.keys(HOTV), perRow: 5, gapFar: 0.5, gapNear: 0.5, pyramid: true,
+    pool: Object.keys(HOTV), perRow: 5, gapFar: 0.5, gapNear: 0.5,
   },
   'tumbling-e': {
     label: 'Chữ E', short: 'Chữ E',
-    pool: ['E'], perRow: 5, gapFar: 1, gapNear: 1, pyramid: false,
+    pool: ['E'], perRow: 5, gapFar: 1, gapNear: 1,
   },
   'landolt-c': {
     label: 'Vòng C', short: 'Vòng C',
-    pool: ['C'], perRow: 5, gapFar: 1, gapNear: 1, pyramid: false,
+    pool: ['C'], perRow: 5, gapFar: 1, gapNear: 1,
   },
   auckland: {
     label: 'Auckland', short: 'Auckland',
-    pool: [...AUCKLAND_SYMBOLS], perRow: 5, gapFar: 1, gapNear: 1, pyramid: false,
+    pool: [...AUCKLAND_SYMBOLS], perRow: 5, gapFar: 1, gapNear: 1,
   },
 };
 
-const FAR_OPTOTYPES = ['sloan', 'numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland'];
-const NEAR_OPTOTYPES = ['sloan', 'numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland'];
+// Xa: Sloan đã tách về module Snellen riêng → còn 6 bộ còn lại.
+const FAR_OPTOTYPES = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland'];
+const NEAR_OPTOTYPES = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
 
 // ================================================================
 //  Small helpers
@@ -366,7 +346,6 @@ function createVaChart(config) {
     _layout: DEFAULT_LAYOUT,
     _rows: [],
     _levelIndex: 0,
-    _partIndex: 0,
     _stepIndex: 0,
     _crowdingBars: true,
     _rotation: ORIENTATIONS[0],
@@ -405,11 +384,7 @@ function createVaChart(config) {
     },
 
     _layoutsFor(optKey) {
-      const spec = OPTO[optKey];
-      if (isFar) {
-        if (spec.pyramid) return [DISPLAY_MODE.PYRAMID, DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
-        return [DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
-      }
+      if (isFar) return [DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
       return [DISPLAY_MODE.FULL, DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
     },
 
@@ -503,15 +478,6 @@ function createVaChart(config) {
 
     _keysForView() {
       const spec = OPTO[this._optotype];
-      if (this._layout === DISPLAY_MODE.PYRAMID) {
-        const rows = SNELLEN_PARTS[this._partIndex] || SNELLEN_PARTS[0];
-        const keys = [];
-        rows.forEach((row, i) => {
-          const all = this._rows[this._partIndex === 0 ? i : i + 5] || [];
-          keys.push(...all.slice(0, row.count));
-        });
-        return [...new Set(keys)];
-      }
       if (this._layout === DISPLAY_MODE.FULL) {
         const keys = [];
         this._rows.forEach((row) => keys.push(...row.slice(0, spec.perRow)));
@@ -559,63 +525,6 @@ function createVaChart(config) {
         return standaloneSvg(glyphMeta(isFar, this._optotype, k), pxSize, this._optotype, orientation);
       }).join('');
       return `<div class="va-chart-row" data-count="${n}" style="display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:center;align-items:center;gap:${num(gap)}px;">${glyphs}</div>`;
-    },
-
-    _buildPyramid() {
-      const rows = SNELLEN_PARTS[this._partIndex] || SNELLEN_PARTS[0];
-      const rowSizes = rows.map((r) => ({
-        ...r,
-        px: this._pxSize(r.logmar),
-      }));
-
-      let vbH = 0;
-      for (let i = 0; i < rowSizes.length; i++) {
-        const px = rowSizes[i].px;
-        // Bailey-Lovie: khoảng dọc = 1.0× chiều cao hàng nhỏ hơn bên dưới.
-        vbH += px + (i < rowSizes.length - 1 ? rowSizes[i + 1].px : px * 0.5);
-      }
-      vbH = Math.max(vbH, 400);
-
-      const parts = [];
-      parts.push(`<svg class="va-chart-pyramid" viewBox="0 0 ${PYRAMID_W} ${num(vbH)}" width="${PYRAMID_W}" height="${num(vbH)}" xmlns="http://www.w3.org/2000/svg">`);
-
-      let yCursor = 0;
-      for (let i = 0; i < rowSizes.length; i++) {
-        const { px, snellen, decimal, count, marker } = rowSizes[i];
-        const gap = (i < rowSizes.length - 1) ? rowSizes[i + 1].px : px * 0.5;
-
-        if (marker) {
-          const my = yCursor + px * 0.5;
-          const color = marker === 'red' ? '#e53935' : '#1e88e5';
-          parts.push(`<line x1="${PYRAMID_LABEL_X - MARKER_LEN}" y1="${num(my)}" x2="${PYRAMID_LABEL_X + MARKER_INNER}" y2="${num(my)}" stroke="${color}" stroke-width="${MARKER_W}" />`);
-          parts.push(`<line x1="${PYRAMID_DECIMAL_X - MARKER_INNER}" y1="${num(my)}" x2="${PYRAMID_DECIMAL_X + MARKER_LEN}" y2="${num(my)}" stroke="${color}" stroke-width="${MARKER_W}" />`);
-        }
-
-        const labelSize = Math.max(px * 0.3, 12);
-        parts.push(`<text x="${PYRAMID_LABEL_X}" y="${num(yCursor + px * 0.5)}" font-family="'Segoe UI',system-ui,sans-serif" font-size="${num(labelSize)}" fill="#999" dominant-baseline="middle">${snellen}</text>`);
-        parts.push(`<text x="${PYRAMID_DECIMAL_X}" y="${num(yCursor + px * 0.5)}" font-family="'Segoe UI',system-ui,sans-serif" font-size="${num(labelSize)}" fill="#999" text-anchor="end" dominant-baseline="middle">${decimal}</text>`);
-
-        const spacing = px * 2;
-        const totalW = count * spacing - px;
-        const startX = (PYRAMID_W - totalW) / 2;
-        const rowKeys = (this._rows[this._partIndex === 0 ? i : i + 5] || []).slice(0, count);
-
-        for (let j = 0; j < count; j++) {
-          const key = rowKeys[j] || rowKeys[0];
-          if (!key) continue;
-          const meta = glyphMeta(isFar, this._optotype, key);
-          const scale = px / meta.base;
-          const lx = startX + j * spacing;
-          const inner = glyphInner(meta, this._optotype, ORIENTATIONS[0]);
-          const errAttrs = meta.error
-            ? ` data-test="va-asset-error" data-error="${meta.error}"`
-            : '';
-          parts.push(`<g class="va-optotype-glyph${meta.error ? ' va-glyph-error' : ''}"${errAttrs} transform="translate(${num(lx)}, ${num(yCursor)}) scale(${num(scale)})">${inner}</g>`);
-        }
-        yCursor += px + gap;
-      }
-      parts.push('</svg>');
-      return parts.join('');
     },
 
     _buildNearFull() {
@@ -803,7 +712,6 @@ function createVaChart(config) {
     // ------------------------------------------------------------
 
     _modeLabel() {
-      if (this._layout === DISPLAY_MODE.PYRAMID) return 'Snellen 2 phần';
       if (this._layout === DISPLAY_MODE.ROW) return 'Cô lập hàng';
       if (this._layout === DISPLAY_MODE.FULL) return 'Toàn bảng';
       return 'Cô lập ký tự';
@@ -847,15 +755,16 @@ function createVaChart(config) {
     },
 
     _layoutLabel(layout) {
-      if (layout === DISPLAY_MODE.PYRAMID) return 'Snellen';
       if (layout === DISPLAY_MODE.ROW) return '1 hàng';
       if (layout === DISPLAY_MODE.FULL) return 'Toàn bảng';
       return '1 chữ (+Bars)';
     },
 
     _buildToolbar() {
-      const layoutLabels = { pyramid: 'Snellen', row: '1 hàng', full: 'Toàn bảng', single: isFar ? '1 chữ (+Bars)' : '1 ký tự' };
-      const layouts = [isFar ? DISPLAY_MODE.PYRAMID : DISPLAY_MODE.FULL, DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
+      const layoutLabels = { row: '1 hàng', full: 'Toàn bảng', single: isFar ? '1 chữ (+Bars)' : '1 ký tự' };
+      const layouts = isFar
+        ? [DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE]
+        : [DISPLAY_MODE.FULL, DISPLAY_MODE.ROW, DISPLAY_MODE.SINGLE];
       const supported = this._layoutsFor(this._optotype);
 
       const optButtons = OPTOTYPES.map((key) => `
@@ -922,12 +831,7 @@ function createVaChart(config) {
       const step = clamp(Number(index) || 0, 0, this.steps.length - 1);
       this._stepIndex = step;
 
-      if (isFar && this._layout === DISPLAY_MODE.PYRAMID) {
-        this._partIndex = clamp(step, 0, SNELLEN_PARTS.length - 1);
-        this._levelIndex = this._partIndex === 0 ? FAR_LOGMAR.indexOf(0.3) : FAR_LOGMAR.indexOf(0.2);
-      } else {
-        this._levelIndex = clamp(step, 0, LOGMAR.length - 1);
-      }
+      this._levelIndex = clamp(step, 0, LOGMAR.length - 1);
 
       // Xoay lại hướng cho E / C ở chế độ 1 ký tự (giữ hành vi cũ).
       if (isRotatingOptotype(this._optotype)) {
@@ -942,9 +846,7 @@ function createVaChart(config) {
       if (token !== this._renderToken) return;
 
       let chartHtml = '';
-      if (this._layout === DISPLAY_MODE.PYRAMID) {
-        chartHtml = this._buildPyramid();
-      } else if (this._layout === DISPLAY_MODE.FULL) {
+      if (this._layout === DISPLAY_MODE.FULL) {
         chartHtml = this._buildNearFull();
       } else if (this._layout === DISPLAY_MODE.ROW) {
         chartHtml = this._buildRow(this._currentKeys(), this._pxSize(LOGMAR[this._levelIndex]), LOGMAR[this._levelIndex]);
@@ -1004,6 +906,36 @@ function createVaChart(config) {
           const onGlyph = !!(t && typeof t.closest === 'function' && t.closest('.va-optotype-glyph'));
           if (!onGlyph) e.stopPropagation();
         });
+
+        // Khi bảng tràn khung (màn hẹp), ưu tiên cuộn ngang/dọc thay vì để
+        // UniversalInput biến thao tác vuốt/lăn chuột thành NEXT/PREV.
+        const scrollable = () => stage.scrollWidth > stage.clientWidth + 1
+          || stage.scrollHeight > stage.clientHeight + 1;
+        let touchX = 0;
+        let touchY = 0;
+        stage.addEventListener('touchstart', (e) => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          touchX = t.clientX;
+          touchY = t.clientY;
+        }, { passive: true });
+        stage.addEventListener('touchmove', (e) => {
+          if (!scrollable()) return;
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          if (Math.abs(t.clientX - touchX) > Math.abs(t.clientY - touchY)) e.stopPropagation();
+        }, { passive: true });
+        stage.addEventListener('touchend', (e) => {
+          if (!scrollable()) return;
+          const t = e.changedTouches && e.changedTouches[0];
+          if (!t) return;
+          const dx = t.clientX - touchX;
+          const dy = t.clientY - touchY;
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) e.stopPropagation();
+        }, { passive: true });
+        stage.addEventListener('wheel', (e) => {
+          if (scrollable()) e.stopPropagation();
+        }, { passive: true });
       }
 
       if (this._delegatesBound) return;
@@ -1092,15 +1024,8 @@ function createVaChart(config) {
     /** Đồng bộ độ dài steps + stepIndex khi đổi layout. */
     _syncLayoutSteps() {
       const level = this._levelIndex;
-      let nextStep;
-      if (isFar && this._layout === DISPLAY_MODE.PYRAMID) {
-        this._syncSteps([0, 1]);
-        // Nửa trên: 20/200 → 20/40 (LogMAR 1.0 … 0.3). Nửa dưới: 20/32 → 20/10.
-        nextStep = level <= FAR_LOGMAR.indexOf(0.3) ? 0 : 1;
-      } else {
-        this._syncSteps([...LOGMAR]);
-        nextStep = clamp(level, 0, LOGMAR.length - 1);
-      }
+      this._syncSteps([...LOGMAR]);
+      const nextStep = clamp(level, 0, LOGMAR.length - 1);
       this._setStep(nextStep);
     },
 
@@ -1237,7 +1162,6 @@ function createVaChart(config) {
       this._layout = DEFAULT_LAYOUT;
       this._crowdingBars = true;
       this._levelIndex = 0;
-      this._partIndex = 0;
       this._assetErrors = [];
       this._eye = 'OD';
       this._lens = 'UCVA';
@@ -1264,10 +1188,10 @@ function createVaChart(config) {
 
 const farVaChart = createVaChart({
   distance: 'FAR',
-  id: 'far-vision-snellen',
+  id: 'far-vision-unified',
   label: 'Bảng thị lực xa',
   optotypes: FAR_OPTOTYPES,
-  defaultOptotype: 'sloan',
+  defaultOptotype: 'numbers',
   defaultLayout: DISPLAY_MODE.ROW,
   aliases: [
     'far-vision-numbers',
@@ -1299,5 +1223,4 @@ export {
   NEAR_LOGMAR,
   NEAR_HEIGHT_MM,
   DISPLAY_MODE,
-  SNELLEN_ROWS,
 };

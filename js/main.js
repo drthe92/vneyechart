@@ -14,6 +14,7 @@ import DisplayManager     from './settings.js';
 import DisplayCalibrator  from './calibration.js';
 import CreditCardCalibrator from './credit_card_calibration.js';
 import etdrsChart         from '../modules/etdrs_chart.js';
+import snellenChart       from '../modules/snellen_chart.js';
 import { farVaChart, nearVaChart } from '../modules/va_chart_unified.js';
 import autoBcvaCrowdingModule from '../modules/auto_BCVA_tumbling_e_for_amblyopia.js';
 import autoDistanceVaModule from '../modules/auto_distance_va.js';
@@ -240,6 +241,7 @@ const TEST_DISTANCE_GROUPS = {
   // ----- Nhìn Xa -----
   'far-vision-etdrs': 'FAR',
   'far-vision-snellen': 'FAR',
+  'far-vision-unified': 'FAR',
   'far-vision-lea': 'FAR',
   'far-vision-landolt': 'FAR',
   'far-vision-tumbling-e': 'FAR',
@@ -292,6 +294,7 @@ const TEST_DISTANCE_M = {
 const DISTANCE_INDICATOR_IDS = new Set([
   'far-vision-etdrs',
   'far-vision-snellen',
+  'far-vision-unified',
   'far-vision-lea',
   'far-vision-landolt',
   'far-vision-tumbling-e',
@@ -749,7 +752,8 @@ function getTestModule(id) {
 
 // ----- Far‑vision sub‑modules (accordion) -----
 registerTestModule(etdrsChart);            // id: 'far-vision-etdrs'
-registerTestModule(farVaChart);            // id: 'far-vision-snellen' (hợp nhất 7 bảng Xa)
+registerTestModule(snellenChart);          // id: 'far-vision-snellen' (module riêng, 2 phần)
+registerTestModule(farVaChart);            // id: 'far-vision-unified' (6 bộ Xa, không kim tự tháp)
 // Alias testId cũ → cùng engine (deep-link / EMR cũ đọc được 100%).
 farVaChart.aliases.forEach((id) => { testModules[id] = farVaChart; });
 

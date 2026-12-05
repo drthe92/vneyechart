@@ -1096,11 +1096,15 @@ button {
   height: auto;
 }
 
-/* Snellen pyramid chart — chiếm toàn bộ display-board */
+/* Snellen pyramid chart — giữ kích thước pixel tuyệt đối, không co nhỏ.
+   Khi rộng hơn màn hình, .va-chart-stage cuộn ngang (xem UNIFIED VA CHART). */
 .snellen-chart {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  flex: 0 0 auto;
 }
 
 .etdrs-info {
@@ -2677,6 +2681,7 @@ justify-content: center;
 }
 
 .va-chart-row {
+  width: max-content;
   margin: 0 auto;
 }
 
@@ -2894,6 +2899,9 @@ justify-content: center;
   justify-content: center;
   justify-content: safe center;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
 }
 
 .va-chart-stage > * {

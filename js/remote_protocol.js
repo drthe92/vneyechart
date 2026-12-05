@@ -62,10 +62,13 @@ export const ROOM_STATUS = Object.freeze({
 export const ETDRS_TEST_ID = 'far-vision-etdrs';
 export const ETDRS_ROW_TOTAL = 14;
 
-/** testId của bảng thị lực hợp nhất (engine va_chart_unified.js). */
+/** testId của bảng thị lực Xa: Snellen riêng + bảng hợp nhất 6 bộ còn lại. */
 export const FAR_VA_TEST_ID = 'far-vision-snellen';
+export const FAR_VA_UNIFIED_TEST_ID = 'far-vision-unified';
 export const NEAR_VA_TEST_ID = 'near-vision-logmar';
-export const VA_CHART_TEST_IDS = Object.freeze([FAR_VA_TEST_ID, NEAR_VA_TEST_ID]);
+export const VA_CHART_TEST_IDS = Object.freeze([
+  FAR_VA_TEST_ID, FAR_VA_UNIFIED_TEST_ID, NEAR_VA_TEST_ID,
+]);
 
 /** Schema mirror bảng thị lực hợp nhất (không PHI). */
 export const VA_MIRROR_FIELDS = Object.freeze([

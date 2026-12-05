@@ -49,6 +49,7 @@ const urlsToCache = [
 
   /* Modules khám (Diagnostic) */
   '/modules/etdrs_chart.js',
+  '/modules/snellen_chart.js',
   '/modules/va_chart_unified.js',
   '/modules/worth4dot.js',
   '/modules/astigmatism.js',

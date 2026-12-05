@@ -9,7 +9,7 @@
 
 import {
   REMOTE_COMMANDS, ROOM_STATUS, ETDRS_TEST_ID, ETDRS_ROW_TOTAL, M1_TEST_ID,
-  FAR_VA_TEST_ID, NEAR_VA_TEST_ID,
+  VA_CHART_TEST_IDS,
   parseRemoteHash, deviceLabel, toMillis, isExpired,
   createTransport, JOIN_REQUEST_TTL_MS, QR_WAITING_TTL_MS,
   HOST_STALE_MS, COMMAND_MAX_AGE_MS,
@@ -218,7 +218,7 @@ class RemoteClient {
     el('remote-optotype')?.addEventListener('click', () => {
       if (!this._canSend()) return;
       const m = this.mirror || {};
-      if (m.testId !== FAR_VA_TEST_ID && m.testId !== NEAR_VA_TEST_ID) return;
+      if (!VA_CHART_TEST_IDS.includes(m.testId)) return;
       this._send(REMOTE_COMMANDS.SET_OPTOTYPE, {});
     });
     el('remote-save')?.addEventListener('click', () => {
@@ -349,7 +349,7 @@ class RemoteClient {
     const room = this.room || {};
     const total = Number(m.totalShown) || 5;
     const isM1 = m.testId === M1_TEST_ID;
-    const isVa = m.testId === FAR_VA_TEST_ID || m.testId === NEAR_VA_TEST_ID;
+    const isVa = VA_CHART_TEST_IDS.includes(m.testId);
     if (app) app.classList.toggle('is-m1', isM1);
     if (app) app.classList.toggle('is-va', isVa);
 
@@ -359,7 +359,7 @@ class RemoteClient {
       moduleLabel.textContent = m.label
         || (isM1 ? 'M1'
           : (m.testId === ETDRS_TEST_ID ? 'ETDRS'
-            : (isVa ? (m.testId === FAR_VA_TEST_ID ? 'Bảng Xa' : 'Bảng Gần') : (m.testId || 'Remote'))));
+            : (isVa ? (m.vaGroup === 'near' ? 'Bảng Gần' : 'Bảng Xa') : (m.testId || 'Remote'))));
     }
 
     // ETDRS + bảng hợp nhất ở workspace chẩn đoán; M1 ở workspace Huấn luyện.

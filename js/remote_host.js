@@ -537,7 +537,7 @@ export class RemoteHost {
     return result;
   }
 
-  /** Bảng thị lực hợp nhất (Xa/Gần) có handleRemoteCommand riêng. */
+  /** Các bảng thị lực (Snellen riêng / Xa hợp nhất / Gần) có handleRemoteCommand. */
   _isVaChartModule(mod) {
     if (!mod || typeof mod.handleRemoteCommand !== 'function') return false;
     return VA_CHART_TEST_IDS.includes(mod.id);
