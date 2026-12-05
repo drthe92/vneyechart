@@ -2680,6 +2680,33 @@ justify-content: center;
   margin: 0 auto;
 }
 
+/* Cảnh báo tràn kích thước hiệu chuẩn / lỗi tài nguyên optotype */
+.va-chart-warning {
+  flex: 0 0 auto;
+  align-self: center;
+  max-width: min(96vw, 980px);
+  margin: 0 auto;
+  padding: 6px 12px;
+  border: 1px solid #e0a800;
+  border-radius: 8px;
+  background: #fff8e1;
+  color: #7a4f00;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+}
+
+.va-chart-warning[hidden] { display: none; }
+
+.va-chart-warning[data-tone="error"] {
+  border-color: #e53935;
+  background: #fff1f0;
+  color: #b71c1c;
+}
+
 .va-chart-toolbar {
   position: absolute;
   bottom: 30px;
@@ -2917,6 +2944,13 @@ justify-content: center;
   }
 
   .va-hud-sep { display: none; }
+
+  .va-chart-warning {
+    width: 100%;
+    max-width: 100%;
+    padding: 5px 8px;
+    font-size: 0.66rem;
+  }
 
   .va-hud-group {
     gap: 10px;

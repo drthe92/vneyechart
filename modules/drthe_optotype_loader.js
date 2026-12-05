@@ -31,7 +31,7 @@ function extractOptotypePath(svgText) {
 
 /**
  * Fallback nội bộ cho từng nhóm optotype khi file ngoài không tải được.
- * - numbers: vector 7 đoạn, TUYỆT ĐỐI không dùng chữ Sloan.
+ * - numbers: bộ số chuẩn 5×5 (NUMBER_PATHS), TUYỆT ĐỐI không dùng chữ Sloan.
  * - sloan/Auckland: không có fallback (trả rỗng để dễ phát hiện lỗi asset).
  * @param {string} group
  * @param {string} name

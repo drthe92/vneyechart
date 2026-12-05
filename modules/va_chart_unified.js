@@ -83,6 +83,34 @@ const MARKER_W = 4;
 const ORIENTATIONS = ['right', 'left', 'up', 'down'];
 const ROTATION_ANGLE = { right: 0, left: 180, up: 270, down: 90 };
 
+/**
+ * Chuẩn hóa TAO: khung TAO regular tương đương 0.0 LogMAR khi cao 7.6'
+ * (Hamm et al. 2018b), trong khi khung Sloan 5×5 tương đương 5'. Vì vậy
+ * cùng một LogMAR, TAO phải được vẽ lớn hơn Sloan 7.6/5 lần — không gắn
+ * thô chiều cao viewBox 41.14 thành 5'.
+ */
+const TAO_REGULAR_FRAME_ARCMIN = 7.6;
+const SLOAN_FRAME_ARCMIN = 5;
+const TAO_SIZE_FACTOR = TAO_REGULAR_FRAME_ARCMIN / SLOAN_FRAME_ARCMIN;
+
+/** Mẫu số Snellen quy ước chuẩn (Ferris 1982 / Bailey & Lovie-Kitchin). */
+const SNELLEN_DENOMINATORS = [
+  { logmar: 1.0, denom: 200 },
+  { logmar: 0.9, denom: 160 },
+  { logmar: 0.8, denom: 125 },
+  { logmar: 0.7, denom: 100 },
+  { logmar: 0.6, denom: 80 },
+  { logmar: 0.5, denom: 63 },
+  { logmar: 0.4, denom: 50 },
+  { logmar: 0.3, denom: 40 },
+  { logmar: 0.2, denom: 32 },
+  { logmar: 0.1, denom: 25 },
+  { logmar: 0.0, denom: 20 },
+  { logmar: -0.1, denom: 16 },
+  { logmar: -0.2, denom: 12.5 },
+  { logmar: -0.3, denom: 10 },
+];
+
 const AUCKLAND_DIR = 'generated/drthe_optotype/Auckland/';
 const AUCKLAND_SYMBOLS = [
   'butterfly', 'car', 'duck', 'flower', 'heart',
@@ -111,12 +139,14 @@ const OPTO = {
     perRow: 5, gapFar: 1, gapNear: 1, pyramid: true,
   },
   lea: {
+    // 5 ký tự/hàng (0.02 LogMAR/ký tự); pool 4 hình nên ký tự thứ 5 lặp
+    // vòng — đúng thực hành bảng LEA 5 hình/hàng.
     label: 'LEA', short: 'LEA',
-    pool: Object.keys(LEA), perRow: 4, gapFar: 1, gapNear: 1, pyramid: true,
+    pool: Object.keys(LEA), perRow: 5, gapFar: 0.5, gapNear: 0.5, pyramid: true,
   },
   hotv: {
     label: 'HOTV', short: 'HOTV',
-    pool: Object.keys(HOTV), perRow: 4, gapFar: 1, gapNear: 1, pyramid: true,
+    pool: Object.keys(HOTV), perRow: 5, gapFar: 0.5, gapNear: 0.5, pyramid: true,
   },
   'tumbling-e': {
     label: 'Chữ E', short: 'Chữ E',
@@ -169,7 +199,18 @@ function isRotatingOptotype(key) {
 }
 
 function snellenFromLogmar(logmar) {
-  return Math.round(20 * Math.pow(10, logmar));
+  // Không dùng Math.round(20 * 10^LogMAR) vì cho ra 20/159, 20/126…
+  // Chọn mẫu số quy ước chuẩn gần nhất (0.9→160, 0.8→125, -0.2→12.5).
+  let best = SNELLEN_DENOMINATORS[0];
+  let bestDiff = Math.abs(best.logmar - logmar);
+  for (const row of SNELLEN_DENOMINATORS) {
+    const diff = Math.abs(row.logmar - logmar);
+    if (diff < bestDiff) {
+      best = row;
+      bestDiff = diff;
+    }
+  }
+  return best.denom;
 }
 
 // ================================================================
@@ -199,10 +240,14 @@ async function loadAuckland(name) {
   }
 }
 
-function viewBoxWidth(viewBox) {
+function viewBoxSize(viewBox) {
   const parts = String(viewBox || '').trim().split(/\s+/);
   const w = parseFloat(parts[2]);
-  return Number.isFinite(w) && w > 0 ? w : 500;
+  const h = parseFloat(parts[3]);
+  return {
+    w: Number.isFinite(w) && w > 0 ? w : 500,
+    h: Number.isFinite(h) && h > 0 ? h : 500,
+  };
 }
 
 // ================================================================
@@ -211,7 +256,7 @@ function viewBoxWidth(viewBox) {
 
 /**
  * Trả về { viewBox, inner, base, fill } cho một ký tự.
- * - Sloan/Numbers Xa: lấy path drthe 500×500 (fallback 5×5 của Sloan / số 7 đoạn).
+ * - Sloan/Numbers Xa: lấy path drthe 500×500 (fallback 5×5 của Sloan / số chuẩn).
  * - Các bộ còn lại: path 5×5 trong optotype_paths.js.
  * - Auckland: <path stroke> + viewBox gốc.
  */
@@ -238,12 +283,26 @@ function glyphMeta(isFar, optKey, key) {
     const a = _aucklandCache[key];
     if (a && a.d) {
       const inner = `<path d="${a.d}" fill="none" stroke="#000000" stroke-width="${a.strokeWidth}" stroke-linejoin="round" stroke-linecap="round" stroke-miterlimit="10"/>`;
-      return { viewBox: a.viewBox, inner, base: viewBoxWidth(a.viewBox) };
+      // Chiều cao khung (không phải bề rộng) quyết định cỡ góc; vài hình
+      // Auckland có viewBox hơi khác 41.14 (flower 41.98×40.5, moon 41.14×41).
+      return { viewBox: a.viewBox, inner, base: viewBoxSize(a.viewBox).h };
     }
-    // Asset lỗi: vẫn giữ một hình để không mất hàng đo.
-    return { viewBox: '0 0 5 5', inner: LEA.circle, base: 5 };
+    // Asset lỗi: KHÔNG thay bằng LEA.circle (làm sai bộ thị tiêu và che
+    // lỗi tài nguyên). Trả meta lỗi để nơi dựng hiện ô cảnh báo rõ ràng.
+    return { viewBox: '0 0 5 5', inner: '', base: 5, error: key };
   }
   return { viewBox: '0 0 5 5', inner: '', base: 5 };
+}
+
+/** Ô cảnh báo thay cho glyph Auckland khi asset không tải được. */
+function assetErrorInner() {
+  return '<rect x="0.1" y="0.1" width="4.8" height="4.8" fill="#fff5f5" stroke="#e53935" stroke-width="0.2"/>'
+    + '<text x="2.5" y="3.2" text-anchor="middle" font-family="\'Segoe UI\',system-ui,sans-serif" font-size="2.8" font-weight="700" fill="#e53935">!</text>';
+}
+
+function glyphInner(meta, optKey, orientation) {
+  if (meta && meta.error) return assetErrorInner();
+  return rotateInner(meta.inner, optKey, orientation, meta.base);
 }
 
 /** Bọc phép xoay quanh tâm ô optotype (chỉ E / C). */
@@ -260,8 +319,15 @@ function rotateInner(inner, optKey, orientation, base) {
  */
 function standaloneSvg(meta, pxSize, optKey, orientation) {
   const c = orientation || ORIENTATIONS[0];
-  const inner = rotateInner(meta.inner, optKey, c, meta.base);
-  return `<svg class="va-glyph-svg va-optotype-glyph" viewBox="${meta.viewBox}" width="${num(pxSize)}" height="${num(pxSize)}" xmlns="http://www.w3.org/2000/svg" style="flex:0 0 auto;display:block;">${inner}</svg>`;
+  const inner = glyphInner(meta, optKey, c);
+  const errorAttrs = meta && meta.error
+    ? ` data-test="va-asset-error" data-error="${meta.error}"`
+    : '';
+  // Giữ chiều cao đúng pxSize; bề rộng theo đúng tỉ lệ viewBox (TAO có
+  // hình không vuông tuyệt đối). Không kéo giãn hình.
+  const vb = viewBoxSize(meta.viewBox);
+  const renderW = pxSize * (vb.w / vb.h);
+  return `<svg class="va-glyph-svg va-optotype-glyph${meta && meta.error ? ' va-glyph-error' : ''}"${errorAttrs} viewBox="${meta.viewBox}" width="${num(renderW)}" height="${num(pxSize)}" xmlns="http://www.w3.org/2000/svg" style="flex:0 0 auto;display:block;">${inner}</svg>`;
 }
 
 // Cache path drthe dùng cho Sloan / Numbers nhìn xa.
@@ -304,6 +370,7 @@ function createVaChart(config) {
     _stepIndex: 0,
     _crowdingBars: true,
     _rotation: ORIENTATIONS[0],
+    _assetErrors: [],
     _renderToken: 0,
     _renderPromise: null,
     _mirrorActive: false,
@@ -386,22 +453,27 @@ function createVaChart(config) {
     // ------------------------------------------------------------
 
     _pxSize(logmar) {
+      let px;
       if (isFar) {
         const cal = window.__calibrator;
         const calib = cal && cal.ppi > 0 ? { distanceM: cal.distanceM, ppi: cal.ppi } : null;
-        return getOptotypeSize(logmar, calib);
-      }
-      const distanceM = getActiveNearDistanceM();
-      const heightMm = NEAR_HEIGHT_MM[logmar] * (distanceM / NEAR_REFERENCE_M);
-      const cal = window.__calibrator;
-      let ppi;
-      if (cal && cal.ppi > 0) {
-        ppi = cal.ppi;
+        px = getOptotypeSize(logmar, calib);
       } else {
-        const diag = Math.sqrt(window.screen.width ** 2 + window.screen.height ** 2);
-        ppi = diag / 24;
+        const distanceM = getActiveNearDistanceM();
+        const heightMm = NEAR_HEIGHT_MM[logmar] * (distanceM / NEAR_REFERENCE_M);
+        const cal = window.__calibrator;
+        let ppi;
+        if (cal && cal.ppi > 0) {
+          ppi = cal.ppi;
+        } else {
+          const diag = Math.sqrt(window.screen.width ** 2 + window.screen.height ** 2);
+          ppi = diag / 24;
+        }
+        px = (heightMm / 25.4) * ppi;
       }
-      return (heightMm / 25.4) * ppi;
+      // TAO regular: khung 7.6' mới tương đương 0.0 LogMAR (Hamm 2018b),
+      // không gắn thô khung 41.14 = 5' Sloan.
+      return this._optotype === 'auckland' ? px * TAO_SIZE_FACTOR : px;
     },
 
     // ------------------------------------------------------------
@@ -422,7 +494,10 @@ function createVaChart(config) {
           }
         }));
       } else if (optKey === 'auckland') {
-        await Promise.all(keys.map((k) => loadAuckland(k)));
+        const loaded = await Promise.all(keys.map((k) => loadAuckland(k)));
+        loaded.forEach((asset, i) => {
+          if (!asset || !asset.d) this._assetErrors.push(keys[i]);
+        });
       }
     },
 
@@ -449,29 +524,41 @@ function createVaChart(config) {
     //  Dựng hàng / bảng
     // ------------------------------------------------------------
 
-    _gapFactor() {
+    _gapFactor(logmar) {
       const spec = OPTO[this._optotype];
+      // ISO 8596 (Landolt C): khoảng cách biên–biên tăng theo thị lực.
+      // Bảng (decimal → bội số đường kính D=H):
+      //   <0.06 → 0.4D | 0.06–0.125 → 1.0D | 0.16–0.32 → 1.5D
+      //   0.40–1.00 → 2.0D | >1.00 → 3.0D
+      if (this._optotype === 'landolt-c') {
+        if (logmar > 1.2) return 0.4;
+        if (logmar >= 0.9) return 1.0;
+        if (logmar >= 0.5) return 1.5;
+        if (logmar >= 0.0) return 2.0;
+        return 3.0;
+      }
       return isFar ? spec.gapFar : spec.gapNear;
     },
 
-    _fitCount(count, pxSize, gap) {
-      const board = document.getElementById('display-board');
-      const avail = Math.max(180, (board && board.clientWidth ? board.clientWidth : window.innerWidth) - 48);
-      let n = count;
-      while (n > 1 && n * pxSize + (n - 1) * gap > avail) n--;
-      return n;
+    /**
+     * Không bao giờ tự rút số ký tự/hàng (đặc biệt xuống 1 ký tự không
+     * crowding bars). Luôn giữ đúng perRow; nếu tràn thì cảnh báo và để
+     * người đo cuộn/dùng màn lớn hơn.
+     */
+    _fitCount(count) {
+      return count;
     },
 
-    _buildRow(keys, pxSize) {
+    _buildRow(keys, pxSize, logmar) {
       const spec = OPTO[this._optotype];
-      const gap = pxSize * this._gapFactor();
-      const n = this._fitCount(Math.min(keys.length, spec.perRow), pxSize, gap);
+      const gap = pxSize * this._gapFactor(logmar);
+      const n = this._fitCount(Math.min(keys.length, spec.perRow));
       const chosen = keys.slice(0, n);
       const glyphs = chosen.map((k) => {
         const orientation = isRotatingOptotype(this._optotype) ? this._rotationFor(this._optotype) : null;
         return standaloneSvg(glyphMeta(isFar, this._optotype, k), pxSize, this._optotype, orientation);
       }).join('');
-      return `<div class="va-chart-row" data-count="${n}" style="display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:center;align-items:center;gap:${num(gap)}px;max-width:100%;overflow:hidden;">${glyphs}</div>`;
+      return `<div class="va-chart-row" data-count="${n}" style="display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:center;align-items:center;gap:${num(gap)}px;">${glyphs}</div>`;
     },
 
     _buildPyramid() {
@@ -484,17 +571,18 @@ function createVaChart(config) {
       let vbH = 0;
       for (let i = 0; i < rowSizes.length; i++) {
         const px = rowSizes[i].px;
-        vbH += px + (i < rowSizes.length - 1 ? rowSizes[i + 1].px * 0.5 : px * 0.5);
+        // Bailey-Lovie: khoảng dọc = 1.0× chiều cao hàng nhỏ hơn bên dưới.
+        vbH += px + (i < rowSizes.length - 1 ? rowSizes[i + 1].px : px * 0.5);
       }
       vbH = Math.max(vbH, 400);
 
       const parts = [];
-      parts.push(`<svg class="va-chart-pyramid" viewBox="0 0 ${PYRAMID_W} ${num(vbH)}" width="${PYRAMID_W}" height="${num(vbH)}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">`);
+      parts.push(`<svg class="va-chart-pyramid" viewBox="0 0 ${PYRAMID_W} ${num(vbH)}" width="${PYRAMID_W}" height="${num(vbH)}" xmlns="http://www.w3.org/2000/svg">`);
 
       let yCursor = 0;
       for (let i = 0; i < rowSizes.length; i++) {
         const { px, snellen, decimal, count, marker } = rowSizes[i];
-        const gap = (i < rowSizes.length - 1) ? rowSizes[i + 1].px * 0.5 : px * 0.5;
+        const gap = (i < rowSizes.length - 1) ? rowSizes[i + 1].px : px * 0.5;
 
         if (marker) {
           const my = yCursor + px * 0.5;
@@ -518,8 +606,11 @@ function createVaChart(config) {
           const meta = glyphMeta(isFar, this._optotype, key);
           const scale = px / meta.base;
           const lx = startX + j * spacing;
-          const inner = rotateInner(meta.inner, this._optotype, ORIENTATIONS[0], meta.base);
-          parts.push(`<g class="va-optotype-glyph" transform="translate(${num(lx)}, ${num(yCursor)}) scale(${num(scale)})">${inner}</g>`);
+          const inner = glyphInner(meta, this._optotype, ORIENTATIONS[0]);
+          const errAttrs = meta.error
+            ? ` data-test="va-asset-error" data-error="${meta.error}"`
+            : '';
+          parts.push(`<g class="va-optotype-glyph${meta.error ? ' va-glyph-error' : ''}"${errAttrs} transform="translate(${num(lx)}, ${num(yCursor)}) scale(${num(scale)})">${inner}</g>`);
         }
         yCursor += px + gap;
       }
@@ -529,16 +620,19 @@ function createVaChart(config) {
 
     _buildNearFull() {
       const spec = OPTO[this._optotype];
-      const gapFactor = this._gapFactor();
       const rowPxSizes = NEAR_LOGMAR.map((logmar) => this._pxSize(logmar));
-      const rowWidths = rowPxSizes.map((px) => {
+      const rowGaps = rowPxSizes.map((px, i) => px * this._gapFactor(NEAR_LOGMAR[i]));
+      const rowWidths = rowPxSizes.map((px, i) => {
         const n = spec.perRow;
-        const gap = px * gapFactor;
-        return n * px + (n - 1) * gap;
+        return n * px + (n - 1) * rowGaps[i];
       });
 
+      // Chừa lề để khung highlight cách mép chữ 0.5H vẫn nằm trọn trong SVG.
+      const sidePad = rowPxSizes[0] * 0.5;
+      const topPad = rowPxSizes[0] * 0.5;
+
       const rowY = [];
-      let currentY = 0;
+      let currentY = topPad;
       for (let i = 0; i < NEAR_LOGMAR.length; i++) {
         rowY.push(currentY);
         currentY += i < NEAR_LOGMAR.length - 1
@@ -546,37 +640,52 @@ function createVaChart(config) {
           : rowPxSizes[i];
       }
 
-      const svgWidth = Math.max(...rowWidths);
+      const svgWidth = Math.max(...rowWidths) + sidePad * 2;
       const totalHeight = currentY + rowPxSizes[rowPxSizes.length - 1] * 0.5;
       const parts = [];
-      parts.push(`<svg class="va-chart-full" viewBox="0 0 ${num(svgWidth)} ${num(totalHeight)}" width="${num(svgWidth)}" height="${num(totalHeight)}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">`);
+      parts.push(`<svg class="va-chart-full" viewBox="0 0 ${num(svgWidth)} ${num(totalHeight)}" width="${num(svgWidth)}" height="${num(totalHeight)}" xmlns="http://www.w3.org/2000/svg">`);
 
       for (let i = 0; i < NEAR_LOGMAR.length; i++) {
         const px = rowPxSizes[i];
         const y = rowY[i];
-        const gap = px * gapFactor;
+        const gap = rowGaps[i];
         const n = spec.perRow;
         const rowWidth = n * px + (n - 1) * gap;
         const xOffset = (svgWidth - rowWidth) / 2;
         const isHighlighted = i === this._levelIndex;
-        const isDimmed = this._levelIndex >= 0 && !isHighlighted;
         const rowKeys = (this._rows[i] || []).slice(0, n);
 
-        parts.push(`<g opacity="${isDimmed ? 0.2 : 1.0}">`);
+        // Không làm mờ hàng khác: giữ nguyên độ tương phản chuẩn Bailey-Lovie,
+        // chỉ dùng khung nét đứt để đánh dấu hàng hiện tại.
+        parts.push(`<g class="va-near-row" data-row-index="${i}" data-logmar="${NEAR_LOGMAR[i].toFixed(1)}">`);
         rowKeys.forEach((key, li) => {
           const meta = glyphMeta(false, this._optotype, key);
           const scale = px / meta.base;
           const x = xOffset + li * (px + gap);
-          const inner = rotateInner(meta.inner, this._optotype, this._rotationFor(this._optotype), meta.base);
-          parts.push(`<g class="va-optotype-glyph" transform="translate(${num(x)}, ${num(y)}) scale(${num(scale)})">${inner}</g>`);
+          const inner = glyphInner(meta, this._optotype, this._rotationFor(this._optotype));
+          const errAttrs = meta.error
+            ? ` data-test="va-asset-error" data-error="${meta.error}"`
+            : '';
+          parts.push(`<g class="va-optotype-glyph${meta.error ? ' va-glyph-error' : ''}"${errAttrs} transform="translate(${num(x)}, ${num(y)}) scale(${num(scale)})">${inner}</g>`);
         });
 
         if (isHighlighted) {
-          parts.push(`<rect x="${num(xOffset - px * 0.2)}" y="${num(y - px * 0.2)}" width="${num(rowWidth + px * 0.4)}" height="${num(px + px * 0.4)}" fill="none" stroke="#4a90d9" stroke-width="${num(px / 20)}" rx="${num(px / 10)}" stroke-dasharray="${num(px / 5)},${num(px / 5)}"/>`);
+          // Flom 1963: mép trong của nét khung cách mép chữ ≥ 0.5H.
+          // Nét/dash có sàn tối thiểu để khung còn thấy được ở hàng nhỏ.
+          const strokeW = Math.max(px / 20, 0.75);
+          const dash = Math.max(px / 5, 2);
+          const pad = px * 0.5 + strokeW / 2;
+          parts.push(`<rect class="va-near-highlight" data-test="va-near-highlight" data-row="${i}" x="${num(xOffset - pad)}" y="${num(y - pad)}" width="${num(rowWidth + pad * 2)}" height="${num(px + pad * 2)}" fill="none" stroke="#4a90d9" stroke-width="${num(strokeW)}" rx="${num(px / 10)}" stroke-dasharray="${dash},${dash}"/>`);
         }
 
-        const fontSize = rowPxSizes[0] * 0.35;
-        parts.push(`<text x="${num(svgWidth - 4)}" y="${num(y + px * 0.7)}" text-anchor="end" font-family="monospace" font-size="${num(fontSize)}" fill="${isDimmed ? '#ccc' : '#aaa'}">${NEAR_LOGMAR[i].toFixed(1)}</text>`);
+        // Nhãn LogMAR theo hàng: cỡ chữ co theo hàng; hàng quá nhỏ (không đủ
+        // chỗ) ẩn nhãn thay vì để các nhãn chồng lên nhau.
+        const nextPx = i < NEAR_LOGMAR.length - 1 ? rowPxSizes[i + 1] : px;
+        const rowSpacing = px + nextPx;
+        const fontSize = Math.min(rowPxSizes[0] * 0.35, Math.max(px * 0.55, 6));
+        if (fontSize <= rowSpacing * 0.8) {
+          parts.push(`<text class="va-near-label" data-row="${i}" x="${num(svgWidth - 4)}" y="${num(y + px * 0.7)}" text-anchor="end" font-family="monospace" font-size="${num(fontSize)}" fill="#aaa">${NEAR_LOGMAR[i].toFixed(1)}</text>`);
+        }
         parts.push('</g>');
 
         if (i < NEAR_LOGMAR.length - 1) {
@@ -602,7 +711,7 @@ function createVaChart(config) {
       const orientation = isRotatingOptotype(this._optotype) ? this._rotation : ORIENTATIONS[0];
 
       const parts = [];
-      parts.push(`<svg class="va-chart-single" viewBox="0 0 ${num(viewSize)} ${num(viewSize)}" width="${num(viewSize)}" height="${num(viewSize)}" xmlns="http://www.w3.org/2000/svg" style="max-width:100%;height:auto;">`);
+      parts.push(`<svg class="va-chart-single" viewBox="0 0 ${num(viewSize)} ${num(viewSize)}" width="${num(viewSize)}" height="${num(viewSize)}" xmlns="http://www.w3.org/2000/svg">`);
 
       if (showBars) {
         const barThickness = pxSize * 0.2;
@@ -618,10 +727,75 @@ function createVaChart(config) {
         parts.push(`<rect class="va-crowding-bar" data-bar="right" x="${num(cx + pxSize + gap)}" y="${num(cy + (pxSize - barLength) / 2)}" width="${num(barThickness)}" height="${num(barLength)}" fill="#000"/>`);
       }
 
-      const inner = rotateInner(meta.inner, this._optotype, orientation, meta.base);
-      parts.push(`<g class="va-optotype-glyph" transform="translate(${num(margin)}, ${num(margin)}) scale(${num(scale)})">${inner}</g>`);
+      const inner = glyphInner(meta, this._optotype, orientation);
+      const errAttrs = meta.error
+        ? ` data-test="va-asset-error" data-error="${meta.error}"`
+        : '';
+      parts.push(`<g class="va-optotype-glyph${meta.error ? ' va-glyph-error' : ''}"${errAttrs} transform="translate(${num(margin)}, ${num(margin)}) scale(${num(scale)})">${inner}</g>`);
       parts.push('</svg>');
       return parts.join('');
+    },
+
+    /**
+     * Cảnh báo khi SVG/hàng vượt vùng hiển thị hoặc khi thiếu asset.
+     * Không bao giờ thu nhỏ SVG để vừa màn hình: kích thước góc đã hiệu
+     * chuẩn phải được bảo toàn tuyệt đối, người đo phải biết để đổi màn
+     * hình hoặc cuộn thay vì đo trên ký tự sai kích thước.
+     */
+    _refreshWarning() {
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      if (!warn) return;
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      const chart = stage && stage.firstElementChild;
+      const messages = [];
+
+      if (this._assetErrors && this._assetErrors.length) {
+        messages.push(`LỖI TẢI TÀI NGUYÊN (Auckland): không tải được ${[...new Set(this._assetErrors)].join(', ')}. `
+          + 'Không thay thế sang bộ ký tự khác — không đo khi thiếu hình.');
+      }
+
+      if (stage && chart) {
+        const availW = Math.max(1, stage.clientWidth);
+        const availH = Math.max(1, stage.clientHeight);
+        let chartW;
+        let chartH;
+        if (chart.classList.contains('va-chart-row')) {
+          // scrollWidth của flex căn giữa không tính phần tràn bên trái và
+          // có thể bằng đúng bề rộng stage. Đo union bounding rect của các
+          // glyph để biết bề rộng thật của hàng.
+          const rects = Array.from(chart.children).map((el) => el.getBoundingClientRect());
+          if (rects.length) {
+            chartW = Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left));
+            chartH = Math.max(...rects.map((r) => r.bottom)) - Math.min(...rects.map((r) => r.top));
+          } else {
+            chartW = chart.scrollWidth;
+            chartH = chart.scrollHeight;
+          }
+        } else {
+          chartW = parseFloat(chart.getAttribute('width')) || chart.getBoundingClientRect().width;
+          chartH = parseFloat(chart.getAttribute('height')) || chart.getBoundingClientRect().height;
+        }
+        const overflowW = chartW > availW + 0.5;
+        const overflowH = chartH > availH + 0.5;
+        if (overflowW || overflowH) {
+          const rowCount = chart.classList.contains('va-chart-row')
+            ? Number(chart.dataset.count) || OPTO[this._optotype].perRow
+            : null;
+          const keepText = rowCount
+            ? `Giữ đủ ${rowCount} ký tự/hàng (không tự rút).`
+            : 'Không tự thu nhỏ ký tự.';
+          messages.push(`CẢNH BÁO: bảng ${Math.round(chartW)}×${Math.round(chartH)} px vượt vùng hiển thị `
+            + `${Math.round(availW)}×${Math.round(availH)} px. Kích thước góc được giữ nguyên. ${keepText} `
+            + 'Hãy cuộn hoặc dùng màn hình lớn hơn — KHÔNG đo khi ký tự bị cắt.');
+          warn.dataset.overflow = overflowW && overflowH ? 'both' : (overflowW ? 'width' : 'height');
+        } else {
+          warn.dataset.overflow = '';
+        }
+      }
+
+      warn.dataset.tone = this._assetErrors && this._assetErrors.length ? 'error' : 'warn';
+      warn.textContent = messages.join(' ');
+      warn.hidden = messages.length === 0;
     },
 
     // ------------------------------------------------------------
@@ -762,6 +936,7 @@ function createVaChart(config) {
 
       if (!this._rows.length) this._generateRows();
 
+      this._assetErrors = [];
       const keys = this._keysForView();
       await this._ensureAssets(keys, this._optotype);
       if (token !== this._renderToken) return;
@@ -772,7 +947,7 @@ function createVaChart(config) {
       } else if (this._layout === DISPLAY_MODE.FULL) {
         chartHtml = this._buildNearFull();
       } else if (this._layout === DISPLAY_MODE.ROW) {
-        chartHtml = this._buildRow(this._currentKeys(), this._pxSize(LOGMAR[this._levelIndex]));
+        chartHtml = this._buildRow(this._currentKeys(), this._pxSize(LOGMAR[this._levelIndex]), LOGMAR[this._levelIndex]);
       } else {
         chartHtml = this._buildSingle();
       }
@@ -784,11 +959,23 @@ function createVaChart(config) {
       board.innerHTML = `
         <div class="va-chart-root">
           ${this._buildInfoPanel()}
+          <div class="va-chart-warning" data-test="va-chart-warning" role="alert" hidden></div>
           <div class="va-chart-stage" data-test="va-chart-stage">${chartHtml}</div>
           ${this._buildToolbar()}
         </div>`;
 
+      const marker = `${this.id}#${token}`;
+      board.dataset.vaRender = marker;
       this._wireToolbar();
+      this._refreshWarning();
+      if (typeof requestAnimationFrame === 'function') {
+        // Đo lại sau khi browser hoàn tất layout (cần cho bề rộng thật của
+        // hàng flex). Bỏ qua nếu một render mới hơn đã thay DOM.
+        requestAnimationFrame(() => {
+          const b = document.getElementById('display-board');
+          if (b && b.dataset.vaRender === marker) this._refreshWarning();
+        });
+      }
       // Mỗi thay đổi rời rạc (đổi dòng / bộ ký tự / layout / đảo chữ) đều
       // render lại qua đây → đẩy mirror ngay sau khi DOM đã dựng xong.
       this._mirrorActive = true;
@@ -821,6 +1008,12 @@ function createVaChart(config) {
 
       if (this._delegatesBound) return;
       this._delegatesBound = true;
+
+      // Đổi kích thước cửa sổ → tính lại cảnh báo tràn (không đổi kích thước
+      // optotype). Chỉ instance đang mở mới cập nhật để không ghi đè nhau.
+      window.addEventListener('resize', () => {
+        if (this._isActive()) this._refreshWarning();
+      });
 
       board.addEventListener('click', (e) => {
         if (!this._isActive()) return;
@@ -1045,6 +1238,7 @@ function createVaChart(config) {
       this._crowdingBars = true;
       this._levelIndex = 0;
       this._partIndex = 0;
+      this._assetErrors = [];
       this._eye = 'OD';
       this._lens = 'UCVA';
       this._generateRows();

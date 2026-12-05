@@ -4,8 +4,11 @@
  *
  * Mỗi optotype nằm trong viewBox "0 0 5 5", stroke‑width = 1.
  * Quy ước lâm sàng:
- *   - LEA, Landolt, Tumbling: fill="#000000" stroke="none" (nét đặc)
- *   - Sloan, HOTV: fill="none" stroke="#000000" stroke-width="1"
+ *   - Landolt, Tumbling E: fill="#000000" stroke="none" (khối đặc)
+ *   - LEA Symbols: fill="none" outline, nét 0.7/5 theo tỉ lệ LEA chuẩn
+ *   - Sloan: fill="none" stroke="#000000" stroke-width="1",
+ *     đầu/khớp tròn để đỉnh N/V/Z không bị cắt ở viewBox
+ *   - HOTV: fill="none" stroke="#000000" stroke-width="1",
  *     stroke-linecap="square" stroke-linejoin="miter"
  *
  * Dùng trong chart modules: scale = pxSize / 5.
@@ -30,75 +33,84 @@ export const SR_CURVE    = 'shape-rendering="geometricPrecision"';
 //  Dùng khi file generated/drthe_optotype/numbers/N.svg không tải được
 //  (PWA cache lỗi, thiếu asset, mất mạng). TUYỆT ĐỐI không fallback
 //  sang chữ Sloan: bảng "Chữ số" phải luôn là chữ số.
-//  Kiểu 7 đoạn, nét tròn, đủ tương phản để đo ở khoảng cách xa.
+//
+//  Bộ số Gần dùng chính các glyph này (Số Xa vẫn tải asset drthe riêng).
+//  Hình học đúng chuẩn quang học:
+//    - viewBox 500×500, chiều cao thực 0…500 = 100% khung hiệu chuẩn.
+//    - stroke-width 100 = 1/5 chiều cao (1 MAR ở 0.0 LogMAR).
+//    - centerline inset 50 để nét không tràn/cắt ở mép viewBox.
+//    - nét liền, đầu/khớp tròn, cùng độ dày trên mọi chữ số (không phải
+//      kiểu LED 7 đoạn co 86.4% khung / nét 1/6 như bản cũ).
 // ================================================================
 
-const DIGIT_SEGMENTS = {
-  A: 'M 90,70 L 410,70',
-  B: 'M 410,70 L 410,250',
-  C: 'M 410,250 L 410,430',
-  D: 'M 90,430 L 410,430',
-  E: 'M 90,250 L 90,430',
-  F: 'M 90,70 L 90,250',
-  G: 'M 90,250 L 410,250',
-};
+const DIGIT_STYLE = 'fill="none" stroke="#000000" stroke-width="100" stroke-linecap="round" stroke-linejoin="round"';
 
-function makeDigitPath(segments) {
-  const d = segments.map((s) => DIGIT_SEGMENTS[s]).join(' ');
-  return `<path d="${d}" fill="none" stroke="#000000" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`;
+function makeDigitPath(d) {
+  return `<path d="${d}" ${DIGIT_STYLE}/>`;
 }
 
 export const NUMBER_PATHS = {
-  '0': makeDigitPath(['A', 'B', 'C', 'D', 'E', 'F']),
-  '1': makeDigitPath(['B', 'C']),
-  '2': makeDigitPath(['A', 'B', 'G', 'E', 'D']),
-  '3': makeDigitPath(['A', 'B', 'G', 'C', 'D']),
-  '4': makeDigitPath(['F', 'G', 'B', 'C']),
-  '5': makeDigitPath(['A', 'F', 'G', 'C', 'D']),
-  '6': makeDigitPath(['A', 'F', 'E', 'G', 'C', 'D']),
-  '7': makeDigitPath(['A', 'B', 'C']),
-  '8': makeDigitPath(['A', 'B', 'C', 'D', 'E', 'F', 'G']),
-  '9': makeDigitPath(['A', 'B', 'C', 'D', 'F', 'G']),
+  '0': makeDigitPath('M 50,250 A 200,200 0 1 1 450,250 A 200,200 0 1 1 50,250 Z'),
+  '1': makeDigitPath('M 140,140 L 250,50 L 250,450 M 150,450 L 350,450'),
+  '2': makeDigitPath('M 50,140 C 50,50 150,50 250,50 C 350,50 450,50 450,140 L 50,450 L 450,450'),
+  '3': makeDigitPath('M 50,140 C 50,50 150,50 250,50 C 350,50 450,50 450,140 C 450,220 350,250 250,250 C 350,250 450,280 450,360 C 450,450 350,450 250,450 C 150,450 50,450 50,360'),
+  '4': makeDigitPath('M 300,50 L 50,300 L 450,300 M 300,50 L 300,450'),
+  '5': makeDigitPath('M 450,50 L 100,50 L 100,250 L 250,250 C 400,250 450,300 450,360 C 450,450 350,450 250,450 C 150,450 50,450 50,360'),
+  '6': makeDigitPath('M 100,300 C 100,100 150,50 300,50 M 100,350 A 150,100 0 1 1 400,350 A 150,100 0 1 1 100,350 Z'),
+  '7': makeDigitPath('M 50,50 L 450,50 L 200,450'),
+  '8': makeDigitPath('M 100,150 A 150,100 0 1 1 400,150 A 150,100 0 1 1 100,150 Z M 100,350 A 150,100 0 1 1 400,350 A 150,100 0 1 1 100,350 Z'),
+  '9': makeDigitPath('M 400,200 C 400,400 350,450 200,450 M 100,150 A 150,100 0 1 1 400,150 A 150,100 0 1 1 100,150 Z'),
 };
 
 // ================================================================
 //  SLOAN LETTERS (10 ký tự, stroke‑based)
 // ================================================================
 
+// Round cap/join: đỉnh N/V/Z và mũi miter không nhô ra ngoài viewBox 0..5
+// (bị cắt), đồng thời đầu nét C không làm hẹp khe mở quá mức. Centerline
+// vẫn inset 0.5 nên nét 1/5 phủ đúng 0…5.
 export const SLOAN = {
-  C: `<path d="M 4.5,1.5 A 2,2 0 0 0 2.5,0.5 A 2,2 0 0 0 0.5,2.5 A 2,2 0 0 0 2.5,4.5 A 2,2 0 0 0 4.5,3.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_CURVE}/>`,
+  C: `<path d="M 4.5,1.5 A 2,2 0 0 0 2.5,0.5 A 2,2 0 0 0 0.5,2.5 A 2,2 0 0 0 2.5,4.5 A 2,2 0 0 0 4.5,3.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_CURVE}/>`,
 
-  D: `<path d="M 0.5,0.5 L 2.5,0.5 A 2,2 0 0 1 4.5,2.5 A 2,2 0 0 1 2.5,4.5 L 0.5,4.5 Z" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_CURVE}/>`,
+  D: `<path d="M 0.5,0.5 L 2.5,0.5 A 2,2 0 0 1 4.5,2.5 A 2,2 0 0 1 2.5,4.5 L 0.5,4.5 Z" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_CURVE}/>`,
 
-  H: `<path d="M 0.5,0.5 L 0.5,4.5 M 4.5,0.5 L 4.5,4.5 M 0.5,2.5 L 4.5,2.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_STRAIGHT}/>`,
+  H: `<path d="M 0.5,0.5 L 0.5,4.5 M 4.5,0.5 L 4.5,4.5 M 0.5,2.5 L 4.5,2.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`,
 
-  K: `<path d="M 0.5,0.5 L 0.5,4.5 M 4.5,0.5 L 0.5,2.5 M 1.5,2.5 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_STRAIGHT}/>`,
+  K: `<path d="M 0.5,0.5 L 0.5,4.5 M 4.5,0.5 L 0.5,2.5 M 1.5,2.5 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`,
 
-  N: `<path d="M 0.5,4.5 L 0.5,0.5 L 4.5,4.5 L 4.5,0.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_STRAIGHT}/>`,
+  N: `<path d="M 0.5,4.5 L 0.5,0.5 L 4.5,4.5 L 4.5,0.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`,
 
-  O: `<path d="M 2.5,0.5 A 2,2 0 1 1 2.49,0.5 Z" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_CURVE}/>`,
+  O: `<path d="M 2.5,0.5 A 2,2 0 1 1 2.49,0.5 Z" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_CURVE}/>`,
 
-  R: `<path d="M 0.5,4.5 L 0.5,0.5 L 2.5,0.5 A 1.25,1.25 0 0 1 2.5,3 L 0.5,3 M 2.5,3 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_CURVE}/>`,
+  R: `<path d="M 0.5,4.5 L 0.5,0.5 L 2.5,0.5 A 1.25,1.25 0 0 1 2.5,3 L 0.5,3 M 2.5,3 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_CURVE}/>`,
 
-  S: `<path d="M 4.5,1.5 A 2,1 0 0,0 2.5,0.5 A 2,1 0 0,0 0.5,1.5 C 0.5,2.5 4.5,2.5 4.5,3.5 A 2,1 0 0,1 2.5,4.5 A 2,1 0 0,1 0.5,3.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_CURVE}/>`,
+  S: `<path d="M 4.5,1.5 A 2,1 0 0,0 2.5,0.5 A 2,1 0 0,0 0.5,1.5 C 0.5,2.5 4.5,2.5 4.5,3.5 A 2,1 0 0,1 2.5,4.5 A 2,1 0 0,1 0.5,3.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_CURVE}/>`,
 
-  V: `<path d="M 0.5,0.5 L 2.5,4.5 L 4.5,0.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_STRAIGHT}/>`,
+  V: `<path d="M 0.5,0.5 L 2.5,4.5 L 4.5,0.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`,
 
-  Z: `<path d="M 0.5,0.5 L 4.5,0.5 L 0.5,4.5 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter" ${SR_STRAIGHT}/>`,
+  Z: `<path d="M 0.5,0.5 L 4.5,0.5 L 0.5,4.5 L 4.5,4.5" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" ${SR_STRAIGHT}/>`,
 };
 
 // ================================================================
-//  LEA SYMBOLS (4 ký hiệu, fill‑based)
+//  LEA SYMBOLS (4 ký hiệu, outline — Hyvärinen et al. 1980)
+// ----------------------------------------------------------------
+//  Đúng bộ chuẩn circle / square / house / apple (bỏ heart), dạng
+//  ĐƯỜNG VIỀN RỖNG (fill="none"), nét 0.7/5 ≈ 13.7–14% chiều cao
+//  (tỉ lệ LEA đã hiệu chuẩn tâm vật lý với Landolt C). Centerline
+//  inset 0.35 để nét phủ đúng 0…5: mọi hình cao thực 5.0, mờ đến
+//  ngưỡng đều thành vòng tròn tương đương Landolt C.
 // ================================================================
 
+const LEA_STYLE = 'fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round"';
+
 export const LEA = {
-  circle: `<path d="M 2.5,0 A 2.5,2.5 0 1,1 2.49,0 Z" fill="#000000" stroke="none"/>`,
+  circle: `<circle cx="2.5" cy="2.5" r="2.15" ${LEA_STYLE}/>`,
 
-  square: `<path d="M 0.3,0.3 L 4.7,0.3 L 4.7,4.7 L 0.3,4.7 Z" fill="#000000" stroke="none"/>`,
+  square: `<rect x="0.35" y="0.35" width="4.3" height="4.3" rx="0.18" ${LEA_STYLE}/>`,
 
-  house: `<path d="M 2.5,0.3 L 4.6,2.2 L 4.6,4.7 L 0.4,4.7 L 0.4,2.2 Z" fill="#000000" stroke="none"/>`,
+  house: `<path d="M 2.5,0.35 L 4.65,2.35 L 4.65,4.65 L 0.35,4.65 L 0.35,2.35 Z" ${LEA_STYLE}/>`,
 
-  heart: `<path d="M 2.5,4.6 C 4,5.6 4.8,3.5 4.8,2.5 C 4.8,1 3.5,1 2.5,1.5 C 1.5,1 0.2,1 0.2,2.5 C 0.2,3.5 1,5.6 2.5,4.6 Z" fill="#000000" stroke="none"/>`,
+  apple: `<path d="M 2.5,1.1 C 2.0,0.5 0.35,1.2 0.35,2.6 C 0.35,4.0 1.4,4.65 2.5,4.65 C 3.6,4.65 4.65,4.0 4.65,2.6 C 4.65,1.2 3.0,0.5 2.5,1.1 Z M 2.5,1.05 C 2.5,0.6 2.7,0.45 3.0,0.35" ${LEA_STYLE}/>`,
 };
 
 // ================================================================

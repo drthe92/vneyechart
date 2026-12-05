@@ -2507,8 +2507,10 @@ async function dismissCalibrationGate(page) {
       rawTops.forEach((t) => {
         if (!rowTops.length || t - rowTops[rowTops.length - 1] > 8) rowTops.push(t);
       });
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
       return {
         hud: r(hud), stage: r(stage), toolbar: r(toolbar), chip: r(chip), glyphs,
+        warnHidden: warn ? warn.hidden : true,
         toolbarRows: rowTops.length,
         minBtnW: btnRects.length ? Math.min(...btnRects.map((b) => b.width)) : 0,
         minBtnH: btnRects.length ? Math.min(...btnRects.map((b) => b.height)) : 0,
@@ -2548,8 +2550,11 @@ async function dismissCalibrationGate(page) {
         const chipOverlap = s.hud && s.chip
           ? !(s.hud.right <= s.chip.left || s.chip.right <= s.hud.left || s.hud.bottom <= s.chip.top || s.chip.bottom <= s.hud.top)
           : false;
-        const glyphInStage = s.glyphs.length > 0 && s.glyphs.every((g) =>
+        const glyphFits = s.glyphs.length > 0 && s.glyphs.every((g) =>
           g.top >= s.stage.top - 1 && g.bottom <= s.stage.bottom + 1 && g.top >= -1);
+        // v4 #28: khi SVG giữ nguyên kích thước hiệu chuẩn và vượt stage,
+        // app phải hiện cảnh báo thay vì co nhỏ — chấp nhận tràn có báo.
+        const glyphInStage = glyphFits || s.warnHidden === false;
         hudCases.push({
           vp: vp.w, layout: c.label, ok: !!(s.hud && s.stage && s.toolbar) &&
             s.hud.top >= -1 && s.hud.bottom <= s.vh + 1 &&
@@ -2558,7 +2563,7 @@ async function dismissCalibrationGate(page) {
             !chipOverlap && glyphInStage,
           detail: `${vp.w}/${c.label}: hud=${s.hud && Math.round(s.hud.bottom)}-${s.stage && Math.round(s.stage.top)}, ` +
             `stage=${s.stage && Math.round(s.stage.bottom)}-${s.toolbar && Math.round(s.toolbar.top)}, ` +
-            `glyphIn=${glyphInStage}, chipOverlap=${chipOverlap}`,
+            `glyphFit=${glyphFits}/warn=${!s.warnHidden}, chipOverlap=${chipOverlap}`,
         });
       }
     }
@@ -3025,7 +3030,8 @@ async function dismissCalibrationGate(page) {
       prepGate.state === 'prep_od' && prepGate.hasPrep && /che mắt/i.test(prepGate.text),
       `state=${prepGate.state}, prep=${prepGate.hasPrep}, text="${prepGate.text}"`);
 
-    // (e) LEA/HOTV nhìn xa: gap chữ = 1.0H như các bộ khác.
+    // (e) LEA/HOTV nhìn xa: gap chữ = 0.5H theo giao thức nhi khoa
+    // (VA-CHARTS-DOCS mục 24, ghi đè chuẩn hoá 1.0H trước đây).
     const gapRow = async (opt) => {
       await openTest('far-vision-snellen');
       return page.evaluate(async (k) => {
@@ -3048,9 +3054,9 @@ async function dismissCalibrationGate(page) {
     const leaGap = await gapRow('lea');
     const hotvGap = await gapRow('hotv');
     const gapRatio = (r) => r.gap / r.px;
-    check('v3: khoảng cách chữ LEA/HOTV nhìn xa = 1.0H (khớp các bộ khác)',
+    check('v3: khoảng cách chữ LEA/HOTV nhìn xa = 0.5H (crowding nhi khoa, docs mục 24)',
       leaGap.count > 1 && hotvGap.count > 1 &&
-      Math.abs(gapRatio(leaGap) - 1) < 0.02 && Math.abs(gapRatio(hotvGap) - 1) < 0.02,
+      Math.abs(gapRatio(leaGap) - 0.5) < 0.02 && Math.abs(gapRatio(hotvGap) - 0.5) < 0.02,
       `LEA ${leaGap.gap?.toFixed(1)}/${leaGap.px?.toFixed(1)}=${gapRatio(leaGap).toFixed(2)}H, ` +
       `HOTV ${hotvGap.gap?.toFixed(1)}/${hotvGap.px?.toFixed(1)}=${gapRatio(hotvGap).toFixed(2)}H`);
 
@@ -3154,6 +3160,421 @@ async function dismissCalibrationGate(page) {
       emrBcva.has && emrBcva.od === 0.3 && emrBcva.os === 0.5 &&
       emrBcva.interp && emrBcva.interp !== '—' && /DƯƠNG TÍNH|Crowding \+/.test(emrBcva.interp),
       `has=${emrBcva.has}, OD=${emrBcva.od}, OS=${emrBcva.os}, interp="${emrBcva.interp}"`);
+
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
+
+    // ================================================================
+    // VA CHART v4 — Docs Neon
+    // Các mục LỆCH đã duyệt: #12 số Gần, #28 bảo toàn kích thước,
+    // #22 _fitCount, #13 LEA outline, #9 Sloan stroke, #19 Auckland TAO,
+    // #21 perRow LEA/HOTV, #24 gap ISO/0.5H, #26 pyramid, #29 near full,
+    // #6 nhãn Snellen chuẩn. Đo số thực từ DOM/SVG.
+    // ================================================================
+    const v4SetChart = async (testId, opt, layout, step) => {
+      await openTest(testId);
+      await page.evaluate(async ({ testId, opt, layout, step }) => {
+        const m = window.__getTestModule(testId);
+        m._optotype = opt;
+        m._layout = layout;
+        m._syncLayoutSteps();
+        m._generateRows();
+        window.__state.stepIndex = step;
+        await m.render(step);
+      }, { testId, opt, layout, step });
+      await page.waitForTimeout(650);
+    };
+
+    // #12 — Số Gần: 10 chữ số cao thực 100% khung, nét 100/500 = 1/5.
+    await v4SetChart('near-vision-logmar', 'numbers', 'row', 5);
+    const v4Numbers = await page.evaluate(async () => {
+      const mod = await import(new URL('modules/optotype_paths.js', location.href).href);
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      host.setAttribute('viewBox', '0 0 500 500');
+      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:500px;height:500px';
+      document.body.appendChild(host);
+      const shapes = {};
+      for (const [key, inner] of Object.entries(mod.NUMBER_PATHS)) {
+        host.innerHTML = inner;
+        const el = host.firstElementChild;
+        const b = el.getBBox();
+        const sw = parseFloat(el.getAttribute('stroke-width')) || 0;
+        shapes[key] = {
+          h: b.height + sw, sw, fill: el.getAttribute('fill'),
+          top: b.y - sw / 2, bottom: b.y + b.height + sw / 2,
+          left: b.x - sw / 2, right: b.x + b.width + sw / 2,
+        };
+      }
+      host.remove();
+      const row = document.querySelector('.va-chart-row');
+      return { shapes, count: row ? row.querySelectorAll('svg').length : 0 };
+    });
+    const v4NumVals = Object.values(v4Numbers.shapes);
+    check('v4 #12 Số Gần: 10 chữ số cao thực 500/500 = 100% khung, nét 100/500 = 1/5, không tràn viewBox, đủ 5 chữ/hàng',
+      v4Numbers.count === 5 && v4NumVals.length === 10 && v4NumVals.every((d) =>
+        Math.abs(d.h - 500) < 0.6 && Math.abs(d.sw - 100) < 0.01 && d.fill === 'none' &&
+        d.top >= -0.01 && d.bottom <= 500.01 && d.left >= -0.01 && d.right <= 500.01),
+      `count=${v4Numbers.count}, heights=${v4NumVals.map((d) => d.h.toFixed(1)).join('/')}, sw=${v4NumVals[0]?.sw}`);
+
+    // #13 — LEA: 4 hình circle/square/house/apple, outline, cao thực 5.0.
+    const v4Lea = await page.evaluate(async () => {
+      const mod = await import(new URL('modules/optotype_paths.js', location.href).href);
+      const keys = Object.keys(mod.LEA);
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      host.setAttribute('viewBox', '0 0 5 5');
+      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:500px;height:500px';
+      document.body.appendChild(host);
+      const shapes = {};
+      for (const [key, inner] of Object.entries(mod.LEA)) {
+        host.innerHTML = inner;
+        const el = host.firstElementChild;
+        const b = el.getBBox();
+        const sw = parseFloat(el.getAttribute('stroke-width')) || 0;
+        shapes[key] = {
+          h: b.height + sw, w: b.width + sw, sw,
+          fill: el.getAttribute('fill'),
+          top: b.y - sw / 2, bottom: b.y + b.height + sw / 2,
+        };
+      }
+      host.remove();
+      return { keys, shapes };
+    });
+    const v4LeaVals = Object.values(v4Lea.shapes);
+    check('v4 #13 LEA: đúng circle/square/house/apple (bỏ heart), outline fill=none, nét 0.7/5, cao thực 5.0 bằng nhau',
+      JSON.stringify(v4Lea.keys) === JSON.stringify(['circle', 'square', 'house', 'apple']) &&
+      v4LeaVals.length === 4 && v4LeaVals.every((s) =>
+        s.fill === 'none' && Math.abs(s.sw - 0.7) < 0.001 &&
+        Math.abs(s.h - 5) < 0.01 && Math.abs(s.top) < 0.01 && Math.abs(s.bottom - 5) < 0.01),
+      `keys=${v4Lea.keys.join(',')}, h=${v4LeaVals.map((s) => s.h.toFixed(3)).join('/')}, sw=${v4LeaVals[0]?.sw}`);
+    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    const v4LeaFar = await page.evaluate(() => {
+      const els = Array.from(document.querySelectorAll('.va-chart-row .va-optotype-glyph > *'));
+      return {
+        count: document.querySelectorAll('.va-chart-row .va-optotype-glyph').length,
+        allOutline: els.length > 0 && els.every((e) => e.getAttribute('fill') === 'none' && parseFloat(e.getAttribute('stroke-width')) > 0),
+      };
+    });
+    await v4SetChart('near-vision-logmar', 'lea', 'full', 10);
+    const v4LeaNear = await page.evaluate(() => {
+      const els = Array.from(document.querySelectorAll('.va-chart-full .va-optotype-glyph > *'));
+      const rows = Array.from(document.querySelectorAll('.va-near-row'));
+      return {
+        count: els.length,
+        allOutline: els.length > 0 && els.every((e) => e.getAttribute('fill') === 'none' && parseFloat(e.getAttribute('stroke-width')) > 0),
+        perRow: rows[0] ? rows[0].querySelectorAll('.va-optotype-glyph').length : 0,
+      };
+    });
+    check('v4 #13 LEA render đúng cả Xa lẫn Gần: outline, không fill đặc, 5 hình/hàng',
+      v4LeaFar.count === 5 && v4LeaFar.allOutline && v4LeaNear.allOutline && v4LeaNear.perRow === 5,
+      `Xa=${v4LeaFar.count} outline=${v4LeaFar.allOutline}, Gần=${v4LeaNear.count} rows=${v4LeaNear.perRow}`);
+
+    // #21 — LEA/HOTV 5 ký tự/hàng (0.02 LogMAR/ký tự).
+    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    const v4LeaCount = await page.evaluate(() => {
+      const row = document.querySelector('.va-chart-row');
+      return { n: row ? row.querySelectorAll('svg').length : 0, data: row?.dataset.count };
+    });
+    await v4SetChart('far-vision-snellen', 'hotv', 'row', 10);
+    const v4HotvCount = await page.evaluate(() => {
+      const row = document.querySelector('.va-chart-row');
+      return { n: row ? row.querySelectorAll('svg').length : 0, data: row?.dataset.count };
+    });
+    check('v4 #21 LEA + HOTV: perRow 5 (không còn 4), data-count=5',
+      v4LeaCount.n === 5 && v4LeaCount.data === '5' && v4HotvCount.n === 5 && v4HotvCount.data === '5',
+      `LEA=${v4LeaCount.n}/${v4LeaCount.data}, HOTV=${v4HotvCount.n}/${v4HotvCount.data}`);
+
+    // #6 — Nhãn Snellen theo bảng mẫu số chuẩn.
+    await v4SetChart('far-vision-snellen', 'sloan', 'row', 1);
+    const v4Snellen = [];
+    for (const [step, expected] of [[1, '20/160'], [2, '20/125'], [10, '20/20'], [12, '20/12.5']]) {
+      v4Snellen.push(await page.evaluate(async ({ step, expected }) => {
+        const m = window.__getTestModule('far-vision-snellen');
+        window.__state.stepIndex = step;
+        await m.render(step);
+        return { expected, text: (document.querySelector('[data-test="va-hud-snellen"]')?.textContent || '').trim() };
+      }, { step, expected }));
+    }
+    check('v4 #6 Nhãn Snellen dùng mẫu số chuẩn (0.9→20/160, 0.8→20/125, 0.0→20/20, -0.2→20/12.5)',
+      v4Snellen.every((r) => r.text === r.expected),
+      v4Snellen.map((r) => `${r.expected}:${r.text}`).join(' | '));
+
+    // #19 — Auckland: hiệu chỉnh TAO 7.6' (khung 1.52× Sloan), không dùng 41.14=5'.
+    await v4SetChart('far-vision-snellen', 'sloan', 'row', 10);
+    const v4SloanPx = await page.evaluate(() =>
+      parseFloat(document.querySelector('.va-chart-row svg')?.getAttribute('width') || 'NaN'));
+    await v4SetChart('far-vision-snellen', 'auckland', 'row', 10);
+    const v4TaoGeo = await page.evaluate(() => {
+      const svg = document.querySelector('.va-chart-row svg');
+      const path = svg?.querySelector('path');
+      return {
+        px: parseFloat(svg?.getAttribute('height') || 'NaN'),
+        width: parseFloat(svg?.getAttribute('width') || 'NaN'),
+        vb: (svg?.getAttribute('viewBox') || '').split(/\s+/).map(Number),
+        stroke: parseFloat(path?.getAttribute('stroke-width') || 'NaN'),
+        paths: document.querySelectorAll('.va-chart-row .va-optotype-glyph').length,
+      };
+    });
+    const v4TaoRatio = v4TaoGeo.px / v4SloanPx;
+    const v4TaoStrokeRatio = v4TaoGeo.stroke / v4TaoGeo.vb[3];
+    check('v4 #19 Auckland hiệu chỉnh TAO: khung 7.6′ = 1.52× Sloan (không gắn thô 41.14=5′), stroke 1/8.2',
+      v4TaoGeo.paths === 5 && Math.abs(v4TaoRatio - 1.52) < 0.01 &&
+      Math.abs(v4TaoStrokeRatio - 1 / 8.2) < 0.002,
+      `ratio=${v4TaoRatio.toFixed(3)} (Sloan=${v4SloanPx.toFixed(1)}px, TAO=${v4TaoGeo.px.toFixed(1)}px), stroke/vb=${v4TaoStrokeRatio.toFixed(4)}`);
+
+    // #24 — Landolt C theo ISO 8596 (1.0/1.5/2.0/3.0 D), LEA/HOTV 0.5H.
+    await v4SetChart('near-vision-logmar', 'landolt-c', 'row', 0);
+    const v4Iso = [];
+    for (const [step, expected] of [[0, 1.0], [5, 1.5], [10, 2.0], [12, 3.0]]) {
+      v4Iso.push(await page.evaluate(async ({ step, expected }) => {
+        const m = window.__getTestModule('near-vision-logmar');
+        window.__state.stepIndex = step;
+        await m.render(step);
+        const row = document.querySelector('.va-chart-row');
+        const px = parseFloat(row?.querySelector('svg')?.getAttribute('width') || 'NaN');
+        const gap = parseFloat(row?.style.gap || 'NaN');
+        return { step, expected, ratio: gap / px, px, gap };
+      }, { step, expected }));
+    }
+    const v4IsoOk = v4Iso.every((r) => Math.abs(r.ratio - r.expected) < 0.02);
+    await v4SetChart('near-vision-logmar', 'lea', 'row', 10);
+    const v4LeaGapNear = await page.evaluate(() => {
+      const row = document.querySelector('.va-chart-row');
+      const px = parseFloat(row?.querySelector('svg')?.getAttribute('width') || 'NaN');
+      return { ratio: parseFloat(row?.style.gap || 'NaN') / px };
+    });
+    await v4SetChart('far-vision-snellen', 'hotv', 'row', 10);
+    const v4HotvGapFar = await page.evaluate(() => {
+      const row = document.querySelector('.va-chart-row');
+      const px = parseFloat(row?.querySelector('svg')?.getAttribute('width') || 'NaN');
+      return { ratio: parseFloat(row?.style.gap || 'NaN') / px };
+    });
+    check('v4 #24 Gap: Landolt C theo ISO 8596 (1.0→1.0D, 0.5→1.5D, 0.0→2.0D, -0.2→3.0D), LEA/HOTV 0.5H',
+      v4IsoOk && Math.abs(v4LeaGapNear.ratio - 0.5) < 0.02 && Math.abs(v4HotvGapFar.ratio - 0.5) < 0.02,
+      `Landolt=${v4Iso.map((r) => `${r.step}:${r.ratio.toFixed(2)}`).join('/')}, LEA Gần=${v4LeaGapNear.ratio.toFixed(2)}H, HOTV Xa=${v4HotvGapFar.ratio.toFixed(2)}H`);
+
+    // #26 — Pyramid: khoảng dọc 1.0H của hàng nhỏ hơn bên dưới.
+    await v4SetChart('far-vision-snellen', 'sloan', 'pyramid', 0);
+    const v4Pyramid = await page.evaluate(() => {
+      const glyphs = Array.from(document.querySelectorAll('.va-chart-pyramid .va-optotype-glyph'))
+        .map((g) => g.getBoundingClientRect());
+      const rows = [];
+      glyphs.forEach((r) => {
+        let row = rows.find((x) => Math.abs(x.top - r.top) < 1.5);
+        if (!row) { row = { top: r.top, bottom: r.bottom, height: r.height }; rows.push(row); }
+        else { row.bottom = Math.max(row.bottom, r.bottom); row.height = Math.max(row.height, r.height); }
+      });
+      rows.sort((a, b) => a.top - b.top);
+      const gaps = [];
+      for (let i = 0; i < rows.length - 1; i++) {
+        gaps.push({ gap: rows[i + 1].top - rows[i].bottom, nextH: rows[i + 1].height });
+      }
+      return { rows: rows.length, gaps };
+    });
+    check('v4 #26 Pyramid: khoảng dọc giữa các hàng = 1.0H của hàng nhỏ hơn bên dưới (không còn 0.5H)',
+      v4Pyramid.rows >= 5 && v4Pyramid.gaps.length >= 4 &&
+      v4Pyramid.gaps.every((g) => g.gap > 0 && Math.abs(g.gap - g.nextH) < 1.5),
+      v4Pyramid.gaps.map((g) => `${g.gap.toFixed(1)}/${g.nextH.toFixed(1)}`).join(' | '));
+
+    // #29 — Near full: khung cách mép chữ ≥0.5H, không làm mờ hàng khác, nhãn không chồng.
+    await v4SetChart('near-vision-logmar', 'sloan', 'full', 10);
+    const v4NearFull = await page.evaluate(() => {
+      const hi = document.querySelector('[data-test="va-near-highlight"]');
+      const rows = Array.from(document.querySelectorAll('.va-near-row'));
+      const hiRow = rows.find((r) => r.dataset.rowIndex === hi?.dataset.row);
+      const glyphRects = hiRow ? Array.from(hiRow.querySelectorAll('.va-optotype-glyph')).map((g) => g.getBoundingClientRect()) : [];
+      const hb = hi ? hi.getBoundingClientRect() : null;
+      const h = glyphRects.length ? glyphRects[0].height : NaN;
+      const pads = hb && glyphRects.length ? {
+        left: Math.min(...glyphRects.map((g) => g.left)) - hb.left,
+        right: hb.right - Math.max(...glyphRects.map((g) => g.right)),
+        top: Math.min(...glyphRects.map((g) => g.top)) - hb.top,
+        bottom: hb.bottom - Math.max(...glyphRects.map((g) => g.bottom)),
+      } : null;
+      const labels = Array.from(document.querySelectorAll('.va-near-label')).map((t) => {
+        const r = t.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, fs: parseFloat(t.getAttribute('font-size')), text: t.textContent };
+      });
+      labels.sort((a, b) => a.top - b.top);
+      const labelsOverlap = labels.some((l, i) => i > 0 && labels[i - 1].bottom > l.top + 0.5);
+      return {
+        h,
+        pads,
+        isHighlightedRow: hiRow?.dataset.rowIndex,
+        dimmed: rows.some((r) => {
+          const v = r.getAttribute('opacity');
+          return v !== null && parseFloat(v) < 0.99;
+        }),
+        labelCount: labels.length,
+        labelsOverlap,
+        distinctFontSizes: [...new Set(labels.map((l) => l.fs.toFixed(2)))].length,
+      };
+    });
+    check('v4 #29 Near full: khung cách mép chữ ≥0.5H, không dim hàng khác, nhãn LogMAR không chồng',
+      v4NearFull.isHighlightedRow === '10' &&
+      v4NearFull.pads && v4NearFull.pads.left >= v4NearFull.h * 0.45 &&
+      v4NearFull.pads.right >= v4NearFull.h * 0.45 &&
+      v4NearFull.pads.top >= v4NearFull.h * 0.45 &&
+      v4NearFull.pads.bottom >= v4NearFull.h * 0.45 &&
+      v4NearFull.dimmed === false && v4NearFull.labelCount < 13 && v4NearFull.labelsOverlap === false &&
+      v4NearFull.distinctFontSizes > 1,
+      `H=${v4NearFull.h?.toFixed(1)}, pad L/R/T/B=${Object.values(v4NearFull.pads || {}).map((v) => v.toFixed(1)).join('/')}, ` +
+      `dim=${v4NearFull.dimmed}, labels=${v4NearFull.labelCount}, overlap=${v4NearFull.labelsOverlap}, fontSizes=${v4NearFull.distinctFontSizes}`);
+
+    // #9 — Sloan Gần: N/V/Z round join/cap, không bị cắt ở viewBox 5×5.
+    const v4SloanGeo = await page.evaluate(async () => {
+      const mod = await import(new URL('modules/optotype_paths.js', location.href).href);
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      host.setAttribute('viewBox', '0 0 5 5');
+      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:500px;height:500px';
+      document.body.appendChild(host);
+      const out = {};
+      for (const key of ['N', 'V', 'Z']) {
+        host.innerHTML = mod.SLOAN[key];
+        const p = host.firstElementChild;
+        const b = p.getBBox();
+        const sw = parseFloat(p.getAttribute('stroke-width'));
+        out[key] = {
+          sw,
+          cap: p.getAttribute('stroke-linecap'),
+          join: p.getAttribute('stroke-linejoin'),
+          top: b.y - sw / 2, bottom: b.y + b.height + sw / 2,
+          left: b.x - sw / 2, right: b.x + b.width + sw / 2,
+        };
+      }
+      host.remove();
+      return out;
+    });
+    check('v4 #9 Sloan Gần: N/V/Z round cap+join, nét 1/5, đỉnh không bị cắt ngoài viewBox 0..5',
+      Object.values(v4SloanGeo).every((g) =>
+        g.sw === 1 && g.cap === 'round' && g.join === 'round' &&
+        g.top >= -0.001 && g.bottom <= 5.001 && g.left >= -0.001 && g.right <= 5.001),
+      Object.entries(v4SloanGeo).map(([k, g]) =>
+        `${k}:${g.left.toFixed(2)}..${g.right.toFixed(2)}/${g.top.toFixed(2)}..${g.bottom.toFixed(2)}`).join(' | '));
+
+    // #28 — 1600: chart vừa thì KHÔNG cảnh báo; 390: giữ nguyên kích thước + cảnh báo.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+    await v4SetChart('far-vision-snellen', 'sloan', 'row', 10);
+    const v4Wide = await page.evaluate(() => {
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return { hidden: warn?.hidden, text: warn?.textContent || '' };
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    await v4SetChart('far-vision-snellen', 'sloan', 'pyramid', 0);
+    const v4NarrowPyramid = await page.evaluate(() => {
+      const svg = document.querySelector('.va-chart-pyramid');
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return {
+        attrW: parseFloat(svg?.getAttribute('width') || 'NaN'),
+        rectW: svg?.getBoundingClientRect().width,
+        warnHidden: warn?.hidden,
+        text: warn?.textContent || '',
+        overflow: warn?.dataset.overflow || '',
+        stageW: document.querySelector('[data-test="va-chart-stage"]')?.clientWidth,
+      };
+    });
+    check('v4 #28 Bảo toàn kích thước: không co SVG (attr = rect), vừa màn thì im lặng, vượt màn thì hiện cảnh báo rõ',
+      v4Wide.hidden === true &&
+      v4NarrowPyramid.attrW === 1000 && Math.abs(v4NarrowPyramid.rectW - 1000) < 1 &&
+      v4NarrowPyramid.rectW > v4NarrowPyramid.stageW &&
+      v4NarrowPyramid.warnHidden === false && /Kích thước góc/.test(v4NarrowPyramid.text) &&
+      /width|both/.test(v4NarrowPyramid.overflow),
+      `wideHidden=${v4Wide.hidden}, attr=${v4NarrowPyramid.attrW}, rect=${v4NarrowPyramid.rectW?.toFixed(1)}, stage=${v4NarrowPyramid.stageW}, warn=${v4NarrowPyramid.warnHidden}`);
+
+    // #22 — 390: giữ đủ 5 ký tự/hàng, chỉ cảnh báo thay vì rút còn 1.
+    await v4SetChart('far-vision-snellen', 'sloan', 'row', 0);
+    const v4NarrowRow = await page.evaluate(() => {
+      const row = document.querySelector('.va-chart-row');
+      const svg = row?.querySelector('svg');
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      const rects = row ? Array.from(row.children).map((el) => el.getBoundingClientRect()) : [];
+      return {
+        count: row ? row.querySelectorAll('svg').length : 0,
+        dataCount: row?.dataset.count,
+        attrW: parseFloat(svg?.getAttribute('width') || 'NaN'),
+        rectW: svg?.getBoundingClientRect().width,
+        rowW: rects.length ? Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left)) : 0,
+        warnHidden: warn?.hidden,
+        text: warn?.textContent || '',
+        stageW: document.querySelector('[data-test="va-chart-stage"]')?.clientWidth,
+      };
+    });
+    check('v4 #22 _fitCount: màn hẹp vẫn giữ đủ 5 chữ/hàng (không rút còn 1), cảnh báo rõ và không co chữ',
+      v4NarrowRow.count === 5 && v4NarrowRow.dataCount === '5' &&
+      Math.abs(v4NarrowRow.attrW - v4NarrowRow.rectW) < 0.5 && v4NarrowRow.rowW > v4NarrowRow.stageW &&
+      v4NarrowRow.warnHidden === false && /không tự rút/i.test(v4NarrowRow.text),
+      `n=${v4NarrowRow.count}/${v4NarrowRow.dataCount}, attr=${v4NarrowRow.attrW}=rect=${v4NarrowRow.rectW?.toFixed(1)}, ` +
+      `row=${v4NarrowRow.rowW?.toFixed(1)}>stage=${v4NarrowRow.stageW}, warn=${v4NarrowRow.warnHidden}`);
+
+    // Artifact bắt buộc: bảng LEA mới ở 390×844 (Xa + Gần).
+    await v4SetChart('far-vision-snellen', 'lea', 'row', 10);
+    await page.waitForTimeout(400);
+    const v4FarShot = path.join(ARTIFACTS, 'lea-new-far-390.png');
+    await page.screenshot({ path: v4FarShot });
+    await v4SetChart('near-vision-logmar', 'lea', 'full', 10);
+    await page.waitForTimeout(400);
+    const v4NearShot = path.join(ARTIFACTS, 'lea-new-near-390.png');
+    await page.screenshot({ path: v4NearShot });
+    check('v4 LEA 390×844: chụp được bảng LEA mới Xa + Gần (lea-new-far-390.png, lea-new-near-390.png)',
+      fs.existsSync(v4FarShot) && fs.existsSync(v4NearShot) && fs.statSync(v4FarShot).size > 1000 && fs.statSync(v4NearShot).size > 1000,
+      `far=${fs.existsSync(v4FarShot)}, near=${fs.existsSync(v4NearShot)}`);
+
+    // #19 lỗi asset Auckland: trang mới, chặn tải Auckland → phải hiện lỗi, không LEA.circle.
+    const v4ErrPage = await context.newPage();
+    await v4ErrPage.setViewportSize({ width: 1200, height: 800 });
+    await v4ErrPage.route('**/generated/drthe_optotype/Auckland/**', (r) => r.abort());
+    v4ErrPage.on('pageerror', () => {});
+    const v4DismissGateJS = () => v4ErrPage.evaluate(() => {
+      // Click bằng JS: overlay có thể chặn pointer của Playwright click.
+      Array.from(document.querySelectorAll('.global-dialog-cancel'))
+        .filter((b) => b.offsetParent !== null)
+        .forEach((b) => b.click());
+    });
+    await v4ErrPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await v4ErrPage.waitForTimeout(3200);
+    await v4DismissGateJS();
+    await v4ErrPage.waitForTimeout(400);
+    // Chặn fetch Auckland ở tầng trang (không phụ thuộc service worker/cache).
+    await v4ErrPage.evaluate(() => {
+      const origFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const u = typeof input === 'string' ? input : ((input && input.url) || '');
+        if (/\/Auckland\//i.test(u)) return Promise.reject(new Error('test: block Auckland'));
+        return origFetch(input, init);
+      };
+    });
+    await v4ErrPage.evaluate(() => document.querySelector('[data-test="far-vision-snellen"]')?.click());
+    await v4ErrPage.waitForTimeout(900);
+    await v4DismissGateJS();
+    await v4ErrPage.waitForTimeout(400);
+    await v4ErrPage.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-snellen');
+      m._optotype = 'auckland';
+      m._layout = 'row';
+      m._syncLayoutSteps();
+      m._generateRows();
+      window.__state.stepIndex = 10;
+      await m.render(10);
+    });
+    await v4ErrPage.waitForTimeout(900);
+    const v4Err = await v4ErrPage.evaluate(() => {
+      const warn = document.querySelector('[data-test="va-chart-warning"]');
+      return {
+        placeholders: document.querySelectorAll('[data-test="va-asset-error"]').length,
+        warnHidden: warn?.hidden,
+        text: warn?.textContent || '',
+        tone: warn?.dataset.tone || '',
+        leaCircle: Array.from(document.querySelectorAll('.va-chart-row path')).some((p) =>
+          /M 2\.5,0 A 2\.5,2\.5/.test(p.getAttribute('d') || '')),
+      };
+    });
+    check('v4 #19 Lỗi tải Auckland: hiện ô lỗi + cảnh báo đỏ rõ ràng, KHÔNG fallback âm thầm sang LEA.circle',
+      v4Err.placeholders > 0 && v4Err.warnHidden === false &&
+      v4Err.tone === 'error' && /LỖI TẢI/.test(v4Err.text) && /Auckland/.test(v4Err.text) &&
+      v4Err.leaCircle === false,
+      `placeholders=${v4Err.placeholders}, warn=${v4Err.warnHidden}/${v4Err.tone}, leaCircle=${v4Err.leaCircle}, text="${v4Err.text.slice(0, 90)}"`);
+    await v4ErrPage.close();
 
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
