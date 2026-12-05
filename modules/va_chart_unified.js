@@ -628,6 +628,11 @@ function createVaChart(config) {
       return 'Cô lập ký tự';
     },
 
+    /**
+     * HUD kết quả kiểu ETDRS: thanh cố định ở DÒNG TRÊN CÙNG, không phải thẻ
+     * nổi dưới chữ. Chart nằm trong vùng flex riêng nên HUD không bao giờ đè
+     * lên optotype, ở mọi kiểu hiển thị/viewport.
+     */
     _buildInfoPanel() {
       const logmar = LOGMAR[this._levelIndex];
       const denom = snellenFromLogmar(logmar);
@@ -637,36 +642,24 @@ function createVaChart(config) {
         : getActiveNearDistanceM();
       const distanceLabel = isFar ? `${num(distanceM)} m` : `${Math.round(distanceM * 100)} cm`;
       const spec = OPTO[this._optotype];
+      const item = (label, value, test) => `
+        <div class="va-hud-item">
+          <span class="va-hud-label">${label}</span>
+          <strong class="va-hud-value"${test ? ` data-test="${test}"` : ''}>${value}</strong>
+        </div>`;
       return `
-        <div class="near-vision-info va-chart-info">
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">LogMAR</span>
-            <strong class="near-vision-info-value">${logmar.toFixed(1)}</strong>
+        <div class="va-chart-hud" data-test="va-chart-hud" role="status" aria-label="Thông số bảng thị lực">
+          <div class="va-hud-group va-hud-primary">
+            ${item('LogMAR', logmar.toFixed(1), 'va-hud-logmar')}
+            ${item('Snellen', `20/${denom}`, 'va-hud-snellen')}
+            ${item('Thập phân', decimal.toFixed(2), 'va-hud-decimal')}
+            ${item('Hàng', `${this._levelIndex + 1}/${LOGMAR.length}`, 'va-hud-row')}
           </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Snellen</span>
-            <strong class="near-vision-info-value">20/${denom}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Thập phân</span>
-            <strong class="near-vision-info-value">${decimal.toFixed(2)}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Khoảng cách</span>
-            <strong class="near-vision-info-value">${distanceLabel}</strong>
-          </div>
-          <div class="near-vision-info-divider"></div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Bộ thị tiêu</span>
-            <strong class="near-vision-info-value" style="font-size:0.7rem;">${spec.label}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Kiểu</span>
-            <strong class="near-vision-info-value" style="font-size:0.7rem;">${this._modeLabel()}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Hàng</span>
-            <span class="near-vision-info-value">${this._levelIndex + 1}/${LOGMAR.length}</span>
+          <span class="va-hud-sep" aria-hidden="true"></span>
+          <div class="va-hud-group va-hud-meta">
+            ${item('Khoảng cách', distanceLabel, 'va-hud-distance')}
+            ${item('Bộ thị tiêu', spec.label, 'va-hud-optotype')}
+            ${item('Kiểu', this._modeLabel(), 'va-hud-mode')}
           </div>
         </div>
       `;
@@ -709,8 +702,8 @@ function createVaChart(config) {
       ` : '';
 
       return `
-        <div class="va-chart-toolbar${isFar ? '' : ' near-vision-toolbar'}"
-          data-optotype="${this._optotype}" data-layout="${this._layout}" role="toolbar" aria-label="Chọn bộ thị tiêu và kiểu hiển thị">
+        <div class="va-chart-toolbar"
+          data-test="va-chart-toolbar" data-optotype="${this._optotype}" data-layout="${this._layout}" role="toolbar" aria-label="Chọn bộ thị tiêu và kiểu hiển thị">
           <div class="va-toolbar-group">${optButtons}</div>
           <span class="va-toolbar-sep" aria-hidden="true"></span>
           <div class="va-toolbar-group">${layoutButtons}</div>
@@ -765,66 +758,94 @@ function createVaChart(config) {
       if (!board) return;
 
       board.classList.add('va-chart-active');
-      board.innerHTML = [
-        `<div class="va-chart-stage">${chartHtml}</div>`,
-        this._buildInfoPanel(),
-        this._buildToolbar(),
-      ].join('\n');
+      board.innerHTML = `
+        <div class="va-chart-root">
+          ${this._buildInfoPanel()}
+          <div class="va-chart-stage" data-test="va-chart-stage">${chartHtml}</div>
+          ${this._buildToolbar()}
+        </div>`;
 
       this._wireToolbar();
     },
 
     /**
-     * Gắn sự kiện toolbar. Nút là <button> nên UniversalInput không bắt
-     * Enter/Space; blur sau khi bấm để phím mũi tên trả về điều hướng mức.
+     * Gắn sự kiện toolbar bằng event delegation trên #display-board (một lần
+     * cho mỗi instance). Nút có thể bị render lại trong lúc click; delegation
+     * giữ cho nút "Snellen" luôn hoạt động, kể cả khi đang ở chế độ 1 chữ.
+     * Blur nút sau khi bấm + chặn Space kích lại nút để phím cách luôn đảo chữ.
      */
     _wireToolbar() {
       const board = document.getElementById('display-board');
       if (!board) return;
 
-      board.querySelectorAll('.va-toolbar-btn[data-action]').forEach((btn) => {
-        if (btn.disabled) return;
-        btn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          btn.blur();
-          const action = btn.dataset.action || '';
+      // Vùng bảng: bấm nền trống không được chuyển dòng (UniversalInput nghe
+      // mousedown ở document). Vẫn giữ nguyên click trên nút/chữ.
+      const stage = board.querySelector('.va-chart-stage');
+      if (stage && !stage.dataset.vaNoAdvance) {
+        stage.dataset.vaNoAdvance = '1';
+        stage.addEventListener('mousedown', (e) => e.stopPropagation());
+      }
 
-          if (action === 'shuffle') {
-            this.randomize();
-            return;
-          }
-          if (action === 'prev' || action === 'next') {
-            const delta = action === 'next' ? 1 : -1;
-            const next = clamp(this._currentStep() + delta, 0, this.steps.length - 1);
-            this._setStep(next);
-            this.render(next);
-            return;
-          }
-          if (action === 'toggle-bars') {
-            this._crowdingBars = !this._crowdingBars;
-            this.render(this._currentStep());
-            return;
-          }
-          if (action.startsWith('opt-')) {
-            const key = action.slice(4);
-            if (!OPTO[key] || !OPTOTYPES.includes(key)) return;
-            this._optotype = key;
-            this._layout = this._fallbackLayout(key, this._layout);
-            this._syncLayoutSteps();
-            this._generateRows();
-            this.render(this._currentStep());
-            return;
-          }
-          if (action.startsWith('layout-')) {
-            const layout = action.slice(7);
-            if (!this._layoutsFor(this._optotype).includes(layout)) return;
-            this._layout = layout;
-            this._syncLayoutSteps();
-            this._generateRows();
-            this.render(this._currentStep());
-          }
-        });
+      if (this._delegatesBound) return;
+      this._delegatesBound = true;
+
+      board.addEventListener('click', (e) => {
+        if (!this._isActive()) return;
+        const btn = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('.va-toolbar-btn[data-action]')
+          : null;
+        if (!btn || btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        btn.blur();
+        const action = btn.dataset.action || '';
+
+        if (action === 'shuffle') {
+          this.randomize();
+          return;
+        }
+        if (action === 'prev' || action === 'next') {
+          const delta = action === 'next' ? 1 : -1;
+          const next = clamp(this._currentStep() + delta, 0, this.steps.length - 1);
+          this._setStep(next);
+          this.render(next);
+          return;
+        }
+        if (action === 'toggle-bars') {
+          this._crowdingBars = !this._crowdingBars;
+          this.render(this._currentStep());
+          return;
+        }
+        if (action.startsWith('opt-')) {
+          const key = action.slice(4);
+          if (!OPTO[key] || !OPTOTYPES.includes(key)) return;
+          this._optotype = key;
+          this._layout = this._fallbackLayout(key, this._layout);
+          this._syncLayoutSteps();
+          this._generateRows();
+          this.render(this._currentStep());
+          return;
+        }
+        if (action.startsWith('layout-')) {
+          const layout = action.slice(7);
+          if (!this._layoutsFor(this._optotype).includes(layout)) return;
+          this._layout = layout;
+          this._syncLayoutSteps();
+          this._generateRows();
+          this.render(this._currentStep());
+        }
+      });
+
+      // Space khi focus còn trên nút toolbar: đảo chữ thay vì kích lại nút.
+      board.addEventListener('keydown', (e) => {
+        if (!this._isActive()) return;
+        if (e.key !== ' ' && e.key !== 'Spacebar') return;
+        const t = e.target;
+        if (!t || typeof t.closest !== 'function' || !t.closest('.va-chart-toolbar')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof t.blur === 'function') t.blur();
+        this.randomize();
       });
     },
 

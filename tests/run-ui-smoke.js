@@ -2384,8 +2384,246 @@ async function dismissCalibrationGate(page) {
       mobileNear.docOverflow <= 2 && mobileNear.boardOverflow <= 2 && mobileNear.toolbarInside && !mobileNear.overlap,
       `Xa doc=${mobileFar.docOverflow}/board=${mobileFar.boardOverflow}/in=${mobileFar.toolbarInside}/overlap=${mobileFar.overlap}, ` +
       `Gần doc=${mobileNear.docOverflow}/board=${mobileNear.boardOverflow}/in=${mobileNear.toolbarInside}/overlap=${mobileNear.overlap}`);
+
+    // ================================================================
+    // VA CHART v2 — 7 lỗi bố cục/tương tác bác sĩ chốt 05/12
+    // ================================================================
+    const vaSnapshot = async () => page.evaluate(() => {
+      const r = (el) => {
+        if (!el) return null;
+        const x = el.getBoundingClientRect();
+        return { top: x.top, bottom: x.bottom, left: x.left, right: x.right, width: x.width, height: x.height };
+      };
+      const hud = document.querySelector('[data-test="va-chart-hud"]');
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      const toolbar = document.querySelector('[data-test="va-chart-toolbar"]');
+      const chip = document.getElementById('distance-indicator');
+      const glyphs = Array.from(document.querySelectorAll(
+        '.va-chart-stage .va-glyph-svg, .va-chart-stage .va-optotype-glyph, .va-chart-stage .va-chart-pyramid, .va-chart-stage .va-chart-full'
+      )).map(r).filter(Boolean);
+      const rawTops = toolbar
+        ? Array.from(toolbar.querySelectorAll('button')).map((b) => Math.round(b.getBoundingClientRect().top)).sort((a, b) => a - b)
+        : [];
+      const btnRects = toolbar
+        ? Array.from(toolbar.querySelectorAll('button')).map((b) => b.getBoundingClientRect())
+        : [];
+      const rowTops = [];
+      rawTops.forEach((t) => {
+        if (!rowTops.length || t - rowTops[rowTops.length - 1] > 8) rowTops.push(t);
+      });
+      return {
+        hud: r(hud), stage: r(stage), toolbar: r(toolbar), chip: r(chip), glyphs,
+        toolbarRows: rowTops.length,
+        minBtnW: btnRects.length ? Math.min(...btnRects.map((b) => b.width)) : 0,
+        minBtnH: btnRects.length ? Math.min(...btnRects.map((b) => b.height)) : 0,
+        vw: window.innerWidth, vh: window.innerHeight,
+      };
+    });
+    const vaSetLayout = async (layout, step) => {
+      await page.evaluate(({ layout, step }) => {
+        const m = window.__getTestModule('far-vision-snellen');
+        if (m._optotype !== 'sloan') {
+          const opt = document.querySelector('[data-action="opt-sloan"]');
+          if (opt) opt.click();
+        }
+        const btn = document.querySelector(`[data-action="layout-${layout}"]`);
+        if (btn && !btn.disabled) btn.click();
+        window.__state.stepIndex = step;
+        return m.render(step);
+      }, { layout, step });
+      await page.waitForTimeout(750);
+    };
+
+    // 1) HUD ở DÒNG TRÊN CÙNG, không đè chữ ở single/row/pyramid — 1920 + 390.
+    const hudCases = [];
+    for (const vp of [{ w: 1920, h: 1080 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(400);
+      await openTest('far-vision-snellen');
+      const cases = [
+        { layout: 'single', step: 0, label: 'single' },
+        { layout: 'row', step: 0, label: 'row' },
+        { layout: 'pyramid', step: 0, label: 'pyramid1' },
+        { layout: 'pyramid', step: 1, label: 'pyramid2' },
+      ];
+      for (const c of cases) {
+        await vaSetLayout(c.layout, c.step);
+        const s = await vaSnapshot();
+        const chipOverlap = s.hud && s.chip
+          ? !(s.hud.right <= s.chip.left || s.chip.right <= s.hud.left || s.hud.bottom <= s.chip.top || s.chip.bottom <= s.hud.top)
+          : false;
+        const glyphInStage = s.glyphs.length > 0 && s.glyphs.every((g) =>
+          g.top >= s.stage.top - 1 && g.bottom <= s.stage.bottom + 1 && g.top >= -1);
+        hudCases.push({
+          vp: vp.w, layout: c.label, ok: !!(s.hud && s.stage && s.toolbar) &&
+            s.hud.top >= -1 && s.hud.bottom <= s.vh + 1 &&
+            s.hud.bottom <= s.stage.top + 1 &&
+            s.stage.bottom <= s.toolbar.top + 1 &&
+            !chipOverlap && glyphInStage,
+          detail: `${vp.w}/${c.label}: hud=${s.hud && Math.round(s.hud.bottom)}-${s.stage && Math.round(s.stage.top)}, ` +
+            `stage=${s.stage && Math.round(s.stage.bottom)}-${s.toolbar && Math.round(s.toolbar.top)}, ` +
+            `glyphIn=${glyphInStage}, chipOverlap=${chipOverlap}`,
+        });
+      }
+    }
+    check('v2: HUD kết quả ở DÒNG TRÊN CÙNG, không đè chữ (single/row/pyramid 2 phần; 1920 + 390)',
+      hudCases.every((c) => c.ok), hudCases.map((c) => c.detail).join(' | '));
+
+    // 2) Toolbar quấn ỔN ĐỊNH qua 2 lần tải: 1 hàng ở màn rộng, 3 hàng ở 390.
+    const reloadFarRow = async () => {
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(3200);
+      const gate = page.locator('.global-dialog-cancel:visible');
+      if (await gate.count()) { await gate.first().click(); await page.waitForTimeout(400); }
+      await openTest('far-vision-snellen');
+      await page.evaluate(() => {
+        const m = window.__getTestModule('far-vision-snellen');
+        if (m._optotype !== 'sloan') {
+          const opt = document.querySelector('[data-action="opt-sloan"]');
+          if (opt) opt.click();
+        }
+      });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        const b = document.querySelector('[data-action="layout-row"]');
+        if (b && !b.disabled) b.click();
+      });
+      await page.waitForTimeout(700);
+      return await vaSnapshot();
+    };
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    await openTest('far-vision-snellen');
+    const snap1920a = await vaSnapshot();
+    const snap1920b = await reloadFarRow();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    const snap390a = await vaSnapshot();
+    const snap390b = await reloadFarRow();
+    const rows1920a = snap1920a.toolbarRows;
+    const rows1920b = snap1920b.toolbarRows;
+    const rows390a = snap390a.toolbarRows;
+    const rows390b = snap390b.toolbarRows;
+    check('v2: toolbar quấn cố định qua 2 lần tải (1920 = 1 hàng, 390 = 2–3 hàng, nút chạm ≥ 44px)',
+      rows1920a === rows1920b && rows1920a === 1 &&
+      rows390a === rows390b && rows390a >= 2 && rows390a <= 3 &&
+      snap390a.minBtnW >= 44 && snap390a.minBtnH >= 44 &&
+      snap390a.toolbar.left >= -1 && snap390a.toolbar.right <= snap390a.vw + 1 &&
+      snap390b.minBtnW >= 44 && snap390b.minBtnH >= 44,
+      `1920=${rows1920a}/${rows1920b}, 390=${rows390a}/${rows390b}, ` +
+      `btn390=${snap390a.minBtnW.toFixed(1)}×${snap390a.minBtnH.toFixed(1)}px, ` +
+      `toolbar=${Math.round(snap390a.toolbar.left)}→${Math.round(snap390a.toolbar.right)}/${snap390a.vw}`);
+
+    // 3) 390×844 chế độ row: optotype LogMAR 1.0 không bị cắt mép trên.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await openTest('far-vision-snellen');
+    await vaSetLayout('row', 0);
+    const row390 = await vaSnapshot();
+    const rowGlyphTop = row390.glyphs.length ? Math.min(...row390.glyphs.map((g) => g.top)) : -999;
+    const rowGlyphBottom = row390.glyphs.length ? Math.max(...row390.glyphs.map((g) => g.bottom)) : 9999;
+    check('v2: 390×844 row dòng 1 (LogMAR 1.0) chữ không bị cắt mép trên',
+      row390.glyphs.length > 0 && rowGlyphTop >= row390.stage.top - 1 && rowGlyphTop >= -1 &&
+      rowGlyphBottom <= row390.stage.bottom + 1,
+      `glyphTop=${Math.round(rowGlyphTop)} >= stageTop=${Math.round(row390.stage.top)}, glyphBottom=${Math.round(rowGlyphBottom)} <= stageBottom=${Math.round(row390.stage.bottom)}`);
+
+    // 4) 390×844: nút menu góc dưới-trái hiển thị đầy đủ, không đè toolbar.
+    const menu390 = await page.evaluate(() => {
+      const m = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
+      const tb = document.querySelector('[data-test="va-chart-toolbar"]')?.getBoundingClientRect();
+      const overlap = m && tb
+        ? !(m.right <= tb.left || tb.right <= m.left || m.bottom <= tb.top || tb.bottom <= m.top)
+        : false;
+      return m ? { top: m.top, bottom: m.bottom, left: m.left, right: m.right, w: m.width, h: m.height, overlap, vw: innerWidth, vh: innerHeight } : null;
+    });
+    check('v2: 390×844 nút menu dưới-trái đầy đủ trong viewport, không đè toolbar',
+      !!menu390 && menu390.left >= 0 && menu390.top >= 0 &&
+      menu390.right <= menu390.vw + 1 && menu390.bottom <= menu390.vh + 1 &&
+      menu390.w >= 44 && menu390.h >= 44 && !menu390.overlap,
+      menu390 ? `rect=${Math.round(menu390.left)},${Math.round(menu390.top)}→${Math.round(menu390.right)},${Math.round(menu390.bottom)} (${Math.round(menu390.w)}×${Math.round(menu390.h)}), overlap=${menu390.overlap}` : 'no button');
+
+    // 5) Space sau khi bấm nút toolbar vẫn đảo chữ (không kích lại nút).
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+    await openTest('far-vision-snellen');
+    await vaSetLayout('row', 0);
+    // Giả lập đúng trạng thái lỗi: nút đang focus rồi được bấm (click chuột).
+    await page.evaluate(() => {
+      const b = document.querySelector('[data-action="layout-single"]');
+      b.focus();
+      b.click();
+    });
+    await page.waitForTimeout(700);
+    const keysBeforeSpace = await page.evaluate(() => window.__getTestModule('far-vision-snellen')._currentKeys().join(''));
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(700);
+    const spaceAfterClick = await page.evaluate(() => ({
+      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+      layout: window.__getTestModule('far-vision-snellen')._layout,
+      step: window.__state.stepIndex,
+      focus: document.activeElement ? document.activeElement.tagName : '',
+    }));
+    // Focus lại một nút điều hướng rồi bấm Space: phải đảo chữ, không chạy "next".
+    await page.focus('[data-action="next"]');
+    const keysBeforeFocusedSpace = spaceAfterClick.keys;
+    const stepBeforeFocusedSpace = spaceAfterClick.step;
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(700);
+    const focusedSpace = await page.evaluate(() => ({
+      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+      step: window.__state.stepIndex,
+    }));
+    check('v2: Space sau khi bấm/focus nút toolbar vẫn đảo chữ, không kích lại nút',
+      keysBeforeSpace !== spaceAfterClick.keys && spaceAfterClick.layout === 'single' && spaceAfterClick.step === 0 &&
+      keysBeforeFocusedSpace !== focusedSpace.keys && focusedSpace.step === stepBeforeFocusedSpace,
+      `click: ${keysBeforeSpace}→${spaceAfterClick.keys} (${spaceAfterClick.layout}, step ${spaceAfterClick.step}); ` +
+      `focus next + Space: ${keysBeforeFocusedSpace}→${focusedSpace.keys}, step ${stepBeforeFocusedSpace}→${focusedSpace.step}`);
+
+    // 6) Bấm nền trống của vùng bảng KHÔNG nhảy dòng.
+    await vaSetLayout('row', 5);
+    const beforeBlankClick = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+    }));
+    const stageBlank = await page.evaluate(() => {
+      const s = document.querySelector('[data-test="va-chart-stage"]').getBoundingClientRect();
+      return { x: s.left + 8, y: s.top + 8 };
+    });
+    await page.mouse.click(stageBlank.x, stageBlank.y);
+    await page.waitForTimeout(700);
+    const afterBlankClick = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      keys: window.__getTestModule('far-vision-snellen')._currentKeys().join(''),
+    }));
+    check('v2: bấm nền trống vùng bảng không đổi dòng',
+      afterBlankClick.step === beforeBlankClick.step && afterBlankClick.keys === beforeBlankClick.keys,
+      `step ${beforeBlankClick.step}→${afterBlankClick.step}, keys ${beforeBlankClick.keys}→${afterBlankClick.keys}`);
+
+    // 7) Từ chế độ 1 chữ, nút "Snellen" chuyển sang kim tự tháp và giữ dòng.
+    await vaSetLayout('single', 8);
+    const beforePyramidClick = await page.evaluate(() => ({
+      layout: window.__getTestModule('far-vision-snellen')._layout,
+      level: window.__getTestModule('far-vision-snellen')._levelIndex,
+    }));
+    await page.evaluate(() => document.querySelector('[data-action="layout-pyramid"]').click());
+    await page.waitForTimeout(800);
+    const afterPyramidClick = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      return {
+        layout: m._layout, part: m._partIndex, level: m._levelIndex,
+        pyramidDom: !!document.querySelector('.va-chart-pyramid'),
+      };
+    });
+    check('v2: từ 1 chữ bấm "Snellen" → kim tự tháp, giữ đúng dòng hiện tại',
+      beforePyramidClick.layout === 'single' && beforePyramidClick.level === 8 &&
+      afterPyramidClick.layout === 'pyramid' && afterPyramidClick.pyramidDom &&
+      afterPyramidClick.part === 1 && afterPyramidClick.level === 8,
+      `trước=${beforePyramidClick.layout}/hàng ${beforePyramidClick.level + 1}, ` +
+      `sau=${afterPyramidClick.layout}/phần ${afterPyramidClick.part + 1}/hàng ${afterPyramidClick.level + 1}/dom=${afterPyramidClick.pyramidDom}`);
+
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
+
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 

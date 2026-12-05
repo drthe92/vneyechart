@@ -2774,3 +2774,199 @@ justify-content: center;
     padding: 7px 10px;
   }
 }
+
+/* ============================================================
+   UNIFIED VA CHART v2 — HUD DÒNG TRÊN CÙNG / chart giữa / toolbar dưới
+   (không dùng .near-vision-info nổi để HUD không bao giờ đè optotype)
+   ============================================================ */
+#display-board.va-chart-active {
+  padding: 12px;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+#display-board.va-chart-active .va-chart-root {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ---------- HUD trên cùng (mẫu ETDRS, gọn 1 dòng) ---------- */
+.va-chart-hud {
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  max-width: 100%;
+  padding: 6px 18px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+}
+
+.va-hud-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: nowrap;
+}
+
+.va-hud-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.va-hud-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.va-hud-value {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.va-hud-primary .va-hud-item:first-child .va-hud-value {
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.va-hud-sep {
+  width: 1px;
+  height: 32px;
+  background: #e2e8f0;
+  flex: 0 0 auto;
+}
+
+/* ---------- Vùng chữ: chừa chỗ HUD/toolbar, không cắt mép trên ---------- */
+.va-chart-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  align-items: safe center;
+  justify-content: center;
+  justify-content: safe center;
+  overflow: auto;
+}
+
+.va-chart-stage > * {
+  flex: 0 0 auto;
+  margin: auto;
+}
+
+/* ---------- Toolbar dưới: 1 hàng cố định ở màn rộng ---------- */
+#display-board.va-chart-active .va-chart-toolbar {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  flex-wrap: nowrap;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+}
+
+.va-chart-toolbar .va-toolbar-group {
+  flex-wrap: nowrap;
+}
+
+.va-chart-toolbar .va-toolbar-btn {
+  flex: 0 0 auto;
+}
+
+/* ---------- ≤768: HUD 2 dòng, toolbar lưới 5 cột = 3 hàng cố định ---------- */
+@media (max-width: 768px) {
+  #display-board.va-chart-active {
+    padding: 10px 10px 84px;
+    overflow: hidden;
+    justify-content: flex-start;
+  }
+
+  .va-chart-hud {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    width: 100%;
+    margin-top: 38px;   /* chừa chip "Đo tại: X m" ở góc trên-phải */
+    padding: 5px 8px;
+    border-radius: 10px;
+  }
+
+  .va-hud-sep { display: none; }
+
+  .va-hud-group {
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: nowrap;
+  }
+
+  .va-hud-item { gap: 3px; }
+  .va-hud-label { font-size: 0.53rem; letter-spacing: 0.02em; }
+  .va-hud-value { font-size: 0.68rem; }
+  .va-hud-primary .va-hud-item:first-child .va-hud-value { font-size: 1rem; }
+
+  #display-board.va-chart-active .va-chart-toolbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
+    align-items: stretch;
+    gap: 5px;
+    width: 100%;
+    max-width: 100%;
+    padding: 6px;
+    overflow: visible;
+  }
+
+  .va-chart-toolbar .va-toolbar-group { display: contents; }
+  .va-chart-toolbar .va-toolbar-sep { display: none; }
+
+  .va-chart-toolbar .va-toolbar-btn {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 3px 4px;
+    font-size: 0.66rem;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+/* ---------- Nút menu góc dưới-trái: thụt vào để không bị cắt mép dưới ---------- */
+@media (max-width: 768px) {
+  #display-board.va-chart-active {
+    padding: 10px 10px 84px;
+    overflow: hidden;
+  }
+
+  #menu-toggle-btn {
+    left: 8px;
+    bottom: 8px;
+    width: 72px;
+    height: 72px;
+    border-radius: 16px;
+  }
+}
