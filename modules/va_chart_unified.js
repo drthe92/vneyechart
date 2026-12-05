@@ -261,7 +261,7 @@ function rotateInner(inner, optKey, orientation, base) {
 function standaloneSvg(meta, pxSize, optKey, orientation) {
   const c = orientation || ORIENTATIONS[0];
   const inner = rotateInner(meta.inner, optKey, c, meta.base);
-  return `<svg class="va-glyph-svg" viewBox="${meta.viewBox}" width="${num(pxSize)}" height="${num(pxSize)}" xmlns="http://www.w3.org/2000/svg" style="flex:0 0 auto;display:block;">${inner}</svg>`;
+  return `<svg class="va-glyph-svg va-optotype-glyph" viewBox="${meta.viewBox}" width="${num(pxSize)}" height="${num(pxSize)}" xmlns="http://www.w3.org/2000/svg" style="flex:0 0 auto;display:block;">${inner}</svg>`;
 }
 
 // Cache path drthe dùng cho Sloan / Numbers nhìn xa.
@@ -519,7 +519,7 @@ function createVaChart(config) {
           const scale = px / meta.base;
           const lx = startX + j * spacing;
           const inner = rotateInner(meta.inner, this._optotype, ORIENTATIONS[0], meta.base);
-          parts.push(`<g transform="translate(${num(lx)}, ${num(yCursor)}) scale(${num(scale)})">${inner}</g>`);
+          parts.push(`<g class="va-optotype-glyph" transform="translate(${num(lx)}, ${num(yCursor)}) scale(${num(scale)})">${inner}</g>`);
         }
         yCursor += px + gap;
       }
@@ -568,7 +568,7 @@ function createVaChart(config) {
           const scale = px / meta.base;
           const x = xOffset + li * (px + gap);
           const inner = rotateInner(meta.inner, this._optotype, this._rotationFor(this._optotype), meta.base);
-          parts.push(`<g transform="translate(${num(x)}, ${num(y)}) scale(${num(scale)})">${inner}</g>`);
+          parts.push(`<g class="va-optotype-glyph" transform="translate(${num(x)}, ${num(y)}) scale(${num(scale)})">${inner}</g>`);
         });
 
         if (isHighlighted) {
@@ -806,11 +806,17 @@ function createVaChart(config) {
       if (!board) return;
 
       // Vùng bảng: bấm nền trống không được chuyển dòng (UniversalInput nghe
-      // mousedown ở document). Vẫn giữ nguyên click trên nút/chữ.
+      // mousedown ở document). Click trên ký tự PHẢI nổi lên document để
+      // UniversalInput dịch trái→NEXT, phải→PREV, giữa→SHUFFLE — chặn mọi
+      // mousedown ở stage từng làm chuột chết trên toàn bảng (hồi quy dcd9472).
       const stage = board.querySelector('.va-chart-stage');
       if (stage && !stage.dataset.vaNoAdvance) {
         stage.dataset.vaNoAdvance = '1';
-        stage.addEventListener('mousedown', (e) => e.stopPropagation());
+        stage.addEventListener('mousedown', (e) => {
+          const t = e.target;
+          const onGlyph = !!(t && typeof t.closest === 'function' && t.closest('.va-optotype-glyph'));
+          if (!onGlyph) e.stopPropagation();
+        });
       }
 
       if (this._delegatesBound) return;

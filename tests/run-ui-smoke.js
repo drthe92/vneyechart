@@ -2642,6 +2642,158 @@ async function dismissCalibrationGate(page) {
       `sau=${afterPyramidClick.layout}/phần ${afterPyramidClick.part + 1}/hàng ${afterPyramidClick.level + 1}/dom=${afterPyramidClick.pyramidDom}`);
 
     // ================================================================
+    // Mouse control — hồi quy dcd9472: stage chặn mọi mousedown làm chết
+    // chuột trái/phải/giữa trong UniversalInput trên bảng hợp nhất.
+    // ================================================================
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
+    await openTest('far-vision-snellen');
+    await vaSetLayout('row', 4);
+
+    const mouseSnapshot = () => page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      return {
+        step: window.__state.stepIndex,
+        level: m._levelIndex,
+        keys: m._currentKeys().join(''),
+        logmar: (document.querySelector('[data-test="va-hud-logmar"]')?.textContent || '').trim(),
+        layout: m._layout,
+      };
+    });
+
+    // Dispatch mousedown thật vào phần tử bên trong ký tự → nổi qua stage
+    // tới document để UniversalInput xử lý (trái/phải/giữa).
+    const glyphMouse = (button) => page.evaluate((button) => {
+      const glyph = document.querySelector('.va-chart-stage .va-optotype-glyph');
+      if (!glyph) return { ok: false, reason: 'no glyph' };
+      const target = glyph.querySelector('path, rect, circle, polygon, polyline, text') || glyph;
+      target.dispatchEvent(new MouseEvent('mousedown', {
+        bubbles: true, cancelable: true, view: window, button,
+        buttons: button === 0 ? 1 : (button === 1 ? 4 : 2),
+      }));
+      return {
+        ok: true, tag: target.tagName,
+        glyphClass: glyph.getAttribute('class') || '',
+        inStage: !!(target.closest && target.closest('.va-chart-stage')),
+      };
+    }, button);
+
+    // (1) Chuột trái trên ký tự → NEXT.
+    const mouseBeforeNext = await mouseSnapshot();
+    const mouseLeft = await glyphMouse(0);
+    await page.waitForTimeout(700);
+    const mouseAfterNext = await mouseSnapshot();
+    check('Mouse: chuột trái trên ký tự bảng Xa → NEXT (chuyển dòng tới)',
+      mouseLeft.ok && mouseLeft.inStage && /va-optotype-glyph/.test(mouseLeft.glyphClass) &&
+      mouseAfterNext.step === mouseBeforeNext.step + 1 && mouseAfterNext.layout === 'row',
+      `${mouseLeft.tag}@${mouseLeft.glyphClass}, step ${mouseBeforeNext.step}→${mouseAfterNext.step}, layout=${mouseAfterNext.layout}`);
+
+    // (2) Chuột phải trên ký tự → PREV.
+    const mouseBeforePrev = await mouseSnapshot();
+    const mouseRight = await glyphMouse(2);
+    await page.waitForTimeout(700);
+    const mouseAfterPrev = await mouseSnapshot();
+    check('Mouse: chuột phải trên ký tự → PREV (lùi dòng)',
+      mouseRight.ok && mouseAfterPrev.step === mouseBeforePrev.step - 1,
+      `step ${mouseBeforePrev.step}→${mouseAfterPrev.step}`);
+
+    // (3) Chuột trái trên nền trống của stage → KHÔNG chuyển dòng.
+    const blankPoint = await page.evaluate(() => {
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      if (!stage) return null;
+      const r = stage.getBoundingClientRect();
+      const pts = [
+        [r.left + 6, r.top + 6], [r.right - 6, r.top + 6],
+        [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6],
+        [r.left + r.width / 2, r.top + 3], [r.left + r.width / 2, r.bottom - 3],
+      ];
+      for (const [x, y] of pts) {
+        const el = document.elementFromPoint(x, y);
+        if (el && !(el.closest && el.closest('.va-optotype-glyph'))) {
+          return { x, y, tag: el.tagName };
+        }
+      }
+      return null;
+    });
+    const mouseBeforeBlank = await mouseSnapshot();
+    if (blankPoint) {
+      await page.mouse.click(blankPoint.x, blankPoint.y);
+      await page.waitForTimeout(700);
+    }
+    const mouseAfterBlank = await mouseSnapshot();
+    check('Mouse: chuột trái trên nền trống stage → KHÔNG chuyển dòng',
+      !!blankPoint && mouseAfterBlank.step === mouseBeforeBlank.step &&
+      mouseAfterBlank.keys === mouseBeforeBlank.keys,
+      blankPoint
+        ? `target=${blankPoint.tag}, step ${mouseBeforeBlank.step}→${mouseAfterBlank.step}, keys ${mouseBeforeBlank.keys}→${mouseAfterBlank.keys}`
+        : 'không tìm được điểm nền trống');
+
+    // (4) Chuột giữa trên ký tự → SHUFFLE: đổi chữ, giữ LogMAR + dòng.
+    const mouseBeforeShuffle = await mouseSnapshot();
+    const mouseMiddle = await glyphMouse(1);
+    await page.waitForTimeout(800);
+    const mouseAfterShuffle = await mouseSnapshot();
+    check('Mouse: chuột giữa trên ký tự → SHUFFLE (đổi chữ, giữ LogMAR + dòng)',
+      mouseMiddle.ok && mouseAfterShuffle.keys !== mouseBeforeShuffle.keys &&
+      mouseAfterShuffle.logmar === mouseBeforeShuffle.logmar &&
+      mouseAfterShuffle.step === mouseBeforeShuffle.step &&
+      mouseAfterShuffle.level === mouseBeforeShuffle.level,
+      `keys ${mouseBeforeShuffle.keys}→${mouseAfterShuffle.keys}, LogMAR ${mouseBeforeShuffle.logmar}, step ${mouseBeforeShuffle.step}→${mouseAfterShuffle.step}`);
+
+    // (5) Nút toolbar ("Snellen") vẫn bấm được sau khi sửa chuột.
+    // Lưu ý: row → pyramid chủ động neo lại mức về đầu phần (0.3 → index 7,
+    // xem _renderNow), nên chỉ kiểm nút chuyển layout + dựng SVG; việc giữ
+    // mức single → pyramid đã có check v2 riêng.
+    const mouseBeforeToolbar = await mouseSnapshot();
+    await page.click('[data-action="layout-pyramid"]');
+    await page.waitForTimeout(900);
+    const mouseAfterToolbar = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-snellen');
+      return {
+        layout: m._layout, level: m._levelIndex, steps: m.steps.length,
+        pyramidDom: !!document.querySelector('.va-chart-pyramid'),
+      };
+    });
+    check('Mouse: nút toolbar "Snellen" vẫn bấm được (không bị chặn mousedown)',
+      mouseAfterToolbar.layout === 'pyramid' && mouseAfterToolbar.pyramidDom &&
+      mouseAfterToolbar.steps === 2,
+      `layout=${mouseAfterToolbar.layout}, pyramidDom=${mouseAfterToolbar.pyramidDom}, ` +
+      `bước=${mouseAfterToolbar.steps}, level ${mouseBeforeToolbar.level}→${mouseAfterToolbar.level}`);
+
+    // (6) 390×844: click chuột thật trên ký tự bảng Xa chuyển dòng + artifact.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(500);
+    await vaSetLayout('row', 4);
+    await page.waitForTimeout(400);
+    const mobileGlyphPoint = await page.evaluate(() => {
+      const glyph = document.querySelector('.va-chart-stage .va-optotype-glyph');
+      if (!glyph) return null;
+      const r = glyph.getBoundingClientRect();
+      for (let iy = 1; iy <= 9; iy++) {
+        for (let ix = 1; ix <= 9; ix++) {
+          const x = r.left + (r.width * ix) / 10;
+          const y = r.top + (r.height * iy) / 10;
+          const el = document.elementFromPoint(x, y);
+          if (el && el.closest && el.closest('.va-optotype-glyph') === glyph) return { x, y };
+        }
+      }
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    const mobileStepBefore = await page.evaluate(() => window.__state.stepIndex);
+    if (mobileGlyphPoint) {
+      await page.mouse.click(mobileGlyphPoint.x, mobileGlyphPoint.y);
+      await page.waitForTimeout(800);
+    }
+    const mobileStepAfter = await page.evaluate(() => window.__state.stepIndex);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mouse-fix-390.png') });
+    check('Mouse: 390×844 click chuột trái trên ký tự bảng Xa chuyển dòng + artifact mouse-fix-390.png',
+      !!mobileGlyphPoint && mobileStepAfter === mobileStepBefore + 1 &&
+      fs.existsSync(path.join(ARTIFACTS, 'mouse-fix-390.png')),
+      `step ${mobileStepBefore}→${mobileStepAfter}, artifact=${fs.existsSync(path.join(ARTIFACTS, 'mouse-fix-390.png'))}`);
+
+    // ================================================================
     // VA CHART v3 — PEDIG ATS/Flom, Phase 2, EMR, phím O, Auckland Gần
     // ================================================================
     await page.setViewportSize({ width: 1600, height: 900 });
