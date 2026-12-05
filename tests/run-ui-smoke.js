@@ -1052,6 +1052,169 @@ async function dismissCalibrationGate(page) {
       /4\s*m/.test(dvBackFar.chip),
       `active=${dvBackFar.active}m, test=${dvBackFar.test}, chip="${dvBackFar.chip}"`);
 
+    // ================================================================
+    // Schober + Stereo + Ishihara + RedDesat distance — 4 bài Nhìn Gần
+    // phải đo đúng cự ly (0.4m; Ishihara riêng 0.75m), không kế thừa 4m.
+    // ================================================================
+    await openTest('schober-heterophoria');
+    const schoberAt = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('schober-heterophoria');
+      const pxPerMm = cal.pxPerMm;
+      // 100mm = 10cm trên màn hình tại px/mm hiện tại.
+      mod._offsetX = pxPerMm * 100;
+      const actual = mod._calcPrismDiopter(mod._offsetX);
+      mod._updateHUD();
+      return {
+        active: cal.distanceM,
+        pxPerMm,
+        actual,
+        expectedNear: (mod._offsetX / pxPerMm / 10) / 0.4,
+        wrongFar: (mod._offsetX / pxPerMm / 10) / 4,
+        hudPrism: (document.getElementById('schober-prism-h')?.textContent || '').trim(),
+        sidebar: (document.getElementById('schober-sidebar')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      };
+    });
+    check('Schober distance: mở bài → distanceM 0.4m, HUD + chip ghi 0.4m',
+      Math.abs(schoberAt.active - 0.4) < 1e-6 &&
+      /K\/cách:\s*0\.4m/.test(schoberAt.sidebar) &&
+      /Đo tại:\s*0\.4\s*m/.test(schoberAt.chip),
+      `active=${schoberAt.active}m, sidebar="${schoberAt.sidebar.slice(0, 90)}", chip="${schoberAt.chip}"`);
+    check('Schober distance: prism tính đúng ở 0.4m (10cm → 25Δ), không phải giá trị 4m (2.5Δ)',
+      Math.abs(schoberAt.actual - schoberAt.expectedNear) < 0.01 &&
+      schoberAt.actual > schoberAt.wrongFar * 9 &&
+      schoberAt.hudPrism === '25.00Δ',
+      `offset=100mm, actual=${schoberAt.actual?.toFixed(2)}Δ, expectedNear=${schoberAt.expectedNear?.toFixed(2)}Δ, wrongFar=${schoberAt.wrongFar?.toFixed(2)}Δ, HUD=${schoberAt.hudPrism}`);
+
+    const schoberEmr = await page.evaluate(() => {
+      window.__schoberCaps = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'Schober_Heterophoria') {
+          window.__schoberCaps.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+      const mod = window.__getTestModule('schober-heterophoria');
+      mod._offsetX = window.__calibrator.pxPerMm * 100;
+      mod._lockResult();
+      return window.__schoberCaps[0] || null;
+    });
+    const schoberSaved = schoberEmr?.clinical_metrics?.['Khoảng cách (m)'];
+    check('Schober distance: payload EMR ghi cự ly 0.4m',
+      !!schoberEmr && Number(schoberSaved) === 0.4 &&
+      Math.abs(schoberEmr.clinical_metrics?.horizontal_prism - 25) < 0.01,
+      `test_type=${schoberEmr?.test_type}, distance=${schoberSaved}m, horizontal=${schoberEmr?.clinical_metrics?.horizontal_prism}Δ`);
+
+    await openTest('binocular-stereo');
+    const stereoAt = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('binocular-stereo');
+      const r = mod._renderer;
+      const out = {
+        active: cal.distanceM,
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        hasRenderer: !!r,
+        hasGL: !!(r && r.gl && r.program),
+      };
+      if (out.hasGL) {
+        r.renderFrame();
+        out.arcsec = r.arcsecSteps[r.currentStep];
+        out.dpr = window.devicePixelRatio || 1;
+        out.pxPerMm = cal.pxPerMm;
+        out.disparityPx = r.gl.getUniform(r.program, r.uLocs.disparityPx);
+        out.dotSizePx = r.gl.getUniform(r.program, r.uLocs.dotSize);
+        const radians = (out.arcsec / 3600) * (Math.PI / 180);
+        out.expectedDisparity = Math.tan(radians) * 400 * out.pxPerMm * out.dpr;
+        out.expectedDot = Math.max(Math.tan((4 / 60) * (Math.PI / 180)) * 400 * out.pxPerMm * out.dpr, 1);
+        out.hud = (document.getElementById('stereo-hud')?.textContent || '').replace(/\s+/g, ' ').trim();
+      }
+      return out;
+    });
+    check('Stereo distance: mở bài → distanceM 0.4m + chip 0.4m',
+      Math.abs(stereoAt.active - 0.4) < 1e-6 &&
+      /Đo tại:\s*0\.4\s*m/.test(stereoAt.chip),
+      `active=${stereoAt.active}m, chip="${stereoAt.chip}", hasGL=${stereoAt.hasGL}`);
+    check('Stereo distance: disparity + dot size tính ở 0.4m (không lấy 4m, lệch 10 lần)',
+      stereoAt.hasGL &&
+      Math.abs(stereoAt.disparityPx - stereoAt.expectedDisparity) < 0.01 &&
+      Math.abs(stereoAt.dotSizePx - stereoAt.expectedDot) < 0.01 &&
+      stereoAt.expectedDisparity > 0 &&
+      /Độ lệch vi thể:\s*\d+\.\d+\s*px/.test(stereoAt.hud),
+      `arcsec=${stereoAt.arcsec}, disparity=${stereoAt.disparityPx?.toFixed(3)}px (0.4m=${stereoAt.expectedDisparity?.toFixed(3)}, 4m=${(stereoAt.expectedDisparity * 10)?.toFixed(3)}), dot=${stereoAt.dotSizePx?.toFixed(3)}px (0.4m=${stereoAt.expectedDot?.toFixed(3)}), hud="${stereoAt.hud}"`);
+
+    const stereoEmr = await page.evaluate(() => {
+      window.__stereoCaps = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'Stereo Anaglyph') {
+          window.__stereoCaps.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+      const r = window.__getTestModule('binocular-stereo')._renderer;
+      r.testStartTime = new Date();
+      r.testHistory = [{ result: 'correct', level: 400 }];
+      r._completeTest();
+      return window.__stereoCaps[0] || null;
+    });
+    const stereoSaved = stereoEmr?.clinical_metrics?.['Khoảng cách (m)'];
+    check('Stereo distance: payload EMR ghi cự ly 0.4m',
+      !!stereoEmr && Number(stereoSaved) === 0.4 &&
+      /arcsec/.test(stereoEmr.clinical_metrics?.['Stereo (Độ nổi)'] || ''),
+      `test_type=${stereoEmr?.test_type}, distance=${stereoSaved}m`);
+
+    await openTest('retina-ishihara');
+    const ishiharaAt = await page.evaluate(() => ({
+      active: window.__calibrator.distanceM,
+      nearPreset: window.__calibrator.distanceNearM,
+      farPreset: window.__calibrator.distanceFarM,
+      chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      plate: !!document.querySelector('.ishihara-grid, .ishihara-slider'),
+    }));
+    check('Ishihara distance: mở bài → distanceM 0.75m riêng, chip "Đo tại: 0.75 m", preset chung không đổi',
+      Math.abs(ishiharaAt.active - 0.75) < 1e-6 &&
+      Math.abs(ishiharaAt.nearPreset - 0.4) < 1e-6 &&
+      Math.abs(ishiharaAt.farPreset - 4) < 1e-6 &&
+      /Đo tại:\s*0\.75\s*m/.test(ishiharaAt.chip) &&
+      ishiharaAt.plate,
+      `active=${ishiharaAt.active}m, near=${ishiharaAt.nearPreset}m, far=${ishiharaAt.farPreset}m, chip="${ishiharaAt.chip}"`);
+
+    await openTest('neuro-red-desat');
+    const redDesatAt = await page.evaluate(() => ({
+      active: window.__calibrator.distanceM,
+      chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      rendered: !!document.getElementById('rds-save'),
+    }));
+    check('Red Desaturation distance: mở bài → distanceM 0.4m + chip 0.4m',
+      Math.abs(redDesatAt.active - 0.4) < 1e-6 &&
+      /Đo tại:\s*0\.4\s*m/.test(redDesatAt.chip) &&
+      redDesatAt.rendered,
+      `active=${redDesatAt.active}m, chip="${redDesatAt.chip}", rendered=${redDesatAt.rendered}`);
+
+    const redDesatEmr = await page.evaluate(() => {
+      window.__rdCaps = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'Red Desaturation (Bão hoà màu đỏ)') {
+          window.__rdCaps.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+      document.getElementById('rds-save')?.click();
+      return window.__rdCaps[0] || null;
+    });
+    const redDesatSaved = redDesatEmr?.clinical_metrics?.['Khoảng cách (m)'];
+    check('Red Desaturation distance: payload EMR ghi cự ly 0.4m',
+      !!redDesatEmr && Number(redDesatSaved) === 0.4,
+      `test_type=${redDesatEmr?.test_type}, distance=${redDesatSaved}m`);
+
+    await openTest('far-vision-etdrs');
+    const backFar = await page.evaluate(() => ({
+      active: window.__calibrator.distanceM,
+      test: window.__state.currentTest,
+      chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+    }));
+    check('Schober + Stereo + Ishihara + RedDesat: mở lại ETDRS → distanceM về 4m (không dính 0.4/0.75)',
+      Math.abs(backFar.active - 4) < 1e-6 && backFar.test === 'far-vision-etdrs' &&
+      /4\s*m/.test(backFar.chip),
+      `active=${backFar.active}m, test=${backFar.test}, chip="${backFar.chip}"`);
+
     // Chuyển workspace Huấn luyện
     await page.evaluate(() => document.getElementById('workspace-toggle-btn').click());
     await page.waitForTimeout(1500);

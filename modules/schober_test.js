@@ -391,11 +391,16 @@ const schoberTest = {
 
     const devEyeName = this._isInverted ? "OS" : "OD";
 
+    const cal = window.__calibrator;
+    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
+
     const payload = {
       test_type: 'Schober_Heterophoria',
       fixing_eye: this._isInverted ? 'OD' : 'OS',
       deviating_eye: devEyeName,
       clinical_metrics: {
+        // Cự ly đã dùng để quy đổi offset px → prism Δ (bài đo Nhìn Gần 0.4m).
+        'Khoảng cách (m)': distanceM,
         horizontal_prism: parseFloat(prismH.toFixed(2)),
         vertical_prism: parseFloat(prismV.toFixed(2)),
       }

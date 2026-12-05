@@ -367,11 +367,15 @@ class StereoRenderer {
     };
 
     // Đẩy kết quả lâm sàng vào EMR qua sự kiện chuẩn visionTestCompleted
+    const cal = window.__calibrator;
+    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
         test_type: 'Stereo Anaglyph',
         is_manual_entry: false,
         clinical_metrics: {
+          // Cự ly đã dùng để tính disparity/dot size (bài đo Nhìn Gần 0.4m).
+          'Khoảng cách (m)': distanceM,
           'Stereo (Độ nổi)': results.finalLevel + ' arcsec',
           'Tổng số câu': results.summary.totalQuestions,
           'Trả lời đúng': results.summary.correctAnswers,

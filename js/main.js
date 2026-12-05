@@ -251,7 +251,6 @@ const TEST_DISTANCE_GROUPS = {
   'neuro-duochrome': 'FAR',
   'astigmatism': 'FAR',
   'jcc-simulation': 'FAR',
-  'schober-heterophoria': 'FAR',
   'maddox-grid': 'FAR',
   // ----- Nhìn Gần -----
   'near-vision-logmar': 'NEAR',
@@ -260,9 +259,25 @@ const TEST_DISTANCE_GROUPS = {
   'near-vision-auto-near-va': 'NEAR',
   'neuro-okn': 'NEAR',
   'binocular-auto-stereo-random-dot': 'NEAR',
+  // Schober, Stereo Anaglyph, Red Desaturation đều đo ở cự ly gần 40cm.
+  // Schober/Stereo đọc distanceM để đổi prism→mm và disparity → nếu để FAR 4m
+  // số liệu sẽ lệch 10 lần.
+  'schober-heterophoria': 'NEAR',
+  'binocular-stereo': 'NEAR',
+  'neuro-red-desat': 'NEAR',
   // Hợp thị động đo ở cự ly gần (40cm): độ lệch prism→mm tỷ lệ với distanceM,
   // nên phải áp distanceNearM thay vì mặc định FAR 4m.
   'dynamic-vergence': 'NEAR',
+};
+
+/**
+ * Cự ly riêng của một số bài không dùng 2 preset chung (Xa 4m / Gần 0.4m).
+ * Tra SAU khi xác định nhóm; chỉ đổi distanceM đang active cho bài đó, không
+ * sửa preset chung nên không ảnh hưởng bài khác.
+ * - Ishihara chuẩn đọc ở 75cm theo hướng dẫn test.
+ */
+const TEST_DISTANCE_M = {
+  'retina-ishihara': 0.75,
 };
 
 /**
@@ -285,9 +300,12 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'retina-auto-contrast-e',
   'neuro-duochrome',
   'schober-heterophoria',
-  // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm) → hiện chip
-  // "Đo tại: 0.4 m" để bác sĩ thấy đúng cự ly đang dùng.
+  // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm, disparity)
+  // hoặc cần ghi nhận đúng cự ly đã đo → hiện chip "Đo tại: X m".
   'dynamic-vergence',
+  'binocular-stereo',
+  'retina-ishihara',
+  'neuro-red-desat',
 ]);
 
 /**
@@ -306,6 +324,18 @@ function applyDistanceGroup(testId) {
   const group = TEST_DISTANCE_GROUPS[testId] || 'FAR';
 
   let changed = false;
+
+  // Cự ly riêng theo từng bài (vd Ishihara 0.75m): áp thẳng distanceM đang
+  // active, KHÔNG đổi preset chung 0.4m/4m nên không ảnh hưởng bài khác.
+  const overrideM = TEST_DISTANCE_M[testId];
+  if (overrideM > 0) {
+    if (Math.abs(cal.distanceM - overrideM) > 0.001) {
+      cal.setDistance(overrideM);
+      changed = true;
+    }
+    return changed;
+  }
+
   if (group === 'NEAR') {
     const near = cal.distanceNearM || 0.4;
     if (Math.abs(cal.distanceM - near) > 0.001) {

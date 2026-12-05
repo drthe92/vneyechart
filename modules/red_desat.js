@@ -655,7 +655,11 @@ const redDesatModule = {
     const result = this._result || this._computeResult();
     const warning = result.warning || this._warningFor(result).text;
     const value = `OD: ${result.od}% | OS: ${result.os}% (Chênh lệch: ${result.delta}%)`;
+    const cal = window.__calibrator;
+    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
     const metrics = {
+      // Cự ly đã đo (bài Nhìn Gần 0.4m) — ghi rõ để báo cáo không hiểu nhầm.
+      'Khoảng cách (m)': distanceM,
       'Cảm nhận Mắt Phải (OD)': `${result.od}%`,
       'Cảm nhận Mắt Trái (OS)': `${result.os}%`,
       'Mắt nhìn xỉn hơn': result.weaker,
