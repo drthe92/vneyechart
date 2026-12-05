@@ -23,6 +23,7 @@ import worth4dot          from '../modules/worth4dot.js';
 import astigmatism        from '../modules/astigmatism.js';
 import amslerGrid from '../modules/retina_amsler.js';
 import ishiharaTest from '../modules/retina_ishihara.js';
+import colorVisionD15 from '../modules/color_vision_d15.js';
 import pelliRobson from '../modules/retina_pelli_robson.js';
 
 // ----- Near vision modules -----
@@ -265,6 +266,8 @@ const TEST_DISTANCE_GROUPS = {
   'schober-heterophoria': 'NEAR',
   'binocular-stereo': 'NEAR',
   'neuro-red-desat': 'NEAR',
+  // D-15 là nghiệm pháp sắp xếp ở cự ly gần (mặc định 40 cm).
+  'color-vision-d15': 'NEAR',
   // Hợp thị động đo ở cự ly gần (40cm): độ lệch prism→mm tỷ lệ với distanceM,
   // nên phải áp distanceNearM thay vì mặc định FAR 4m.
   'dynamic-vergence': 'NEAR',
@@ -306,6 +309,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'binocular-stereo',
   'retina-ishihara',
   'neuro-red-desat',
+  'color-vision-d15',
 ]);
 
 /**
@@ -763,6 +767,7 @@ registerTestModule(autoStereoRandomDotModule); // id: 'binocular-auto-stereo-ran
 // ----- Retina sub‑modules -----
 registerTestModule(amslerGrid);            // id: 'retina-amsler'
 registerTestModule(ishiharaTest);          // id: 'retina-ishihara'
+registerTestModule(colorVisionD15);        // id: 'color-vision-d15'
 registerTestModule(pelliRobson);           // id: 'retina-pelli-robson'
 registerTestModule(autoContrastEModule);   // id: 'retina-auto-contrast-e'
 
@@ -2785,6 +2790,10 @@ function generateTherapyReportHTML(patientId, recordsOverride = null) {
     // Build table rows
     let rowsHTML = '';
     records.forEach((record, index) => {
+        // D-15 / sàng lọc sắc giác đã hiển thị ở PHẦN I (Khám & Chẩn đoán).
+        // Không lặp lại ở bảng Phần II (Huấn luyện thị giác) và không gán
+        // ĐẠT/CHƯA ĐẠT sai ngữ cảnh.
+        if (String(record.test_id || '').startsWith('color-vision-')) return;
         // Format timestamp
         let timeStr = '-';
         if (record.timestamp) {

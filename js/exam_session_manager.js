@@ -873,6 +873,31 @@ if (nmEl) nmEl.disabled = false;
             return isNaN(n) ? null : n;
         };
 
+        // Farnsworth–Munsell D-15 (khám sắc giác định lượng)
+        if (/farnsworth|d-15|d15|sắc giác/.test(type)) {
+            const cls = String(find(['phân loại', 'classification']) || '').toLowerCase();
+            const c = num(find(['c-index']));
+            const s = num(find(['s-index']));
+            const major = num(find(['đường cắt', 'major crossings']));
+            const rel = String(find(['độ tin cậy', 'reliability']) || '').toLowerCase();
+
+            let out = 'D-15 trong giới hạn bình thường / không ghi nhận rối loạn rõ';
+            if (/protan/.test(cls)) out = 'Rối loạn sắc giác trục Protan (đỏ)';
+            else if (/deutan/.test(cls)) out = 'Rối loạn sắc giác trục Deutan (lục)';
+            else if (/tritan/.test(cls)) out = 'Rối loạn sắc giác trục Tritan (xanh–vàng)';
+            else if (/nonspecific|mixed|không đặc hiệu|hỗn hợp/.test(cls)) {
+                out = 'Rối loạn sắc giác không đặc hiệu / hỗn hợp — cần đối chiếu lâm sàng';
+            }
+
+            const bits = [];
+            if (c !== null) bits.push(`C-index ${c.toFixed(2)}`);
+            if (s !== null) bits.push(`S-index ${s.toFixed(2)}`);
+            if (major !== null) bits.push(`${major} major crossing${major === 1 ? '' : 's'}`);
+            if (bits.length) out += ` (${bits.join(', ')})`;
+            if (rel && rel !== 'high') out += ' — độ tin cậy chưa cao, diễn giải thận trọng';
+            return out;
+        }
+
         // Auto BCVA (Crowding Eval): metric dạng
         // "Phase 1: [0.30] LogMAR | Phase 2: [≤ 0.10] LogMAR | Crowding: DƯƠNG TÍNH"
         if (/crowding|auto bcva/.test(type)) {
@@ -1682,9 +1707,17 @@ if (nmEl) nmEl.disabled = false;
             // — lúc đó persistComboRecord sẽ gộp toàn bộ vào một bản ghi aggregate,
             // tránh trùng điểm. Các bài chạy lẻ (kể cả khi queue Combo tồn tại lưu)
             // vẫn được lưu đầy đủ, không bao giờ mất dữ liệu.
-            const _inComboQueue = Array.isArray(window.__comboQueue) &&
+            // NHÁNH RIÊNG: khám sắc giác D-15 không đi qua Combo Nhược Thị.
+            const _isColorVision = !!(COLOR_VISION_TYPE_TO_TEST_ID[testResult.test_type]
+                && testResult.color_vision_payload);
+            const _inComboQueue = !_isColorVision && Array.isArray(window.__comboQueue) &&
                 window.__comboQueue.includes(VISION_TYPE_TO_TEST_ID[testResult.test_type]);
-            if (!_inComboQueue) {
+            if (_isColorVision) {
+                const cvr = _captureColorVisionRecord(testResult);
+                if (cvr && typeof window.examSessionManager.addTherapyRecord === 'function') {
+                    window.examSessionManager.addTherapyRecord(cvr);
+                }
+            } else if (!_inComboQueue) {
                 const vr = _captureSingleVisionRecord(testResult);
                 if (vr && typeof window.examSessionManager.addTherapyRecord === 'function') {
                     window.examSessionManager.addTherapyRecord(vr);
@@ -2041,6 +2074,63 @@ if (nmEl) nmEl.disabled = false;
         'Near LogMAR': 'near-vision-logmar',
         'ETDRS Distance VA': 'far-vision-etdrs'
     };
+
+    /**
+     * NHÁNH RIÊNG cho khám sắc giác (D-15). TUYỆT ĐỐI không nhét vào
+     * VISION_TYPE_TO_TEST_ID — nếu nhét sẽ bị ép thành 'Combo Đánh Giá
+     * Nhược Thị' và cắt sạch arranged_sequence/C-index/pretest_context.
+     */
+    const COLOR_VISION_TYPE_TO_TEST_ID = {
+        'Farnsworth D-15': 'color-vision-d15'
+    };
+
+    function _normalizeD15Sequence(seq) {
+        return Array.isArray(seq) ? seq.map((capId) => String(capId)) : [];
+    }
+
+    /**
+     * Tạo therapy-record cho một lần đo D-15, giữ đầy đủ payload có cấu trúc.
+     * @param {Object} r kết quả visionTestCompleted
+     * @returns {Object|null}
+     */
+    function _captureColorVisionRecord(r) {
+        if (!r || !COLOR_VISION_TYPE_TO_TEST_ID[r.test_type]) return null;
+        const payload = r.color_vision_payload;
+        if (!payload || !payload.d15_result) return null;
+        const d = payload.d15_result || {};
+        const pre = payload.pretest_context || {};
+        const eye = payload.eye || 'OD';
+        const ts = r.timestamp || Date.now();
+        const customData = {
+            'Mắt': eye,
+            'Phân loại': d.classification,
+            'C-index': d.c_index,
+            'S-index': d.s_index,
+            'Đường cắt lớn': d.major_crossings_count,
+            'Góc trục': d.confusion_angle_deg,
+            'Lỗi bước': d.step_error_score,
+            'Độ tin cậy': pre.reliability_level,
+            color_vision_payload: payload,
+            d15_result: { ...d, arranged_sequence: _normalizeD15Sequence(d.arranged_sequence) },
+            pretest_context: pre,
+            screening_result: payload.screening_result || { performed: false },
+        };
+        return {
+            id: 'vision-color-vision-d15-' + eye + '-' + ts,
+            timestamp: ts,
+            gameName: 'Khám sắc giác D-15',
+            test_id: 'color-vision-d15',
+            test_type: 'Farnsworth D-15',
+            category: 'diagnostic_color',
+            durationSeconds: Math.round((Number(d.duration_ms) || 0) / 1000),
+            clinical_metrics: r.clinical_metrics || {},
+            metrics: { customData },
+            opticalSettings: {
+                correction_used: payload.correction_used,
+                viewing_distance_cm: pre.viewing_distance_cm,
+            },
+        };
+    }
 
     /**
      * Trả về therapy-record thị lực (Xa/Gần) cho MỘT kết quả khám lâm sàng,

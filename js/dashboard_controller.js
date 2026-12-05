@@ -21,7 +21,10 @@ const METRIC_LABELS = {
     trackingAccuracy: 'Chính xác bám đuôi (%)',
     finalLogCS: 'LogCS',
     level: 'Level đạt được',
-    completionRate: 'Tỷ lệ hoàn thành (%)'
+    completionRate: 'Tỷ lệ hoàn thành (%)',
+    'C-index': 'C-index D-15',
+    'S-index': 'S-index D-15',
+    'Đường cắt lớn': 'Major crossings D-15'
 };
 
 // Tên hiển thị cho từng Module
@@ -73,7 +76,10 @@ const MODULE_GROUPS = {
     10: { type: 'score', primary: 'avgReactionTimeMs', label: 'Phản xạ trung bình (ms)' },
     11: { type: 'score', primary: 'finalLogCS', label: 'LogCS' },
     // Combo Đánh Giá Nhược Thị — biểu đồ đa trục 3 Y (Thị lực / Tương phản / Hình nổi)
-    'Combo Đánh Giá Nhược Thị': { type: 'combo' }
+    'Combo Đánh Giá Nhược Thị': { type: 'combo' },
+    // Khám sắc giác D-15 — nhóm riêng, vẽ C-index theo thời gian.
+    // Không rơi vào nhánh generic (viewport/px_per_mm...).
+    'Khám sắc giác D-15': { type: 'score', primary: 'C-index', label: 'C-index (D-15)' }
 };
 
 const CHART_COLORS = ['#00e676', '#ff7043', '#4da6ff', '#fbbf24', '#c084fc', '#22d3ee'];

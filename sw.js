@@ -6,7 +6,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v12';
+const CACHE_NAME = 'vision-emr-cache-v13';
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
@@ -20,6 +20,7 @@ const urlsToCache = [
   '/css/style_new.css',
   '/css/credit_card_calibration.css',
   '/css/exam_session.css',
+  '/css/color_vision_d15.css',
   '/css/remote.css',
 
   /* JS lõi (App Shell) */
@@ -54,6 +55,9 @@ const urlsToCache = [
   '/modules/astigmatism_jcc.js',
   '/modules/retina_amsler.js',
   '/modules/retina_ishihara.js',
+  '/modules/color_vision_d15.js',
+  '/modules/color_vision_d15_data.js',
+  '/modules/color_vision_d15_scoring.js',
   '/modules/retina_pelli_robson.js',
   '/modules/near_npoint.js',
   '/modules/neuro_okn.js',

@@ -46,6 +46,14 @@ const ishiharaTest = {
       this._wireGrid();
     }
 
+    // Nối luồng lâm sàng sang D-15 (v2.2 chỉ thêm nút gợi ý, không xây
+    // module sàng lọc mới). Dùng chính menu item để main.js xử lý routing.
+    document.getElementById('ishiharaD15Link')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      const item = document.querySelector('[data-test="color-vision-d15"]');
+      if (item) item.click();
+    });
+
     // Also wire the toggle button after building DOM
     document.getElementById('ishiharaViewToggle')?.addEventListener('click', () => {
       const st = window.__state;
@@ -64,6 +72,7 @@ const ishiharaTest = {
     parts.push('<div class="ishihara-toolbar">');
     parts.push('  <span class="ishihara-mode-label">Chế độ lưới</span>');
     parts.push('  <button class="ishihara-view-toggle" id="ishiharaViewToggle">Chuyển sang Slider</button>');
+    parts.push('  <button class="ishihara-view-toggle" id="ishiharaD15Link" data-test="ishihara-d15-link" title="Chuyển sang Farnsworth–Munsell D-15">Mở D-15 đánh giá trục sắc giác →</button>');
     parts.push('</div>');
     parts.push('<div class="ishihara-grid">');
     this.steps.forEach((file, i) => {
@@ -88,6 +97,7 @@ const ishiharaTest = {
     parts.push('<div class="ishihara-toolbar">');
     parts.push('  <span class="ishihara-mode-label">Chế độ Slider</span>');
     parts.push('  <button class="ishihara-view-toggle" id="ishiharaViewToggle">Chuyển sang Grid</button>');
+    parts.push('  <button class="ishihara-view-toggle" id="ishiharaD15Link" data-test="ishihara-d15-link" title="Chuyển sang Farnsworth–Munsell D-15">Mở D-15 đánh giá trục sắc giác →</button>');
     parts.push('</div>');
     parts.push('<div class="ishihara-slider">');
     parts.push('  <figure class="ishihara-figure ishihara-slider-figure">');

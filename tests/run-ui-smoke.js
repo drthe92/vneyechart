@@ -2406,8 +2406,8 @@ async function dismissCalibrationGate(page) {
     });
     // 25 mục (không phải 24) vì Auto Distance/Near VA CHƯA gộp theo quyết định
     // 04/12; 7 mục thị lực thủ công đã gộp đúng (10 Xa + 4 Gần → 4 Xa + 3 Gần).
-    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 25 menu, tên mới, alias 7 testId cũ hoạt động',
-      vaMenu.count === 25 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk &&
+    check('Menu thị lực hợp nhất: còn 7 mục Xa/Gần, 26 menu (thêm D-15), tên mới, alias 7 testId cũ hoạt động',
+      vaMenu.count === 26 && vaMenu.vaItems.length === 7 && vaMenu.aliasesOk &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
       `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}, ` +
       `labels=${vaMenu.farLabel}/${vaMenu.nearLabel}`);
@@ -4026,6 +4026,399 @@ async function dismissCalibrationGate(page) {
     check('Remote bảng hợp nhất: không có lỗi console nghiêm trọng trên tab điện thoại',
       realVaErrors.length === 0, realVaErrors.slice(0, 2).join(' | ') || 'sạch');
 
+
+    // ================================================================
+    // D-15 Color Vision (v2.2)
+    // ================================================================
+    await page.evaluate(() => {
+      // Dọn overlay/lobby còn mở từ các block Remote phía trên để thao tác
+      // chuột thật trên D-15 không bị lớp phủ che (không ảnh hưởng app thật).
+      const lobby = document.getElementById('therapeutic-lobby');
+      const closeLobby = document.getElementById('btn-close-lobby');
+      if (lobby && closeLobby && lobby.offsetParent !== null) closeLobby.click();
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      } else {
+        const remoteClose = document.getElementById('remote-close-btn');
+        if (remoteClose) remoteClose.click();
+      }
+      if (typeof window.ensureDiagnosticWorkspace === 'function') window.ensureDiagnosticWorkspace();
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+      window.__d15Next = 0;
+      window.__d15Prev = 0;
+      document.addEventListener('app:next', () => { window.__d15Next++; });
+      document.addEventListener('app:prev', () => { window.__d15Prev++; });
+      // Bật filter để kiểm tra D-15 tạm tắt và cleanup khôi phục.
+      window.__displayManager.applyPreset('highContrast');
+    });
+    await page.waitForTimeout(500);
+    await openTest('color-vision-d15');
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.getElementById('display-board')?.scrollIntoView({ block: 'start' });
+    });
+    await page.waitForTimeout(200);
+    const d15Open = await page.evaluate(() => ({
+      test: window.__state.currentTest,
+      distance: window.__calibrator.distanceM,
+      hasRoot: !!document.querySelector('.d15-root'),
+      grays: document.querySelectorAll('.d15-gray').length,
+      checks: document.querySelectorAll('.d15-check input').length,
+      startDisabled: document.getElementById('d15-start-btn')?.disabled,
+      filterApp: getComputedStyle(document.getElementById('app')).filter,
+      filterMain: getComputedStyle(document.getElementById('main-area')).filter,
+      badge: (document.querySelector('.d15-filter-badge')?.textContent || '').trim(),
+      suspended: !!window.universalInput?.isSuspended,
+    }));
+    check('D-15: mở đúng module, áp NEAR 0.4 m, tạm tắt filter #app/#main-area, suspend UniversalInput',
+      d15Open.test === 'color-vision-d15' &&
+      Math.abs(d15Open.distance - 0.4) < 1e-6 &&
+      d15Open.hasRoot && d15Open.grays === 8 && d15Open.checks === 4 &&
+      d15Open.startDisabled === true &&
+      d15Open.filterApp === 'none' && d15Open.filterMain === 'none' &&
+      /tạm tắt/i.test(d15Open.badge) && d15Open.suspended,
+      `test=${d15Open.test}, dist=${d15Open.distance}, grays=${d15Open.grays}, checks=${d15Open.checks}, ` +
+      `filter=${d15Open.filterApp}/${d15Open.filterMain}, badge="${d15Open.badge}", suspended=${d15Open.suspended}`);
+
+    // Chọn thang xám + tick đủ checklist + mắt OD rồi bắt đầu.
+    await page.evaluate(() => {
+      document.getElementById('d15-lum-pass').click();
+      for (let i = 1; i <= 4; i++) {
+        const cb = document.getElementById('d15-check-' + i);
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const eye = document.getElementById('d15-eye');
+      eye.value = 'OD';
+      eye.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const d15Ready = await page.evaluate(() => ({
+      startDisabled: document.getElementById('d15-start-btn')?.disabled,
+      lum: (document.getElementById('d15-lum-status')?.textContent || '').trim(),
+    }));
+    check('D-15 tiền kiểm: đủ thang xám + checklist + OD → nút Bắt đầu bật',
+      d15Ready.startDisabled === false && /phân biệt rõ/i.test(d15Ready.lum),
+      `startDisabled=${d15Ready.startDisabled}, lum="${d15Ready.lum}"`);
+
+    await page.evaluate(() => document.getElementById('d15-start-btn').click());
+    await page.waitForTimeout(350);
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.getElementById('display-board')?.scrollIntoView({ block: 'start' });
+    });
+    await page.waitForTimeout(150);
+    const d15Test = await page.evaluate(() => {
+      const trayCaps = Array.from(document.querySelectorAll('#d15-tray [data-d15-cap]'));
+      const p = document.querySelector('[data-slot="P"] [data-d15-cap="P"]');
+      return {
+        tray: trayCaps.length,
+        slots: document.querySelectorAll('.d15-slots [data-slot]:not([data-slot="P"])').length,
+        pFixed: !!p && p.getAttribute('draggable') !== 'true',
+        trayDigits: trayCaps.filter((e) => /\d/.test(e.textContent || '')).length,
+        finishDisabled: document.getElementById('d15-finish')?.disabled,
+        next: window.__d15Next,
+        prev: window.__d15Prev,
+      };
+    });
+    check('D-15 làm bài: P cố định, 15 ô đích, 15 mảnh khay không nhãn số, Hoàn tất đang tắt',
+      d15Test.tray === 15 && d15Test.slots === 15 && d15Test.pFixed &&
+      d15Test.trayDigits === 0 && d15Test.finishDisabled === true &&
+      d15Test.next === 0 && d15Test.prev === 0,
+      `tray=${d15Test.tray}, slots=${d15Test.slots}, pFixed=${d15Test.pFixed}, ` +
+      `digits=${d15Test.trayDigits}, finishDisabled=${d15Test.finishDisabled}, next/prev=${d15Test.next}/${d15Test.prev}`);
+
+    // Kéo-thả Pointer Events: cap 1 từ khay → ô 1.
+    await page.locator('#d15-tray [data-d15-cap="1"]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    const dragBoxes = await page.evaluate(() => {
+      const cap = document.querySelector('#d15-tray [data-d15-cap="1"]');
+      const slot = document.querySelector('.d15-slots [data-slot="1"]');
+      const c = cap.getBoundingClientRect();
+      const s = slot.getBoundingClientRect();
+      const cx = c.x + c.width / 2;
+      const cy = c.y + c.height / 2;
+      const top = document.elementFromPoint(cx, cy);
+      const topSvg = top && top.closest ? top.closest('svg') : null;
+      const topBtn = top && top.closest ? top.closest('button, a') : null;
+      const topRect = top ? top.getBoundingClientRect() : null;
+      return {
+        cap: { x: cx, y: cy },
+        slot: { x: s.x + s.width / 2, y: s.y + s.height / 2 },
+        capRect: { x: c.x, y: c.y, w: c.width, h: c.height },
+        topTag: top ? top.tagName : '',
+        topClass: top ? String(top.className || '').slice(0, 60) : '',
+        topCap: top && top.getAttribute ? top.getAttribute('data-d15-cap') : null,
+        topSvgId: topSvg ? (topSvg.id || '') : '',
+        topSvgClass: topSvg ? (topSvg.getAttribute('class') || '') : '',
+        topBtnId: topBtn ? (topBtn.id || '') : '',
+        topParent: top && top.parentElement ? `${top.parentElement.tagName}#${top.parentElement.id || ''}.${top.parentElement.className || ''}`.slice(0, 100) : '',
+        topRect: topRect ? { x: Math.round(topRect.x), y: Math.round(topRect.y), w: Math.round(topRect.width), h: Math.round(topRect.height) } : null,
+      };
+    });
+    await page.mouse.move(dragBoxes.cap.x, dragBoxes.cap.y);
+    await page.mouse.down();
+    await page.mouse.move(dragBoxes.slot.x, dragBoxes.slot.y, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    const d15Dragged = await page.evaluate(() => ({
+      cap1InSlot1: !!document.querySelector('.d15-slots [data-slot="1"] [data-d15-cap="1"]'),
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+      next: window.__d15Next,
+      prev: window.__d15Prev,
+      step: window.__state.stepIndex,
+    }));
+    check('D-15: kéo-thả Pointer Events từ khay vào ô, không kích hoạt app:next/app:prev',
+      d15Dragged.cap1InSlot1 && d15Dragged.filled === 1 &&
+      d15Dragged.next === 0 && d15Dragged.prev === 0 && d15Dragged.step === 0,
+      `cap1=${d15Dragged.cap1InSlot1}, filled=${d15Dragged.filled}, ` +
+      `next/prev=${d15Dragged.next}/${d15Dragged.prev}, step=${d15Dragged.step}, ` +
+      `capRect=${JSON.stringify(dragBoxes.capRect)}, top=${dragBoxes.topTag}.${dragBoxes.topClass}/cap=${dragBoxes.topCap}, ` +
+      `topSvg=${dragBoxes.topSvgId}/${dragBoxes.topSvgClass}, topBtn=${dragBoxes.topBtnId}, ` +
+      `topParent=${dragBoxes.topParent}, topRect=${JSON.stringify(dragBoxes.topRect)}`);
+
+    // Nếu môi trường CI không nhận drag (đã báo FAIL ở check trên), vẫn đặt
+    // cap 1 bằng click để các bước sau kiểm tra được đầy đủ; không che FAIL.
+    if (!d15Dragged.cap1InSlot1) {
+      await page.evaluate(() => {
+        const cap = document.querySelector('#d15-tray [data-d15-cap="1"]');
+        if (cap) cap.click();
+        const slot = document.querySelector('.d15-slots [data-slot="1"]');
+        if (slot) slot.click();
+      });
+      await page.waitForTimeout(120);
+    }
+
+    // Click-to-place 14 mảnh còn lại theo thứ tự chuẩn.
+    for (let i = 2; i <= 15; i++) {
+      await page.evaluate((cap) => {
+        const el = document.querySelector(`#d15-tray [data-d15-cap="${cap}"]`);
+        if (el) el.click();
+      }, String(i));
+      await page.waitForTimeout(20);
+      await page.evaluate((slot) => {
+        const el = document.querySelector(`.d15-slots [data-slot="${slot}"]`);
+        if (el) el.click();
+      }, i);
+      await page.waitForTimeout(20);
+    }
+    const d15Full = await page.evaluate(() => ({
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+      finishDisabled: document.getElementById('d15-finish')?.disabled,
+      next: window.__d15Next,
+      prev: window.__d15Prev,
+    }));
+    check('D-15 click-to-place: đủ 15/15 ô mới bật Hoàn tất, không kích hoạt NEXT/PREV',
+      d15Full.filled === 15 && d15Full.finishDisabled === false &&
+      d15Full.next === 0 && d15Full.prev === 0,
+      `filled=${d15Full.filled}, finishDisabled=${d15Full.finishDisabled}, next/prev=${d15Full.next}/${d15Full.prev}`);
+
+    // Kéo hoán đổi 2 ô đã có mảnh (slot 1 ↔ slot 2).
+    const swapBoxes = await page.evaluate(() => {
+      const a = document.querySelector('.d15-slots [data-slot="1"] [data-d15-cap]');
+      const b = document.querySelector('.d15-slots [data-slot="2"]');
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return {
+        from: { x: ra.x + ra.width / 2, y: ra.y + ra.height / 2 },
+        to: { x: rb.x + rb.width / 2, y: rb.y + rb.height / 2 },
+      };
+    });
+    await page.mouse.move(swapBoxes.from.x, swapBoxes.from.y);
+    await page.mouse.down();
+    await page.mouse.move(swapBoxes.to.x, swapBoxes.to.y, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    const d15Swapped = await page.evaluate(() => ({
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+      slot1: document.querySelector('.d15-slots [data-slot="1"] [data-d15-cap]')?.getAttribute('data-d15-cap'),
+      slot2: document.querySelector('.d15-slots [data-slot="2"] [data-d15-cap]')?.getAttribute('data-d15-cap'),
+      next: window.__d15Next,
+      prev: window.__d15Prev,
+    }));
+    check('D-15: kéo hoán đổi 2 mảnh trên rãnh, vẫn đủ 15/15 và không NEXT/PREV',
+      d15Swapped.filled === 15 && d15Swapped.slot1 === '2' && d15Swapped.slot2 === '1' &&
+      d15Swapped.next === 0 && d15Swapped.prev === 0,
+      `filled=${d15Swapped.filled}, slot1=${d15Swapped.slot1}, slot2=${d15Swapped.slot2}, next/prev=${d15Swapped.next}/${d15Swapped.prev}`);
+
+    // Hoàn tất OD → kết quả + biểu đồ 3 lớp + toggle trục + export + banner.
+    await page.evaluate(() => document.getElementById('d15-finish').click());
+    await page.waitForTimeout(500);
+    const d15Result = await page.evaluate(() => ({
+      hasResult: !!document.querySelector('[data-test="d15-result"]'),
+      layers: Array.from(document.querySelectorAll('[data-test="d15-svg"] [data-layer]')).map((e) => e.getAttribute('data-layer')),
+      axisToggles: document.querySelectorAll('.d15-axis-toggle input').length,
+      disclaimer: (document.querySelector('[data-test="d15-disclaimer"]')?.textContent || '').trim(),
+      continueOS: !!document.getElementById('d15-continue-os'),
+      save: !!document.getElementById('d15-save'),
+      classification: (document.querySelector('.d15-badge-class')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => document.getElementById('d15-axis-protan').click());
+    await page.waitForTimeout(100);
+    const d15Axis = await page.evaluate(() => ({
+      display: getComputedStyle(document.querySelector('[data-axis-line="protan"]')).display,
+    }));
+    await page.evaluate(() => document.getElementById('d15-export-svg').click());
+    await page.waitForTimeout(250);
+    await page.evaluate(() => document.getElementById('d15-export-png').click());
+    await page.waitForTimeout(1500);
+    const d15Export = await page.evaluate(() => window.__d15LastExport || {});
+    check('D-15 kết quả: SVG 3 lớp + toggle 3 trục + xuất SVG/PNG + banner miễn trừ',
+      d15Result.hasResult &&
+      ['ring', 'path', 'axes'].every((l) => d15Result.layers.includes(l)) &&
+      d15Result.axisToggles === 3 && d15Axis.display !== 'none' &&
+      d15Result.continueOS && d15Result.save &&
+      /Miễn trừ y khoa/i.test(d15Result.disclaimer) &&
+      d15Export.svg === true && d15Export.png === true,
+      `layers=${d15Result.layers.join(',')}, toggles=${d15Result.axisToggles}, ` +
+      `axis=${d15Axis.display}, export=${JSON.stringify(d15Export)}, ` +
+      `class="${d15Result.classification}", disclaimer=${/Miễn trừ y khoa/i.test(d15Result.disclaimer)}`);
+
+    // Lưu OD vào EMR.
+    await page.evaluate(() => document.getElementById('d15-save').click());
+    await page.waitForTimeout(500);
+    const d15SavedOD = await page.evaluate(() => ({
+      results: window.__currentExam.results.filter((r) => r.test_type === 'Farnsworth D-15').length,
+      records: window.__currentExam.therapy_records
+        .filter((r) => String(r.test_id || '').startsWith('color-vision-'))
+        .map((r) => ({ id: r.test_id, name: r.gameName, cat: r.category })),
+      comboNames: window.__currentExam.therapy_records
+        .filter((r) => String(r.test_id || '').startsWith('color-vision-'))
+        .filter((r) => /Combo/i.test(r.gameName || '')).length,
+    }));
+    check('D-15 EMR: lưu OD đúng test_id color-vision-d15, không dính Combo Nhược Thị',
+      d15SavedOD.results === 1 && d15SavedOD.records.length === 1 &&
+      d15SavedOD.records[0].id === 'color-vision-d15' &&
+      d15SavedOD.records[0].name === 'Khám sắc giác D-15' &&
+      d15SavedOD.records[0].cat === 'diagnostic_color' &&
+      d15SavedOD.comboNames === 0,
+      `results=${d15SavedOD.results}, records=${JSON.stringify(d15SavedOD.records)}, combo=${d15SavedOD.comboNames}`);
+
+    // Tiếp tục OS với mẫu Protan để kiểm tra so sánh song song + bất đối xứng.
+    await page.evaluate(() => document.getElementById('d15-continue-os').click());
+    await page.waitForTimeout(350);
+    const d15OSStart = await page.evaluate(() => ({
+      title: (document.querySelector('.d15-test-title')?.textContent || '').trim(),
+      tray: document.querySelectorAll('#d15-tray [data-d15-cap]').length,
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+    }));
+    const d15Protan = ['15', '1', '14', '2', '13', '12', '3', '4', '11', '10', '5', '9', '6', '8', '7'];
+    for (let i = 0; i < 15; i++) {
+      await page.evaluate((cap) => {
+        const el = document.querySelector(`#d15-tray [data-d15-cap="${cap}"]`);
+        if (el) el.click();
+      }, d15Protan[i]);
+      await page.waitForTimeout(18);
+      await page.evaluate((slot) => {
+        const el = document.querySelector(`.d15-slots [data-slot="${slot}"]`);
+        if (el) el.click();
+      }, i + 1);
+      await page.waitForTimeout(18);
+    }
+    await page.evaluate(() => document.getElementById('d15-finish').click());
+    await page.waitForTimeout(600);
+    const d15Compare = await page.evaluate(() => ({
+      hasCompare: !!document.querySelector('[data-test="d15-compare"]'),
+      svgs: document.querySelectorAll('[data-test="d15-compare"] [data-test="d15-svg"]').length,
+      asym: (document.querySelector('[data-test="d15-asymmetry"]')?.textContent || '').trim(),
+      osTitle: (document.querySelector('.d15-result-header h1')?.textContent || '').trim(),
+      save: !!document.getElementById('d15-save'),
+    }));
+    await page.evaluate(() => document.getElementById('d15-save').click());
+    await page.waitForTimeout(500);
+    const d15Records = await page.evaluate(() => ({
+      colorRecords: window.__currentExam.therapy_records
+        .filter((r) => String(r.test_id || '').startsWith('color-vision-')).length,
+      results: window.__currentExam.results.filter((r) => r.test_type === 'Farnsworth D-15').length,
+      comboPlagued: window.__currentExam.therapy_records
+        .filter((r) => String(r.test_id || '').startsWith('color-vision-'))
+        .filter((r) => /Combo/i.test(r.gameName || '')).length,
+    }));
+    check('D-15 OD vs OS: đủ 2 biểu đồ song song + cảnh báo bất đối xứng, lưu đủ 2 mắt',
+      d15OSStart.tray === 15 && d15OSStart.filled === 0 && /OS/.test(d15OSStart.title) &&
+      d15Compare.hasCompare && d15Compare.svgs === 2 &&
+      /Bất đối xứng/i.test(d15Compare.asym) && /OS/.test(d15Compare.osTitle) &&
+      d15Records.colorRecords === 2 && d15Records.results === 2 && d15Records.comboPlagued === 0,
+      `OS tray=${d15OSStart.tray}/${d15OSStart.filled}, compare=${d15Compare.hasCompare}, svgs=${d15Compare.svgs}, ` +
+      `asym="${d15Compare.asym.slice(0, 40)}", records=${d15Records.colorRecords}, combo=${d15Records.comboPlagued}`);
+
+    // Dashboard: nhóm riêng C-index, không rơi nhánh generic.
+    await page.evaluate(() => window.openDashboard());
+    await page.waitForTimeout(1300);
+    await page.evaluate(() => window.renderDashboard('Khám sắc giác D-15'));
+    await page.waitForTimeout(600);
+    const d15Dash = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('.dashboard-chart-card'));
+      return cards.map((card) => {
+        const canvas = card.querySelector('canvas');
+        const chart = (window.Chart && window.Chart.getChart) ? window.Chart.getChart(canvas) : null;
+        return {
+          title: (card.querySelector('h4')?.textContent || '').trim(),
+          datasets: chart ? chart.data.datasets.map((d) => ({ label: d.label, data: d.data })) : [],
+        };
+      });
+    });
+    const d15Card = d15Dash.find((c) => /Khám sắc giác D-15/.test(c.title));
+    const d15C = d15Card && d15Card.datasets.find((d) => /C-index/i.test(d.label));
+    const d15Generic = d15Dash.some((c) => /viewport|px_per_mm|width_px|device_pixel_ratio/i.test(c.title) ||
+      c.datasets.some((d) => /viewport|px_per_mm|width_px|device_pixel_ratio/i.test(d.label)));
+    check('D-15 Dashboard: nhóm riêng vẽ C-index theo thời gian, không rơi nhánh generic',
+      !!d15Card && !!d15C && d15C.data.some((v) => Number.isFinite(Number(v))) && !d15Generic,
+      `card=${d15Card ? d15Card.title : 'none'}, C=${d15C ? JSON.stringify(d15C.data) : 'none'}, generic=${d15Generic}`);
+    await page.evaluate(() => window.closeDashboard());
+    await page.waitForTimeout(400);
+
+    // Regression: rời D-15 sang bảng thị lực Xa → filter khôi phục, resume input,
+    // click glyph vẫn NEXT/PREV.
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(500);
+    const d15Reg = await page.evaluate(() => ({
+      filter: getComputedStyle(document.getElementById('app')).filter,
+      suspended: !!window.universalInput?.isSuspended,
+      glyph: !!document.querySelector('.va-optotype-glyph'),
+      test: window.__state.currentTest,
+      step: window.__state.stepIndex,
+    }));
+    let d15GlyphStep = null;
+    if (d15Reg.glyph) {
+      const before = await page.evaluate(() => window.__state.stepIndex);
+      await page.locator('.va-optotype-glyph').first().click({ button: 'left' });
+      await page.waitForTimeout(450);
+      const after = await page.evaluate(() => window.__state.stepIndex);
+      d15GlyphStep = { before, after };
+    }
+    check('D-15 regression: rời bài khôi phục filter DisplayManager + resume UniversalInput, glyph vẫn NEXT',
+      /contrast\(1\.35\)/.test(d15Reg.filter) && d15Reg.suspended === false &&
+      d15Reg.test === 'far-vision-snellen' && d15Reg.glyph &&
+      d15GlyphStep && d15GlyphStep.after === d15GlyphStep.before + 1,
+      `filter="${d15Reg.filter}", suspended=${d15Reg.suspended}, test=${d15Reg.test}, ` +
+      `glyph=${d15GlyphStep ? `${d15GlyphStep.before}→${d15GlyphStep.after}` : 'none'}`);
+    await page.evaluate(() => window.__displayManager.applyPreset('standard'));
+
+    // D-15 mobile 390×844: không tràn ngang, nút chính không bị menu che.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+    await openTest('color-vision-d15');
+    const d15Mobile = await page.evaluate(() => {
+      const start = document.getElementById('d15-start-btn')?.getBoundingClientRect();
+      const menu = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
+      const overlap = !!(start && menu &&
+        start.left < menu.right && start.right > menu.left &&
+        start.top < menu.bottom && start.bottom > menu.top);
+      return {
+        overflowX: document.documentElement.scrollWidth - window.innerWidth,
+        startVisible: !!start && start.width > 0 && start.height > 0,
+        overlap,
+        root: !!document.querySelector('.d15-root'),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'd15-390.png') });
+    check('D-15 390×844: không tràn ngang (≤2px), nút Bắt đầu hiện và không bị #menu-toggle-btn che',
+      d15Mobile.root && d15Mobile.overflowX <= 2 && d15Mobile.startVisible && !d15Mobile.overlap,
+      `overflowX=${d15Mobile.overflowX}, start=${d15Mobile.startVisible}, overlap=${d15Mobile.overlap}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 

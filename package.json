@@ -6,7 +6,8 @@
   "scripts": {
     "serve": "python3 -m http.server 8080",
     "test:ui": "node tests/run-ui-smoke.js",
-    "audit:ui": "node tests/audit-all.js"
+    "audit:ui": "node tests/audit-all.js",
+    "test:unit": "node tests/test-d15-scoring.js"
   },
   "devDependencies": {
     "playwright": "^1.64.1"
