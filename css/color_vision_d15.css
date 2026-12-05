@@ -495,7 +495,8 @@
 }
 
 @media (max-width: 640px) {
-  .d15-root { padding: 10px; --d15-cap: min(var(--d15-cap-base, 52px), 16vw); }
+  /* Chừa chỗ cho chip "Đo tại …" cố định góc trên-phải của app. */
+  .d15-root { padding: 44px 10px 10px; --d15-cap: min(var(--d15-cap-base, 52px), 16vw); }
   .d15-slots { gap: 5px; padding: 7px; }
   .d15-slot { width: calc(var(--d15-cap) + 7px); min-height: calc(var(--d15-cap) + 20px); }
   .d15-tray { gap: 6px; }

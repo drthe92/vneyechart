@@ -4054,6 +4054,21 @@ async function dismissCalibrationGate(page) {
       window.__displayManager.applyPreset('highContrast');
     });
     await page.waitForTimeout(500);
+    // Nút gợi ý trên toolbar Ishihara → mở D-15 (v2.2 chỉ nối luồng).
+    await openTest('retina-ishihara');
+    const ishLink = await page.evaluate(() => ({
+      exists: !!document.querySelector('[data-test="ishihara-d15-link"]'),
+      text: (document.querySelector('[data-test="ishihara-d15-link"]')?.textContent || '').trim(),
+    }));
+    if (ishLink.exists) {
+      await page.evaluate(() => document.querySelector('[data-test="ishihara-d15-link"]').click());
+      await page.waitForTimeout(1000);
+    }
+    const viaIshihara = await page.evaluate(() => window.__state.currentTest);
+    check('Ishihara toolbar: nút "Mở D-15 đánh giá trục sắc giác →" mở đúng module',
+      ishLink.exists && /D-15/.test(ishLink.text) && viaIshihara === 'color-vision-d15',
+      `exists=${ishLink.exists}, text="${ishLink.text}", test=${viaIshihara}`);
+
     await openTest('color-vision-d15');
     await page.evaluate(() => {
       window.scrollTo(0, 0);
@@ -4342,6 +4357,31 @@ async function dismissCalibrationGate(page) {
       d15Records.colorRecords === 2 && d15Records.results === 2 && d15Records.comboPlagued === 0,
       `OS tray=${d15OSStart.tray}/${d15OSStart.filled}, compare=${d15Compare.hasCompare}, svgs=${d15Compare.svgs}, ` +
       `asym="${d15Compare.asym.slice(0, 40)}", records=${d15Records.colorRecords}, combo=${d15Records.comboPlagued}`);
+
+    // Nhận định lâm sàng + lọc D-15 khỏi bảng Phần II (Huấn luyện thị giác).
+    const d15Report = await page.evaluate(() => {
+      const interp = window.examSessionManager.getClinicalInterpretation({
+        test_type: 'Farnsworth D-15',
+        clinical_metrics: {
+          'Phân loại': 'protan', 'C-index': 2.7, 'S-index': 5.1,
+          'Đường cắt lớn': 5, 'Độ tin cậy': 'medium',
+        },
+      });
+      const now = Date.now();
+      const html = window.generateTherapyReportHTML('SMOKE_LOCAL', [
+        { test_id: 'color-vision-d15', gameName: 'Khám sắc giác D-15', timestamp: now, durationSeconds: 10, metrics: { customData: { 'Phân loại': 'protan' } } },
+        { test_id: 'm1', gameName: 'M1: Hứng hạt', timestamp: now, durationSeconds: 10, metrics: { customData: { hits: 8, misses: 2, completionRate: 80, passed: true } } },
+      ]);
+      return {
+        interp,
+        hasD15: /Khám sắc giác D-15/.test(html),
+        hasM1: /M1: Hứng hạt/.test(html),
+      };
+    });
+    check('D-15 báo cáo: nhận định Farnsworth tự động + lọc khỏi bảng Phần II (không gán ĐẠT/CHƯA ĐẠT)',
+      /Protan/i.test(d15Report.interp) && /C-index/.test(d15Report.interp) &&
+      d15Report.hasD15 === false && d15Report.hasM1 === true,
+      `interp="${d15Report.interp.slice(0, 80)}", hasD15=${d15Report.hasD15}, hasM1=${d15Report.hasM1}`);
 
     // Dashboard: nhóm riêng C-index, không rơi nhánh generic.
     await page.evaluate(() => window.openDashboard());

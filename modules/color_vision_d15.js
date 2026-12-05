@@ -215,6 +215,7 @@ const colorVisionD15 = {
   _pxPerMm: 0,
   _tray: [],
   _slots: Array(15).fill(null),
+  _history: [],
   _selected: null,
   _drag: null,
   _suppressClick: false,
@@ -261,6 +262,14 @@ const colorVisionD15 = {
   },
 
   cleanup() {
+    if (this._drag) {
+      if (this._drag.move) document.removeEventListener('pointermove', this._drag.move);
+      if (this._drag.up) {
+        document.removeEventListener('pointerup', this._drag.up);
+        document.removeEventListener('pointercancel', this._drag.up);
+      }
+      this._drag = null;
+    }
     this._stopZoomWatch();
     if (this._boundWorkspace) {
       document.removeEventListener('onWorkspaceChanged', this._boundWorkspace);
@@ -624,6 +633,7 @@ const colorVisionD15 = {
     this._phase = 'test';
     this._tray = shuffleCaps(ALL_CAPS);
     this._slots = Array(15).fill(null);
+    this._history = [];
     this._selected = null;
     this._testStartedAt = Date.now();
     this._startZoomWatch();
@@ -745,6 +755,7 @@ const colorVisionD15 = {
 
     root.querySelector('#d15-finish')?.addEventListener('click', () => this._finish());
     root.querySelector('#d15-shuffle')?.addEventListener('click', () => {
+      this._snapshot();
       this._tray = shuffleCaps(this._tray);
       this._selected = null;
       this._renderTest();
@@ -768,11 +779,17 @@ const colorVisionD15 = {
     this._placeSelected(slot);
   },
 
+  _snapshot() {
+    this._history.push({ slots: this._slots.slice(), tray: this._tray.slice() });
+    if (this._history.length > 30) this._history.shift();
+  },
+
   _placeSelected(targetSlot) {
     const sel = this._selected;
     if (!sel) return;
     const t = Number(targetSlot) - 1;
     if (t < 0 || t >= 15) return;
+    this._snapshot();
     if (sel.source === 'tray') {
       const idx = this._tray.indexOf(sel.capId);
       if (idx < 0) return;
@@ -796,6 +813,7 @@ const colorVisionD15 = {
     const idx = Number(slot) - 1;
     if (idx < 0 || idx >= 15) return;
     if (this._slots[idx] === capId) {
+      this._snapshot();
       this._slots[idx] = null;
       this._tray.push(capId);
       this._selected = null;
@@ -804,7 +822,14 @@ const colorVisionD15 = {
   },
 
   _undo() {
-    // Hoàn tác đơn giản: đưa mảnh đang chọn về khay hoặc bỏ chọn.
+    if (this._history.length) {
+      const prev = this._history.pop();
+      this._slots = prev.slots.slice();
+      this._tray = prev.tray.slice();
+      this._selected = null;
+      this._renderTest();
+      return;
+    }
     if (this._selected && this._selected.source === 'slot') {
       this._returnToTray(this._selected.capId, this._selected.slot);
       return;
@@ -837,9 +862,10 @@ const colorVisionD15 = {
         root?.querySelector(`.d15-slot[data-slot="${i + 1}"]`)?.classList.add('d15-slot-minor');
       }
     }
+    const minorEvents = Math.floor(minor / 2);
     if (panel) {
       panel.innerHTML = `<div class="d15-review-note ${major ? 'is-warn' : ''}">
-        Đã kiểm tra: <b>${major}</b> bước chuyển lớn, <b>${minor}</b> hoán vị kề.
+        Đã kiểm tra: <b>${major}</b> bước chuyển lớn, <b>${minorEvents}</b> hoán vị kề.
         ${major ? 'Các ô được viền đỏ là bước chuyển đột ngột — hãy xem lại trước khi chốt.' : 'Không thấy bước chuyển đột ngột.'}
       </div>`;
     }
@@ -926,6 +952,7 @@ const colorVisionD15 = {
 
   _placeDrag(d, targetSlot) {
     const t = targetSlot - 1;
+    this._snapshot();
     if (d.source === 'tray') {
       const idx = this._tray.indexOf(d.capId);
       if (idx < 0) return;

@@ -65,6 +65,7 @@ function near(actual, expected, tol, label) {
     near(r.c_index, 1.0, 0.005, 'C-index');
     near(r.s_index, 1.38, 0.03, 'S-index');
     near(r.tes, 11.4, 0.2, 'TES');
+    near(r.cci, 1.0, 0.001, 'Bowman CCI');
     assert.strictEqual(r.classification, 'normal_or_mild');
     assert.strictEqual(r.is_reversed_normal, false);
     assert.strictEqual(r.crossing_count, 0);
