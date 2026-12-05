@@ -4689,6 +4689,396 @@ async function dismissCalibrationGate(page) {
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
 
+    // ================================================================
+    // ISHIHARA v2 — 7 ca theo SPEC-ISHIHARA.md mục 4.8
+    // ================================================================
+    const { scoreIshiharaSession: scoreIshiharaPure } = await import('../modules/ishihara_plates.js');
+    const ishiharaErrStart = consoleErrors.length;
+    const ishiharaMarksNormal = {
+      p01: 'correct', p02: 'correct', p03: 'correct', p04: 'correct', p05: 'correct',
+      p07: 'correct', p08: 'correct', p09: 'correct', p12: 'correct', p13: 'correct',
+      p14: 'correct', p15: 'correct', p16: 'both', p17: 'both',
+    };
+    const ishiharaMarksAbnormal = {
+      p01: 'correct', p02: 'rg', p03: 'rg', p04: 'rg', p05: 'rg',
+      p07: 'correct', p08: 'correct', p09: 'correct', p12: 'correct', p13: 'correct',
+      p14: 'correct', p15: 'correct', p16: 'protan', p17: 'protan',
+    };
+
+    await page.evaluate(() => {
+      window.__ishiharaSaved = 0;
+      document.addEventListener('visionTestCompleted', (event) => {
+        if (event.detail && event.detail.test_type === 'Ishihara Color Test') {
+          window.__ishiharaSaved += 1;
+        }
+      });
+      window.__currentExam = {
+        patientId: 'SMOKE_ISHIHARA', patientName: 'Smoke Ishihara',
+        results: [], therapy_records: [],
+      };
+    });
+    await openTest('retina-ishihara');
+    await page.waitForTimeout(900);
+
+    // ----- #1: gói mặc định tải đủ ảnh, 0 console error, 0 fallback -----
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._viewMode = 'grid';
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(1200);
+    const ishiharaLoad = await page.evaluate(async () => {
+      const imgs = [...document.querySelectorAll('img.ishihara-img')];
+      await Promise.all(imgs.map((img) => (img.complete
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+        }))));
+      return {
+        count: imgs.length,
+        allNatural: imgs.every((img) => img.naturalWidth > 0),
+        fallback: document.querySelectorAll('[data-test="ishihara-img-error"]').length,
+        preset: window.__getTestModule('retina-ishihara')._presetId,
+      };
+    });
+    const ishiharaErrs1 = consoleErrors.slice(ishiharaErrStart).filter((e) =>
+      !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network/i.test(e));
+    check('ISHIHARA v2 #1 Gói mặc định tải đủ 14 ảnh (naturalWidth>0), 0 console error, 0 fallback',
+      ishiharaLoad.count === 14 && ishiharaLoad.allNatural && ishiharaLoad.fallback === 0 &&
+      ishiharaLoad.preset === 'quick14' && ishiharaErrs1.length === 0,
+      `imgs=${ishiharaLoad.count}, allNatural=${ishiharaLoad.allNatural}, fallback=${ishiharaLoad.fallback}, ` +
+      `preset=${ishiharaLoad.preset}, errors=${ishiharaErrs1.length}`);
+
+    // ----- #2: Slider + Grid ↔ Slider giữ stepIndex; click Grid mở đúng đĩa -----
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._viewMode = 'slider';
+      m._hints = false;
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(400);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(350);
+    const ishStepRight = await page.evaluate(() => window.__state.stepIndex);
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(350);
+    const ishStepLeft = await page.evaluate(() => window.__state.stepIndex);
+    await page.evaluate(() => document.getElementById('ishiharaNextBtn').click());
+    await page.waitForTimeout(350);
+    const ishStepBtnNext = await page.evaluate(() => window.__state.stepIndex);
+    await page.evaluate(() => document.getElementById('ishiharaPrevBtn').click());
+    await page.waitForTimeout(350);
+    const ishStepBtnPrev = await page.evaluate(() => window.__state.stepIndex);
+
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      window.__state.stepIndex = 5;
+      m.render(5);
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.getElementById('ishihara-view-toggle').click());
+    await page.waitForTimeout(500);
+    const ishGridStep = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      view: document.querySelector('[data-test="ishihara-root"]').dataset.view,
+    }));
+    await page.evaluate(() => document.getElementById('ishihara-view-toggle').click());
+    await page.waitForTimeout(500);
+    const ishSliderStep = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      view: document.querySelector('[data-test="ishihara-root"]').dataset.view,
+    }));
+    await page.evaluate(() => document.getElementById('ishihara-view-toggle').click());
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelectorAll('.ishihara-grid .ishihara-figure')[7].click());
+    await page.waitForTimeout(500);
+    const ishGridClick = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      view: document.querySelector('[data-test="ishihara-root"]').dataset.view,
+      plate: document.querySelector('.ishihara-caption')?.textContent?.trim(),
+    }));
+    check('ISHIHARA v2 #2 Slider Arrow/Prev/Next đúng; Grid↔Slider giữ stepIndex; click Grid mở đúng đĩa',
+      ishStepRight === 1 && ishStepLeft === 0 && ishStepBtnNext === 1 && ishStepBtnPrev === 0 &&
+      ishGridStep.step === 5 && ishGridStep.view === 'grid' &&
+      ishSliderStep.step === 5 && ishSliderStep.view === 'slider' &&
+      ishGridClick.step === 7 && ishGridClick.view === 'slider' && ishGridClick.plate === 'Bảng 9',
+      `arrow=${ishStepRight}/${ishStepLeft}, btn=${ishStepBtnNext}/${ishStepBtnPrev}, ` +
+      `grid=${ishGridStep.step}/${ishGridStep.view}, slider=${ishSliderStep.step}/${ishSliderStep.view}, ` +
+      `click=${ishGridClick.step}/${ishGridClick.view}/${ishGridClick.plate}`);
+
+    // ----- #3: mặc định ẩn đáp án; bật gợi ý mới lộ số -----
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._viewMode = 'slider';
+      m._hints = false;
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(300);
+    const ishHintsHidden = await page.evaluate(() => ({
+      hints: document.querySelector('[data-test="ishihara-root"]').dataset.hints,
+      labels: [...document.querySelectorAll('.ishihara-score-btn')].map((b) => b.textContent.trim()),
+    }));
+    await page.evaluate(() => document.getElementById('ishihara-hints-toggle').click());
+    await page.waitForTimeout(300);
+    const ishHintsShown = await page.evaluate(() => ({
+      hints: document.querySelector('[data-test="ishihara-root"]').dataset.hints,
+      labels: [...document.querySelectorAll('.ishihara-score-btn')].map((b) => b.textContent.trim()),
+    }));
+    check('ISHIHARA v2 #3 Mặc định ẩn đáp án số; bật "Hiện gợi ý" mới lộ số',
+      ishHintsHidden.hints === 'hidden' &&
+      !ishHintsHidden.labels.join(' ').match(/\b\d{2}\b/) &&
+      ishHintsHidden.labels[0] === '[1] Đúng' &&
+      ishHintsShown.hints === 'shown' &&
+      /12 \(Đúng\)/.test(ishHintsShown.labels.join(' ')),
+      `hidden=${ishHintsHidden.hints} "${ishHintsHidden.labels.join(' | ')}", ` +
+      `shown=${ishHintsShown.hints} "${ishHintsShown.labels.join(' | ')}"`);
+    await page.evaluate(() => {
+      const btn = document.getElementById('ishihara-hints-toggle');
+      if (btn && btn.dataset.hints === 'shown') btn.click();
+    });
+
+    // ----- #4: ca bình thường + ca sai ≥4 + 2 diagnostic Protan khớp hàm thuần -----
+    await page.evaluate((marks) => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._selectedEye = 'OD';
+      m._marksByEye.OD = { ...marks };
+      m._viewMode = 'slider';
+      window.__state.stepIndex = 0;
+      m.render(0);
+    }, ishiharaMarksNormal);
+    await page.waitForTimeout(400);
+    const ishPanelNormal = await page.evaluate(() => document.querySelector('[data-test="ishihara-score-panel"]').textContent);
+    const pureNormal = scoreIshiharaPure({ presetId: 'quick14', marks: ishiharaMarksNormal });
+
+    await page.evaluate((marks) => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._marksByEye.OD = { ...marks };
+      m.render(0);
+    }, ishiharaMarksAbnormal);
+    await page.waitForTimeout(400);
+    const ishPanelAbnormal = await page.evaluate(() => ({
+      text: document.querySelector('[data-test="ishihara-score-panel"]').textContent,
+      score: document.querySelector('[data-test="ishihara-screen-score"]').textContent.trim(),
+    }));
+    const pureAbnormal = scoreIshiharaPure({ presetId: 'quick14', marks: ishiharaMarksAbnormal });
+    check('ISHIHARA v2 #4 Chấm bình thường / sai ≥4 + 2 diagnostic Protan khớp scoreIshiharaSession()',
+      pureNormal.classification === 'normal' && pureNormal.screenCorrect === 11 && pureNormal.axis === 'none' &&
+      /Bình thường/.test(ishPanelNormal) && /11\/11/.test(ishPanelNormal) &&
+      pureAbnormal.classification === 'abnormal' && pureAbnormal.screenCorrect === 7 &&
+      pureAbnormal.diagnosticVotes.protan === 2 && pureAbnormal.axis === 'protan' &&
+      /Bất thường/.test(ishPanelAbnormal.text) && ishPanelAbnormal.score === '7/11' &&
+      /Protan/.test(pureAbnormal.axisLabel),
+      `normal=${pureNormal.classification}/${pureNormal.screenCorrect}/${pureNormal.axis}, ` +
+      `abnormal=${pureAbnormal.classification}/${pureAbnormal.screenCorrect}/` +
+      `protan=${pureAbnormal.diagnosticVotes.protan}/${pureAbnormal.axis}, panelScore=${ishPanelAbnormal.score}`);
+
+    // ----- #5: guard phiên khám + lưu OD/OS + bất đối xứng + khóa double-save + nhận định -----
+    await page.evaluate(() => {
+      delete window.__currentExam;
+      const m = window.__getTestModule('retina-ishihara');
+      m._selectedEye = 'OD';
+      m.render(0);
+    });
+    await page.waitForTimeout(300);
+    const ishGuard = await page.evaluate(() => {
+      const box = document.getElementById('ishihara-no-session');
+      return {
+        exists: !!box,
+        visible: !!box && box.offsetParent !== null,
+        text: (box?.textContent || '').trim(),
+        before: window.__ishiharaSaved,
+      };
+    });
+    await page.evaluate(() => document.getElementById('ishihara-save-btn').click());
+    await page.waitForTimeout(250);
+    const ishGuardAfter = await page.evaluate(() => ({
+      saved: window.__ishiharaSaved,
+      hasExam: !!window.__currentExam,
+    }));
+
+    await page.evaluate((marks) => {
+      window.__currentExam = {
+        patientId: 'SMOKE_ISHIHARA', patientName: 'Smoke Ishihara',
+        results: [], therapy_records: [],
+      };
+      const m = window.__getTestModule('retina-ishihara');
+      m._selectedEye = 'OD';
+      m._marksByEye.OD = { ...marks };
+      m.render(0);
+    }, ishiharaMarksNormal);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.getElementById('ishihara-save-btn').click());
+    await page.waitForTimeout(400);
+    const ishOdSaved = await page.evaluate(() => {
+      const btn = document.getElementById('ishihara-save-btn');
+      const result = window.__currentExam.results[0] || null;
+      return {
+        count: window.__ishiharaSaved,
+        disabled: !!btn && btn.disabled,
+        text: (btn?.textContent || '').trim(),
+        type: result?.test_type,
+        metrics: result?.clinical_metrics || {},
+      };
+    });
+    await page.evaluate(() => document.getElementById('ishihara-save-btn').click());
+    await page.waitForTimeout(250);
+    const ishDouble = await page.evaluate(() => window.__ishiharaSaved);
+
+    await page.evaluate(() => document.querySelector('.ishihara-eye-btn[data-eye="OS"]').click());
+    await page.waitForTimeout(200);
+    await page.evaluate((marks) => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._marksByEye.OS = { ...marks };
+      m.render(0);
+    }, ishiharaMarksAbnormal);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.getElementById('ishihara-save-btn').click());
+    await page.waitForTimeout(400);
+    const ishOsSaved = await page.evaluate(() => {
+      const banner = document.getElementById('ishihara-asymmetry-warning');
+      const results = window.__currentExam.results || [];
+      return {
+        count: window.__ishiharaSaved,
+        results: results.length,
+        asym: !!banner && !banner.hidden && /Bất đối xứng/.test(banner.textContent || ''),
+        odInterpretation: window.examSessionManager?.getClinicalInterpretation(results[0]) || '',
+        osInterpretation: window.examSessionManager?.getClinicalInterpretation(results[1]) || '',
+        osMetrics: results[1]?.clinical_metrics || {},
+      };
+    });
+    await page.evaluate(() => document.querySelector('.ishihara-eye-btn[data-eye="OU"]').click());
+    await page.waitForTimeout(250);
+    const ishUnlockEye = await page.evaluate(() => ({
+      disabled: document.getElementById('ishihara-save-btn')?.disabled,
+      text: (document.getElementById('ishihara-save-btn')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => {
+      const sel = document.getElementById('ishihara-preset');
+      sel.value = 'full24';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(400);
+    const ishUnlockPreset = await page.evaluate(() => ({
+      preset: window.__getTestModule('retina-ishihara')._presetId,
+      disabled: document.getElementById('ishihara-save-btn')?.disabled,
+      counter: document.querySelector('[data-test="ishihara-counter"]')?.textContent,
+    }));
+    check('ISHIHARA v2 #5 Guard phiên khám + lưu OD/OS + cảnh báo bất đối xứng + khóa double-save + nhận định',
+      ishGuard.exists && ishGuard.visible && /Chưa mở phiên khám/.test(ishGuard.text) &&
+      ishGuardAfter.saved === ishGuard.before && !ishGuardAfter.hasExam &&
+      ishOdSaved.count === 1 && ishOdSaved.disabled && /Đã lưu/.test(ishOdSaved.text) &&
+      ishOdSaved.type === 'Ishihara Color Test' &&
+      ishOdSaved.metrics['Điểm sàng lọc'] === '11/11' &&
+      ishOdSaved.metrics['Bảng mẫu (Demo 12)'] === 'Đạt' &&
+      !!ishOdSaved.metrics['Phân loại trục (gợi ý)'] &&
+      ishDouble === 1 &&
+      ishOsSaved.count === 2 && ishOsSaved.results === 2 && ishOsSaved.asym &&
+      ishOsSaved.osMetrics['Điểm sàng lọc'] === '7/11' &&
+      /Protan/.test(ishOsSaved.osMetrics['Phân loại trục (gợi ý)']) &&
+      ishOsSaved.odInterpretation !== '—' && /Sắc giác Đỏ–Lục/.test(ishOsSaved.odInterpretation) &&
+      ishOsSaved.osInterpretation !== '—' && /⚠️/.test(ishOsSaved.osInterpretation) &&
+      !ishUnlockEye.disabled && !ishUnlockPreset.disabled && ishUnlockPreset.preset === 'full24',
+      `guard=${ishGuard.visible}/${ishGuardAfter.saved}, od=${ishOdSaved.count}/` +
+      `${ishOdSaved.metrics['Điểm sàng lọc']}/locked=${ishOdSaved.disabled}, double=${ishDouble}, ` +
+      `os=${ishOsSaved.count}/${ishOsSaved.osMetrics['Điểm sàng lọc']}, asym=${ishOsSaved.asym}, ` +
+      `interpOD="${ishOsSaved.odInterpretation.slice(0, 40)}", ` +
+      `interpOS="${ishOsSaved.osInterpretation.slice(0, 40)}", ` +
+      `unlock=${!ishUnlockEye.disabled}/${!ishUnlockPreset.disabled}`);
+
+    // ----- #6: giả lập mất 1 ảnh → note cảnh báo, không crash -----
+    // Dùng context riêng chặn Service Worker để page.route abort có hiệu lực
+    // (SW Cache First sẽ phục vụ ảnh đã cache nếu chạy trong context chính).
+    const ishMissCtx = await browser.newContext({
+      viewport: { width: 1200, height: 800 },
+      serviceWorkers: 'block',
+    });
+    const ishMissPage = await ishMissCtx.newPage();
+    try {
+      await ishMissPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await ishMissPage.waitForTimeout(2200);
+      const missCancel = ishMissPage.locator('.global-dialog-cancel:visible');
+      if (await missCancel.count()) { await missCancel.first().click(); await ishMissPage.waitForTimeout(400); }
+      await ishMissPage.evaluate(() => document.querySelector('[data-test="retina-ishihara"]').click());
+      await ishMissPage.waitForTimeout(1200);
+      const missGate = ishMissPage.locator('.global-dialog-cancel:visible');
+      if (await missGate.count()) { await missGate.first().click(); await ishMissPage.waitForTimeout(700); }
+      await ishMissPage.route('**/plate_02_8.svg*', (route) => route.abort());
+      await ishMissPage.evaluate(() => {
+        const m = window.__getTestModule('retina-ishihara');
+        m._viewMode = 'slider';
+        window.__state.stepIndex = 1;
+        m.render(1);
+        const img = document.querySelector('.ishihara-slider-img');
+        if (img) img.src = 'generated/ishihara_color_test/plate_02_8.svg?smoke_missing=1';
+      });
+      await ishMissPage.waitForTimeout(1200);
+      const ishMissing = await ishMissPage.evaluate(() => ({
+        note: [...document.querySelectorAll('[data-test="ishihara-img-error"]')].map((n) => n.textContent.trim()),
+        test: window.__state.currentTest,
+        root: !!document.querySelector('[data-test="ishihara-root"]'),
+      }));
+      check('ISHIHARA v2 #6 Mất 1 ảnh → note "⚠️ Không tải được hình", không crash',
+        ishMissing.note.length === 1 && /⚠️ Không tải được hình/.test(ishMissing.note[0]) &&
+        ishMissing.test === 'retina-ishihara' && ishMissing.root,
+        `note=${JSON.stringify(ishMissing.note)}, test=${ishMissing.test}, root=${ishMissing.root}`);
+    } finally {
+      await ishMissCtx.close();
+    }
+
+    // ----- #7: 390×844 — overflowX ≤ 2, nút chấm ≥ 44×44, không bị menu che -----
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      // Trả về trạng thái sạch để artifact 390 không dính banner OD/OS của ca #5.
+      m._presetId = 'quick14';
+      m._resetOrder();
+      m._selectedEye = 'OD';
+      m._marksByEye = { OD: {}, OS: {}, OU: {} };
+      m._eyeResults = {};
+      m._savedKeys = new Set();
+      m._viewMode = 'slider';
+      m._hints = false;
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(700);
+    const ishMobile = await page.evaluate(() => {
+      const root = document.querySelector('[data-test="ishihara-root"]');
+      const toggle = document.getElementById('menu-toggle-btn');
+      const buttons = [...document.querySelectorAll('.ishihara-score-btn')];
+      const rects = buttons.map((b) => b.getBoundingClientRect());
+      const toggleRect = toggle ? toggle.getBoundingClientRect() : null;
+      const overlap = toggleRect
+        ? rects.some((r) => !(r.right < toggleRect.left || r.left > toggleRect.right ||
+          r.bottom < toggleRect.top || r.top > toggleRect.bottom))
+        : true;
+      return {
+        overflowX: Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+        ),
+        minW: Math.min(...rects.map((r) => r.width)),
+        minH: Math.min(...rects.map((r) => r.height)),
+        buttons: rects.length,
+        toggleVisible: !!toggle && toggle.getBoundingClientRect().width > 0,
+        overlap,
+        root: !!root,
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'ishihara-390.png') });
+    check('ISHIHARA v2 #7 390×844: overflowX ≤ 2, nút chấm ≥ 44×44, không bị menu che, artifact ishihara-390.png',
+      ishMobile.root && ishMobile.overflowX <= 2 && ishMobile.buttons >= 3 &&
+      ishMobile.minW >= 44 && ishMobile.minH >= 44 && ishMobile.toggleVisible && !ishMobile.overlap,
+      `overflowX=${ishMobile.overflowX}, buttons=${ishMobile.buttons}, ` +
+      `min=${ishMobile.minW.toFixed(1)}×${ishMobile.minH.toFixed(1)}, overlap=${ishMobile.overlap}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sàng lọc Sắc giác Giả đồng màu (kiểu Ishihara)</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+    <div class="docs-container">
+        <nav class="docs-sidebar"></nav>
+
+        <main class="docs-content">
+
+            <h1>Sàng lọc Sắc giác Giả đồng màu (kiểu Ishihara)</h1>
+
+            <p class="alert">
+                <strong>Đây là công cụ sàng lọc hỗ trợ lâm sàng, không phải bộ sách Ishihara chính hãng.</strong>
+                Bộ ảnh số trong ứng dụng được chuẩn hóa từ ấn bản lịch sử đã hết bảo hộ (xem
+                <code>generated/ishihara_color_test/LICENSES.md</code>); màu sắc trên màn hình phụ thuộc
+                thiết bị, không tương đương mực in chuẩn dưới nguồn sáng CIE D65.
+            </p>
+
+            <h2>1. Nguyên lý bảng giả đồng màu (Pseudoisochromatic Plates)</h2>
+            <p>
+                Thị giác màu bình thường ở người (tam sắc — <em>trichromacy</em>) dựa vào 3 loại tế bào nón
+                võng mạc có đỉnh hấp thụ khác nhau:
+            </p>
+            <ul>
+                <li><strong>Nón L (Long — Đỏ):</strong> đỉnh ~560 nm.</li>
+                <li><strong>Nón M (Medium — Lục):</strong> đỉnh ~530 nm.</li>
+                <li><strong>Nón S (Short — Lam):</strong> đỉnh ~420 nm.</li>
+            </ul>
+            <p>
+                Trên biểu đồ sắc độ <strong>CIE 1931</strong>, các màu kích thích cùng một tỷ lệ ở hai loại
+                tế bào nón còn lại (khi loại thứ ba bị mất hoặc dịch đỉnh hấp thụ) nằm trên cùng một đường
+                thẳng gọi là <strong>đường đồng nhất màu (confusion line)</strong>, hội tụ về điểm đồng nhất
+                (<em>copunctal point</em>) riêng cho từng khiếm khuyết.
+            </p>
+            <p>
+                Bảng giả đồng màu kiểu Ishihara chọn màu chữ số và màu nền nằm trên các đường confusion line
+                của trục Đỏ–Lục, đồng thời <strong>ngẫu nhiên hóa kích thước chấm tròn và độ chói
+                (luminance jitter)</strong> nhằm triệt tiêu mọi manh mối phi sắc độ (độ sáng, đường viền
+                hình học). Nhờ vậy:
+            </p>
+            <ul>
+                <li><strong>Bảng mẫu (Demonstration):</strong> độ tương phản cả màu lẫn độ sáng rõ rệt →
+                    mọi người (kể cả mù màu hoàn toàn, miễn thị lực đủ đọc số) đều thấy.</li>
+                <li><strong>Bảng chuyển dạng (Transformation):</strong> chứa hai nhóm màu chồng khớp; người
+                    bình thường đọc 1 số (vd <code>74</code>), người rối loạn đỏ-lục đọc số khác
+                    (<code>21</code>).</li>
+                <li><strong>Bảng biến mất (Vanishing):</strong> chỉ người bình thường đọc được; người rối
+                    loạn đỏ-lục chỉ thấy đám chấm lẫn lộn.</li>
+                <li><strong>Bảng số ẩn (Hidden digit):</strong> thiết kế ngược — mắt bình thường bị nhiễu
+                    màu nền áp đảo nên không thấy số, nhưng mắt rối loạn đỏ-lục lại nhìn rõ số ẩn.</li>
+                <li><strong>Bảng phân loại (Diagnostic/Classification):</strong> ghép 2 chữ số với 2 dải màu
+                    riêng trên nền xám (một chữ nằm trên confusion line Protan, một chữ trên confusion line
+                    Deutan) để gợi ý phân biệt trục (vd <code>42</code>: Protan thấy <code>2</code>,
+                    Deutan thấy <code>4</code>).</li>
+                <li><strong>Bảng đường nối / Hình (Tracing / Pediatric):</strong> thay chữ số bằng đường
+                    ngoằn ngoèo hoặc hình học cơ bản cho trẻ nhỏ và người không biết đọc số.</li>
+            </ul>
+
+            <h2>2. Các trục rối loạn sắc giác (Protan / Deutan / Tritan) &amp; giá trị lâm sàng</h2>
+            <div style="overflow-x:auto;">
+                <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+                    <thead>
+                        <tr style="background:#f1f5f9;">
+                            <th style="border:1px solid #cbd5e1;padding:7px;text-align:left;">Trục</th>
+                            <th style="border:1px solid #cbd5e1;padding:7px;text-align:left;">Tế bào nón bị ảnh hưởng</th>
+                            <th style="border:1px solid #cbd5e1;padding:7px;text-align:left;">Mức độ</th>
+                            <th style="border:1px solid #cbd5e1;padding:7px;text-align:left;">Đặc điểm dịch tễ &amp; lâm sàng</th>
+                            <th style="border:1px solid #cbd5e1;padding:7px;">Ishihara phát hiện?</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td style="border:1px solid #cbd5e1;padding:7px;"><strong>Protan</strong> (Đỏ)</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Nón <strong>L</strong></td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Protanomaly / Protanopia</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Di truyền lặn NST X (~1% nam Protanopia, ~1% Protanomaly). Giảm cảm nhận độ sáng vùng đỏ sẫm.</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;text-align:center;"><strong>Có</strong> (sàng lọc + phân loại)</td>
+                        </tr>
+                        <tr>
+                            <td style="border:1px solid #cbd5e1;padding:7px;"><strong>Deutan</strong> (Lục)</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Nón <strong>M</strong></td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Deuteranomaly / Deuteranopia</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Phổ biến nhất (~5% nam Deuteranomaly, ~1% Deuteranopia; nữ ~0,4%).</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;text-align:center;"><strong>Có</strong> (sàng lọc + phân loại)</td>
+                        </tr>
+                        <tr>
+                            <td style="border:1px solid #cbd5e1;padding:7px;"><strong>Tritan</strong> (Lam–Vàng)</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Nón <strong>S</strong></td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Tritanomaly / Tritanopia</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;">Hiếm bẩm sinh (&lt;0,01%, NST thường số 7). <strong>Rất hay gặp trong bệnh lý mắc phải</strong> (glaucoma, bệnh võng mạc đái tháo đường, thoái hóa hoàng điểm, đục thủy tinh thể nhân, độc tính thuốc).</td>
+                            <td style="border:1px solid #cbd5e1;padding:7px;text-align:center;"><strong>KHÔNG</strong><br><span style="font-size:12px;">(cần HRR, D-15, hoặc test Tritan riêng)</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Phân biệt nhanh bẩm sinh vs mắc phải</h3>
+            <ul>
+                <li><strong>Bẩm sinh:</strong> thường trục Đỏ–Lục, <strong>hai mắt đối xứng (OD = OS)</strong>,
+                    ổn định suốt đời, thị lực và thị trường bình thường.</li>
+                <li><strong>Mắc phải:</strong> thường <strong>không đối xứng giữa hai mắt (OD ≠ OS)</strong>,
+                    có thể tiến triển hoặc hồi phục theo bệnh gốc; thường gặp trục Xanh–Vàng (bệnh võng mạc
+                    theo <em>quy luật Köllner</em>) hoặc trục Đỏ–Lục (bệnh dây thần kinh thị giác, viêm thị
+                    thần kinh). <strong>Do đó, khi nghi ngờ bệnh lý thần kinh thị giác / võng mạc, BẮT BUỘC
+                    đo từng mắt riêng (OD và OS).</strong></li>
+            </ul>
+
+            <h2>3. Quy trình thực hành chuẩn trên màn hình</h2>
+            <ol>
+                <li><strong>Điều kiện màn hình &amp; phòng khám:</strong> tắt chế độ lọc ánh sáng xanh
+                    (<em>Night Shift / True Tone / Eye Comfort / Reading Mode</em>), đặt độ sáng màn hình mức
+                    trung tính (~70–80%), tránh ánh nắng hoặc đèn rọi trực tiếp gây chói màn hình.</li>
+                <li><strong>Khoảng cách:</strong> đặt bệnh nhân cách màn hình khoảng <strong>75 cm</strong>
+                    (cánh tay duỗi thẳng), đeo kính điều chỉnh tật khúc xạ nhìn gần/trung gian nếu có
+                    (<strong>KHÔNG</strong> đeo kính màu / kính lọc anaglyph / kính đổi màu).</li>
+                <li><strong>Thứ tự &amp; thời gian:</strong>
+                    <ul>
+                        <li>Khám sàng lọc bẩm sinh: có thể khám <strong>OU</strong> (hai mắt); nếu nghi mắc
+                            phải hoặc bất thường → khám riêng <strong>OD</strong> rồi <strong>OS</strong>.</li>
+                        <li>Bắt đầu bằng <strong>Bảng mẫu (12)</strong> để xác nhận bệnh nhân hiểu yêu cầu.</li>
+                        <li>Yêu cầu trả lời trong <strong>≤ 3 giây/bảng</strong> (người rối loạn sắc giác nhẹ
+                            thường cố dò lâu &gt;5 giây để đoán ra số).</li>
+                    </ul>
+                </li>
+                <li><strong>Ẩn đáp án:</strong> giữ chế độ <strong>Ẩn gợi ý</strong> trên màn hình bệnh nhân
+                    để tránh đọc lỏm. Chỉ bật “Hiện gợi ý” khi bác sĩ xoay màn hình hoặc dùng remote.</li>
+            </ol>
+
+            <h2>4. Quy trình trên phần mềm (bộ 14 / 24 bảng)</h2>
+            <ul>
+                <li><strong>Gói mặc định — Sàng lọc 14 bảng</strong> (khoảng 60 giây/mắt): 1 bảng mẫu,
+                    5 bảng chuyển dạng, 4 bảng biến mất, 2 bảng số ẩn, 2 bảng phân loại. Điểm sàng lọc
+                    tính trên <strong>11 bảng</strong> (không tính bảng mẫu và bảng phân loại).</li>
+                <li><strong>Gói đầy đủ 24 bảng:</strong> 17 bảng số + 2 bảng phân loại mở rộng
+                    (35, 96) + 5 bảng tracing. Điểm sàng lọc tính trên <strong>14 bảng</strong>.</li>
+                <li><strong>Chấm điểm:</strong> bấm nút tương ứng hoặc phím <code>1</code>–<code>4</code>.
+                    <code>H</code> bật/tắt gợi ý, <code>S</code> lưu. Thanh tiến độ và bộ đếm thời gian
+                    đổi màu hổ phách khi xem bảng &gt; 3 giây (không tự nhảy bảng).</li>
+                <li><strong>Diễn giải nhanh:</strong>
+                    <ul>
+                        <li>Sàng lọc 14: đúng ≥ 10/11 = bình thường; 8–9/11 = giới hạn (khám lại bộ 24);
+                            ≤ 7/11 = bất thường nghi rối loạn Đỏ–Lục.</li>
+                        <li>Đầy đủ 24: đúng ≥ 13/14 = bình thường; sai 2–3 bảng = giới hạn; sai ≥ 4 = bất thường.</li>
+                        <li>Phân loại trục chỉ khi <strong>≥ 2 bảng phân loại đồng thuận cùng hướng</strong>;
+                            1 bảng hoặc mâu thuẫn → “Rối loạn Đỏ–Lục (chưa phân định rõ trục)”.</li>
+                    </ul>
+                </li>
+                <li><strong>Cảnh báo bất đối xứng:</strong> nếu đã lưu cả OD và OS và chênh ≥ 3 bảng đúng,
+                    hoặc một mắt bình thường / một mắt bất thường → banner đỏ gợi ý RAPD, Red Desaturation, OCT.</li>
+            </ul>
+
+            <h2>5. Giới hạn của bản số hóa trên màn hình</h2>
+            <ol>
+                <li><strong>Khác biệt vật lý phát xạ vs phản xạ:</strong> sách Ishihara chuẩn được in bằng mực
+                    sắc tố đặc biệt, thiết kế cho ánh sáng phản xạ dưới nguồn sáng ban ngày chuẩn
+                    (<strong>CIE Illuminant C / D65</strong>, ~6500 K, CRI ≥ 90). Màn hình LCD/LED/OLED là
+                    nguồn <strong>tự phát xạ</strong> với đỉnh phổ hẹp (R/G/B) và không gian màu khác biệt
+                    (sRGB / Display P3 / NTSC rẻ tiền).</li>
+                <li><strong>Sai lệch hiệu chuẩn thiết bị:</strong> thay đổi gamma, nhiệt độ màu, góc nhìn
+                    (đặc biệt tấm nền TN/VA rẻ tiền trên TV phòng khám), hoặc bật bộ lọc ánh sáng xanh có thể
+                    làm <strong>lộ độ chói nhân tạo</strong> (gây <strong>âm tính giả</strong> — bỏ sót bệnh
+                    nhân nhẹ) hoặc <strong>dịch sắc độ</strong> (gây <strong>dương tính giả</strong> — người
+                    bình thường đọc nhầm).</li>
+                <li><strong>Giới hạn độ nhạy trục:</strong> bộ Ishihara thuần chỉ đánh giá trục
+                    <strong>Đỏ–Lục</strong> và không định lượng chính xác mức độ nhẹ/trung bình/nặng của
+                    anomalous trichromacy. Không phát hiện trục Tritan (Lam–Vàng) — cần HRR, D-15 hoặc test
+                    Tritan riêng.</li>
+                <li><strong>Bộ ảnh tham chiếu:</strong> các bảng số được vector hóa từ ấn bản lịch sử
+                    (xem LICENSES.md), đã loại bỏ số in ở lề và mép giấy ố. Đây không phải bộ sách Kanehara
+                    chính hãng đang lưu hành; màu in có thể khác bản hiện hành.</li>
+                <li><strong>Đợt 2 (chưa triển khai):</strong> preset Nhi khoa (hình cơ bản + tracing) và
+                    bảng sàng lọc bổ sung trục Tritan sẽ được bổ sung sau khi kiểm định thuật toán.</li>
+            </ol>
+
+            <h2>6. Tuyên bố miễn trừ lâm sàng (bắt buộc)</h2>
+            <div class="alert">
+                <p>
+                    <strong>Cảnh báo:</strong> bài test Ishihara kỹ thuật số trên ứng dụng chỉ có giá trị
+                    <strong>SÀNG LỌC HỖ TRỢ LÂM SÀNG</strong>. Kết quả trên màn hình <strong>KHÔNG thay
+                    thế</strong> bộ sách in Ishihara chính hãng dưới điều kiện ánh sáng chuẩn,
+                    <strong>KHÔNG thay thế</strong> tiêu chuẩn vàng định lượng <strong>Nagel
+                    Anomaloscope</strong>, <strong>Farnsworth-Munsell 100 Hue / D-15</strong>, hoặc
+                    <strong>HRR (Hardy–Rand–Rittler)</strong>; và <strong>KHÔNG</strong> dùng làm căn cứ
+                    pháp lý duy nhất cho khám tuyển dụng/cấp chứng nhận nghề nghiệp đặc thù (hàng không,
+                    hàng hải, lái xe, lực lượng vũ trang).
+                </p>
+                <p>
+                    Mọi trường hợp nghi ngờ bất thường hoặc bất đối xứng OD/OS cần được bác sĩ nhãn khoa
+                    thăm khám chuyên sâu và xác nhận bằng phương pháp chuẩn hóa.
+                </p>
+            </div>
+
+            <h2>7. Nguồn tham khảo</h2>
+            <ul>
+                <li>Ishihara S. <em>The Series of Plates Designed as Tests for Colour-Blindness</em>.
+                    Ấn bản lịch sử 1937 (7th edition, complete edition, 32 plates) — bản số hóa thuộc
+                    phạm vi công cộng; xem chi tiết từng tấm trong
+                    <code>generated/ishihara_color_test/LICENSES.md</code>.</li>
+                <li>Wikimedia Commons — <em>Ishihara plate 1 (12)</em> và <em>Ishihara plate 9 (74)</em>,
+                    vector Public Domain.</li>
+                <li>Wellcome Collection — bộ ảnh bảng Ishihara (một số tấm Public Domain) dùng để đối chiếu
+                    nguồn, không đưa vào bộ triển khai.</li>
+                <li>Tiêu chuẩn tham chiếu: Nagel Anomaloscope; Farnsworth–Munsell D-15 / 100 Hue;
+                    Hardy–Rand–Rittler (HRR); Ishihara 38-plate edition cho giám định nghề nghiệp.</li>
+            </ul>
+
+            <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #444;">
+                <a href="../index.html"
+                   style="display: inline-block; background: #3b82f6; color: white; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);">
+                   🎮 Mở phần mềm đo thị lực
+                </a>
+            </div>
+        </main>
+    </div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

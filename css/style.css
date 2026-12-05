@@ -1288,62 +1288,192 @@ button {
   cursor: crosshair;
 }
 
-/* ---------- Ishihara Test ---------- */
+/* ---------- Ishihara Test (v2) ---------- */
+
+.ishihara-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  align-items: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
 
 .ishihara-toolbar {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--gap-md);
-  padding: 8px 16px;
-  margin-bottom: var(--gap-md);
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 6px 10px 2px;
   user-select: none;
   flex-shrink: 0;
 }
 
-.ishihara-mode-label {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: #888;
+.ishihara-toolbar-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  font-size: 0.78rem;
+  color: #334155;
+}
+.ishihara-toolbar-title span {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #64748b;
 }
 
-.ishihara-view-toggle {
-  padding: 6px 16px;
-  border: 1px solid #ccc;
-  border-radius: var(--radius-sm);
+.ishihara-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #334155;
+}
+.ishihara-field select {
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
   background: #fff;
-  color: #333;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ishihara-eye-group {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #fff;
+}
+.ishihara-eye-btn {
+  min-width: 44px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-right: 1px solid #e2e8f0;
+  background: #fff;
+  color: #334155;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.ishihara-eye-btn:last-child { border-right: 0; }
+.ishihara-eye-btn[aria-pressed="true"] {
+  background: #0f766e;
+  color: #fff;
+}
+
+.ishihara-tool-btn {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
-.ishihara-view-toggle:hover {
-  background: #f0f0f0;
-  border-color: #999;
+.ishihara-tool-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+
+/* Vùng đĩa: nền trắng trung tính, không bị toolbar/HUD che */
+.ishihara-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
-/* Grid layout */
+.ishihara-slider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #ffffff;
+}
+.ishihara-slider-figure {
+  max-width: none;
+  width: auto;
+  padding: 4px;
+  background: #ffffff;
+  border: 0;
+  box-shadow: none;
+}
+.ishihara-slider-img {
+  display: block;
+  width: auto;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 50%;
+}
+
+.ishihara-slider-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 2px 8px 6px;
+  flex-shrink: 0;
+}
+.ishihara-counter {
+  min-width: 64px;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.ishihara-nav-btn {
+  min-width: 88px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ishihara-nav-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+.ishihara-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Grid */
 .ishihara-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--gap-md);
+  gap: 12px;
   width: 100%;
-  max-width: 900px;
-  padding: 0 var(--gap-md);
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
+  max-width: 980px;
+  padding: 6px 12px;
   align-content: start;
-  min-height: 0;
-  max-height: 80vh;
 }
-
-/* Fallback for smaller screens */
 @media (max-width: 800px) {
-  .ishihara-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+  .ishihara-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
 }
 
 .ishihara-figure {
@@ -1351,17 +1481,28 @@ button {
   flex-direction: column;
   align-items: center;
   margin: 0;
-  padding: var(--gap-sm);
-  background: #fafafa;
-  border-radius: var(--radius-md);
-  border: 1px solid #eee;
-  transition: box-shadow 0.2s;
-  overflow: visible;          /* không cắt viền đĩa màu */
+  padding: 6px;
+  background: #fff;
+  border-radius: 10px;
+  border: 3px solid transparent;
+  transition: box-shadow 0.2s, border-color 0.2s;
+  overflow: visible;
   min-width: 0;
 }
-.ishihara-figure:hover {
+.ishihara-grid .ishihara-figure {
+  cursor: pointer;
+  border-color: #e2e8f0;
+}
+.ishihara-grid .ishihara-figure:hover {
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
 }
+.ishihara-grid .ishihara-figure:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+.ishihara-grid .ishihara-figure.is-correct { border-color: #16a34a; }
+.ishihara-grid .ishihara-figure.is-wrong { border-color: #dc2626; }
+.ishihara-grid .ishihara-figure.is-unmarked { border-color: #cbd5e1; }
 
 .ishihara-img {
   display: block;
@@ -1369,9 +1510,9 @@ button {
   max-width: 200px;
   height: auto;
   aspect-ratio: 1 / 1;
-  object-fit: contain;        /* giữ trọn đĩa tròn, không crop */
+  object-fit: contain;
   background: #fff;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
 }
 
 .ishihara-img-error-note {
@@ -1384,7 +1525,7 @@ button {
   padding: 10px;
   box-sizing: border-box;
   border: 1px dashed #e67e22;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: #fff7ed;
   color: #9a3412;
   font-size: 12px;
@@ -1393,64 +1534,201 @@ button {
 }
 
 .ishihara-caption {
-  margin-top: 6px;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
   color: #555;
   text-align: center;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
 }
 
-/* Slider mode */
-.ishihara-slider {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-}
-
-.ishihara-slider-figure {
-  max-width: 500px;
-  width: 100%;
-}
-
-.ishihara-slider-img {
-  max-width: 100%;
-  max-height: 60vh;
-  width: auto;
-  height: auto;
-  aspect-ratio: auto;
-}
-
-.ishihara-slider-nav {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--gap-lg);
-  padding: var(--gap-md);
+.ishihara-visual-warning {
   flex-shrink: 0;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748b;
+  text-align: center;
 }
 
-.ishihara-nav-btn {
-  padding: 8px 24px;
-  border: 1px solid #ccc;
-  border-radius: var(--radius-sm);
+/* Panel chấm điểm — cùng ngôn ngữ thị giác với #etdrs-score-panel */
+.ishihara-score-panel {
+  width: min(900px, 99%);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  padding: 8px 12px;
+  background: rgba(255,255,255,0.97);
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.ishihara-score-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #334155;
+}
+.ishihara-progress strong { font-variant-numeric: tabular-nums; }
+.ishihara-timer {
+  min-width: 64px;
+  text-align: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ishihara-timer.is-over {
+  background: #fff7ed;
+  color: #b45309;
+}
+
+.ishihara-progressbar {
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.ishihara-progressbar > span {
+  display: block;
+  height: 100%;
+  background: #0d9488;
+  transition: width 0.2s ease;
+}
+
+.ishihara-score-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ishihara-score-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
   background: #fff;
-  color: #333;
-  font-size: var(--font-size-base);
-  font-weight: 500;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s, opacity 0.15s;
 }
-.ishihara-nav-btn:hover:not(:disabled) {
-  background: #f0f0f0;
-  border-color: #999;
+.ishihara-score-btn:hover { background: #f1f5f9; }
+.ishihara-score-btn.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #fff;
 }
-.ishihara-nav-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+.ishihara-key { font-size: 0.7rem; opacity: 0.75; }
+
+.ishihara-score-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ishihara-auto-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+}
+.ishihara-save-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: #15803d;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.ishihara-save-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+
+.ishihara-no-session {
+  padding: 8px 10px;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+.ishihara-no-session.is-attention {
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
+}
+.ishihara-no-session button {
+  margin-left: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #b45309;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ishihara-demo-warning,
+.ishihara-asymmetry-warning {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+.ishihara-demo-warning {
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+.ishihara-asymmetry-warning {
+  border: 1px solid #ef4444;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.ishihara-score-note {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: #64748b;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .ishihara-root { padding-bottom: 68px; }
+  .ishihara-toolbar { gap: 5px 8px; padding: 4px 4px 0; }
+  .ishihara-toolbar-title { font-size: 0.66rem; width: 100%; align-items: center; }
+  .ishihara-toolbar-title span { font-size: 0.6rem; }
+  .ishihara-field { font-size: 0.7rem; }
+  .ishihara-field select { font-size: 0.72rem; padding: 5px 6px; }
+  .ishihara-tool-btn { min-height: 36px; padding: 5px 9px; font-size: 0.7rem; }
+  .ishihara-eye-btn { min-height: 36px; min-width: 40px; }
+  .ishihara-stage { min-height: 260px; }
+  .ishihara-grid { grid-template-columns: repeat(2, 1fr); padding: 4px 6px; gap: 6px; }
+  .ishihara-img { max-width: 150px; }
+  .ishihara-score-panel { padding: 6px 7px; gap: 5px; width: 100%; }
+  .ishihara-score-head { font-size: 0.72rem; }
+  .ishihara-score-btn { font-size: 0.72rem; padding: 7px 9px; }
+  .ishihara-save-btn { font-size: 0.76rem; padding: 7px 12px; }
+  .ishihara-visual-warning { font-size: 0.64rem; }
+  .ishihara-score-note { font-size: 0.62rem; }
 }
 
 /* ---------- Pelli‑Robson Test ---------- */

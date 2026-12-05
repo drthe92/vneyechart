@@ -898,6 +898,41 @@ if (nmEl) nmEl.disabled = false;
             return out;
         }
 
+        // Ishihara / sàng lọc sắc giác giả đồng màu (Đỏ–Lục)
+        if (/ishihara|sắc giác/.test(type)) {
+            const demo = String(find(['bảng mẫu', 'demo']) || '');
+            const score = String(find(['điểm sàng lọc']) || '').trim();
+            const axis = String(find(['phân loại trục']) || '').trim();
+            const nhan = String(find(['nhận định']) || '').trim();
+
+            if (/không đạt|sai bảng mẫu|⚠️/i.test(demo) || /sai bảng mẫu/i.test(nhan)) {
+                return '⚠️ Không đạt bảng mẫu (12) — cần kiểm tra lại hợp tác/thị lực; kết quả sàng lọc không đáng tin cậy';
+            }
+            if (/bất đối xứng/i.test(nhan)) {
+                const detail = score ? `${score} bảng sàng lọc đúng` : '';
+                const axisText = axis || 'Rối loạn Đỏ–Lục (chưa phân định rõ trục)';
+                return `⚠️ ${detail ? detail + ' · ' : ''}${axisText} · Bất đối xứng OD/OS — ` +
+                    'cần kiểm tra RAPD, Red Desaturation và OCT';
+            }
+            if (/bất thường/i.test(nhan)) {
+                const detail = score ? `${score} bảng sàng lọc đúng` : '';
+                const axisText = axis || 'Rối loạn Đỏ–Lục (chưa phân định rõ trục)';
+                return `⚠️ ${detail ? detail + ' · ' : ''}${axisText} — cần khám chuyên sâu / Anomaloscope`;
+            }
+            // Kiểm tra "bình thường" TRƯỚC "giới hạn": câu bình thường có chứa
+            // cụm "trong giới hạn sàng lọc" nên nếu đảo thứ tự sẽ bị phân loại nhầm.
+            if (/bình thường/i.test(nhan)) {
+                return `✅ Sắc giác Đỏ–Lục trong giới hạn sàng lọc (${score || '—'}) — tham chiếu, không loại trừ trục Tritan`;
+            }
+            if (/giới hạn/i.test(nhan)) {
+                return `Giới hạn (${score || '—'}) — theo dõi / khám lại bằng bộ 24 bảng`;
+            }
+            if (/chưa chấm đủ/i.test(nhan)) {
+                return `Chưa chấm đủ bảng sàng lọc (${score || '—'}) — chưa thể kết luận`;
+            }
+            return 'Chưa đủ dữ liệu để nhận định';
+        }
+
         // Auto BCVA (Crowding Eval): metric dạng
         // "Phase 1: [0.30] LogMAR | Phase 2: [≤ 0.10] LogMAR | Crowding: DƯƠNG TÍNH"
         if (/crowding|auto bcva/.test(type)) {

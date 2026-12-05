@@ -1,12 +1,48 @@
 /* sw.js — Service Worker cho PWA Vision EMR
- * Chiến lược: Network First, Fallback to Cache (luôn ưu tiên phiên bản mới nhất,
- * dùng cache khi mất mạng). Dữ liệu EMR bệnh nhân nằm ở localStorage nên SW
- * chỉ chịu trách nhiệm phần tải UI (App Shell + tài nguyên tĩnh).
+ * Chiến lược:
+ *  - App Shell: Network First, Fallback to Cache (luôn ưu tiên bản mới).
+ *  - Bộ đĩa Ishihara: Cache First, Fallback to Network (tên file bất biến,
+ *    ~1 MB, cần mở tức thì và 100% offline trên Kiosk/Android Box).
+ * Dữ liệu EMR bệnh nhân nằm ở localStorage nên SW chỉ quản lý tài nguyên tĩnh.
  */
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const CACHE_NAME = 'vision-emr-cache-v13';
+const APP_CACHE = 'vision-emr-cache-v14';
+
+// Cache riêng cho bộ ảnh Ishihara. Khi vá JS chỉ bump APP_CACHE, KHÔNG bắt
+// Kiosk tải lại ~1 MB đĩa màu. Chỉ bump khi chính bộ ảnh thay đổi.
+const ISHIHARA_ASSET_CACHE = 'vision-emr-ishihara-v1';
+const ISHIHARA_ASSET_PREFIX = '/generated/ishihara_color_test/';
+
+/* Bộ 24 bảng của preset quick14 + full24 (đợt 1). Giữ danh sách tường minh:
+   SW cổ điển không import ES module, và pre-cache toàn bộ giúp AC-2 offline. */
+const ISHIHARA_ASSETS = [
+  '/generated/ishihara_color_test/plate_01_12.svg',
+  '/generated/ishihara_color_test/plate_02_8.svg',
+  '/generated/ishihara_color_test/plate_03_29.svg',
+  '/generated/ishihara_color_test/plate_04_5.svg',
+  '/generated/ishihara_color_test/plate_05_3.svg',
+  '/generated/ishihara_color_test/plate_06_15.svg',
+  '/generated/ishihara_color_test/plate_07_74.svg',
+  '/generated/ishihara_color_test/plate_08_6.svg',
+  '/generated/ishihara_color_test/plate_09_45.svg',
+  '/generated/ishihara_color_test/plate_10_5.svg',
+  '/generated/ishihara_color_test/plate_11_7.svg',
+  '/generated/ishihara_color_test/plate_12_16.svg',
+  '/generated/ishihara_color_test/plate_13_73.svg',
+  '/generated/ishihara_color_test/plate_14_5.svg',
+  '/generated/ishihara_color_test/plate_15_45.svg',
+  '/generated/ishihara_color_test/plate_16_26.svg',
+  '/generated/ishihara_color_test/plate_17_42.svg',
+  '/generated/ishihara_color_test/plate_18_35.svg',
+  '/generated/ishihara_color_test/plate_19_96.svg',
+  '/generated/ishihara_color_test/plate_20_trace1.svg',
+  '/generated/ishihara_color_test/plate_21_trace2.svg',
+  '/generated/ishihara_color_test/plate_22_trace3.svg',
+  '/generated/ishihara_color_test/plate_23_trace4.svg',
+  '/generated/ishihara_color_test/plate_24_trace5.svg',
+];
 
 /* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
 const urlsToCache = [
@@ -56,6 +92,7 @@ const urlsToCache = [
   '/modules/astigmatism_jcc.js',
   '/modules/retina_amsler.js',
   '/modules/retina_ishihara.js',
+  '/modules/ishihara_plates.js',
   '/modules/color_vision_d15.js',
   '/modules/color_vision_d15_data.js',
   '/modules/color_vision_d15_scoring.js',
@@ -74,6 +111,7 @@ const urlsToCache = [
 
   /* Tài liệu y khoa (offline) */
   '/docs/etdrs_va.html',
+  '/docs/ishihara_clinical_guide.html',
   '/docs/okn_clinical_guide.html',
   '/docs/css/docs.css',
   '/docs/js/sidebar.js',
@@ -81,7 +119,6 @@ const urlsToCache = [
   /* Modules phụ trợ (transitive dependencies) */
   '/modules/drthe_optotype_loader.js',
   '/modules/optotype_paths.js',
-  '/modules/retina_subs.js',
   '/modules/crosstalk.js',
 
   /* Modules Huấn luyện thị giác (Therapeutic) */
@@ -110,60 +147,76 @@ const urlsToCache = [
   'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'
 ];
 
-/* Sự kiện install — Pre-caching App Shell */
+/* Sự kiện install — Pre-caching App Shell + bộ đĩa Ishihara */
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(urlsToCache))
-      .catch(() => {
-        /* Bỏ qua các đường dẫn không tồn tại: cache từng file độc lập,
-           URL lỗi không làm hỏng toàn bộ quá trình cài đặt. */
-        return caches.open(CACHE_NAME).then((cache) =>
-          Promise.allSettled(urlsToCache.map((url) => cache.add(url)))
-        );
-      })
-      .then(() => {
-        /* Cập nhật cần được người dùng cấp phép (xem sự kiện message SKIP_WAITING),
-           KHÔNG tự động skipWaiting để tránh làm đứt gãy phiên khám đang diễn ra. */
-      })
-  );
+  event.waitUntil((async () => {
+    const appCache = await caches.open(APP_CACHE);
+    /* Cache từng file độc lập: một URL lỗi không làm hỏng toàn bộ cài đặt. */
+    await Promise.allSettled(urlsToCache.map((url) => appCache.add(url)));
+
+    const ishiharaCache = await caches.open(ISHIHARA_ASSET_CACHE);
+    await Promise.allSettled(ISHIHARA_ASSETS.map((url) => ishiharaCache.add(url)));
+
+    /* Cập nhật cần được người dùng cấp phép (xem sự kiện message SKIP_WAITING),
+       KHÔNG tự động skipWaiting để tránh làm đứt gãy phiên khám đang diễn ra. */
+  })());
 });
 
-/* Sự kiện activate — Dọn dẹp cache cũ không khớp CACHE_NAME hiện tại */
+/* Sự kiện activate — Dọn dẹp cache cũ không thuộc 2 cache hiện hành */
 self.addEventListener('activate', (event) => {
+  const keep = new Set([APP_CACHE, ISHIHARA_ASSET_CACHE]);
   event.waitUntil(
     caches.keys()
-      .then((cacheNames) =>
-        Promise.all(
-          cacheNames
-            .filter((name) => name !== CACHE_NAME)
-            .map((name) => caches.delete(name))
-        )
-      )
+      .then((cacheNames) => Promise.all(
+        cacheNames.filter((name) => !keep.has(name)).map((name) => caches.delete(name))
+      ))
       .then(() => self.clients.claim())
   );
 });
 
-/* Sự kiện fetch — Chiến lược Network First, Fallback to Cache */
+/* Cache First cho bộ đĩa Ishihara (tên file bất biến) */
+async function ishiharaCacheFirst(request) {
+  const url = new URL(request.url);
+  // Bỏ query cache-bust để mỗi file chỉ có 1 bản trong cache.
+  const key = new Request(`${url.origin}${url.pathname}`);
+  const cache = await caches.open(ISHIHARA_ASSET_CACHE);
+  const cached = await cache.match(key);
+  if (cached) return cached;
+
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) cache.put(key, response.clone());
+    return response;
+  } catch (err) {
+    return new Response('', { status: 504, statusText: 'Ishihara asset offline' });
+  }
+}
+
+/* Network First cho App Shell (giữ hành vi cũ) */
+function appNetworkFirst(request) {
+  return fetch(request)
+    .then((response) => response)
+    .catch(() => caches.match(request).then((cached) => {
+      /* Điều hướng tới URL chưa cache → hiển thị trang offline thân thiện */
+      if (request.mode === 'navigate') {
+        return cached || caches.match('/offline.html');
+      }
+      return cached;
+    }));
+}
+
+/* Sự kiện fetch */
 self.addEventListener('fetch', (event) => {
   /* Chỉ xử lý yêu cầu GET */
   if (event.request.method !== 'GET') return;
 
-  event.respondWith(
-    /* Ưu tiên mạng: luôn lấy code/phiên bản mới nhất */
-    fetch(event.request)
-      .then((response) => response)
-      .catch(() => {
-        /* Mất mạng → quay lại bộ đệm */
-        return caches.match(event.request).then((cached) => {
-          /* Điều hướng tới URL chưa cache → hiển thị trang offline thân thiện */
-          if (event.request.mode === 'navigate') {
-            return cached || caches.match('/offline.html');
-          }
-          return cached;
-        });
-      })
-  );
+  const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith(ISHIHARA_ASSET_PREFIX)) {
+    event.respondWith(ishiharaCacheFirst(event.request));
+    return;
+  }
+
+  event.respondWith(appNetworkFirst(event.request));
 });
 
 /* Tín hiệu cấp phép cập nhật từ trang (người dùng bấm "Tải lại" trong Update Toast) */
