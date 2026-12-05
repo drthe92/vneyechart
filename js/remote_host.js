@@ -12,6 +12,7 @@ import {
   REMOTE_COMMANDS, COMMAND_WHITELIST, NAV_COMMANDS,
   ROOM_STATUS, ROOM_TTL_MS, ROOM_MAX_TTL_MS, ROOM_EXTEND_WINDOW_MS,
   QR_WAITING_TTL_MS, ROOM_IDLE_MS, HOST_HEARTBEAT_MS, COMMAND_MAX_AGE_MS,
+  VA_CHART_TEST_IDS,
   generateRoomId, generatePairSecret, buildRemoteUrl,
   createTransport, toMillis, sanitizeMirror, emptyMirror,
 } from './remote_protocol.js';
@@ -482,15 +483,44 @@ export class RemoteHost {
   }
 
   /**
+   * Vùng Khám có đang thực sự hiển thị không? Dùng để phát hiện cờ workspace
+   * bị lệch với bài đang mở. Lobby/game Huấn luyện luôn ẩn vùng này nên
+   * guard P0 (không điều khiển ngầm ETDRS) vẫn được giữ nguyên.
+   */
+  _diagnosticVisible() {
+    if (typeof document === 'undefined') return false;
+    const diag = document.getElementById('workspace-diagnostic');
+    if (!diag) return false;
+    try {
+      const cs = typeof getComputedStyle === 'function' ? getComputedStyle(diag) : null;
+      if (cs) return cs.display !== 'none' && cs.visibility !== 'hidden';
+      return !(diag.style && diag.style.display === 'none');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
    * Module đang thực sự hiển thị. Workspace Huấn luyện chạy game ngoài
    * testModules (state.currentTest không đổi) → lấy currentGame của
    * therapeuticMenu để routing M1 và mirror đúng bài đang chơi.
+   *
+   * Cờ toggle có thể còn 'therapeutic' sau khi rời game M1 trong khi bác sĩ đã
+   * mở lại bảng thị lực ở vùng Khám → mirror Xa/Gần bị rỗng (module null).
+   * Chỉ suy ra 'diagnostic' khi KHÔNG có game và vùng Khám thực sự hiển thị;
+   * lobby Huấn luyện vẫn trả module null tuyệt đối.
    * @returns {{workspace:string, testId:string|null, module:Object|null}}
    */
   _resolveActiveModule() {
-    const workspace = this.getWorkspace ? this.getWorkspace() : 'diagnostic';
-    if (workspace === 'therapeutic' && typeof window !== 'undefined') {
-      const game = window.therapeuticMenu && window.therapeuticMenu.currentGame;
+    const reported = this.getWorkspace ? this.getWorkspace() : 'diagnostic';
+    const game = (reported === 'therapeutic' && typeof window !== 'undefined' && window.therapeuticMenu)
+      ? window.therapeuticMenu.currentGame
+      : null;
+    let workspace = reported;
+    if (reported === 'therapeutic' && !game && this._diagnosticVisible()) {
+      workspace = 'diagnostic';
+    }
+    if (workspace === 'therapeutic') {
       // Workspace Huấn luyện: TUYỆT ĐỐI không fallback về testModules —
       // state.currentTest có thể còn là ETDRS từ workspace Khám, khiến điện
       // thoại điều khiển ngầm ETDRS ở Lobby hoặc khi chạy M2–M13.
@@ -505,6 +535,12 @@ export class RemoteHost {
     const result = this._executeCommandNow(cmd) || { ok: false, message: 'Không thực hiện được' };
     result.wait = this._moduleRenderWait();
     return result;
+  }
+
+  /** Bảng thị lực hợp nhất (Xa/Gần) có handleRemoteCommand riêng. */
+  _isVaChartModule(mod) {
+    if (!mod || typeof mod.handleRemoteCommand !== 'function') return false;
+    return VA_CHART_TEST_IDS.includes(mod.id);
   }
 
   _executeCommandNow(cmd) {
@@ -528,6 +564,26 @@ export class RemoteHost {
       return { ok: false, message: 'Module hiện tại chưa hỗ trợ Remote' };
     }
     const remoteCmd = { type: cmd.type, payload: cmd.payload || {}, seq: cmd.seq };
+
+    // Bảng thị lực hợp nhất ở workspace Khám: gọi thẳng đúng module đang mở
+    // (không rơi về ETDRS/event app:remote_command chỉ so state.currentTest).
+    // Vẫn tôn trọng isSuspended như đường inject().
+    if (active.workspace !== 'therapeutic' && this._isVaChartModule(mod)) {
+      if (input.isSuspended) {
+        return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
+      }
+      let res;
+      try {
+        res = mod.handleRemoteCommand(remoteCmd);
+      } catch (e) {
+        return { ok: false, message: 'Không thực hiện được' };
+      }
+      res = res || { ok: false, message: 'Không thực hiện được' };
+      return {
+        ok: !!res.ok,
+        message: res.message || (res.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
+      };
+    }
 
     // Game trong workspace Huấn luyện tự xử lý input riêng và suspend
     // UniversalInput; app:remote_command của main.js chỉ nhận state.currentTest
@@ -592,7 +648,9 @@ export class RemoteHost {
     const active = this._resolveActiveModule();
     const testId = active.testId;
     const mod = active.module;
-    const workspace = this.getWorkspace ? this.getWorkspace() : active.workspace;
+    // Dùng workspace đã phân giải (khớp bài đang thực sự mở) thay vì cờ
+    // toggle thô — tránh mirror Xa/Gần mang workspace='therapeutic' sai.
+    const workspace = active.workspace;
     let base = {};
     if (cleared) {
       base = emptyMirror({

@@ -319,11 +319,65 @@ button {
 
 .save-note { margin: 0; text-align: center; font-size: 10px; color: var(--remote-muted); }
 
+/* ================= Bảng hợp nhất Xa / Gần ================= */
+.va-only { display: none; }
+.remote-app.is-va .va-only { display: flex; }
+.remote-app.is-va .etdrs-only { display: none !important; }
+.remote-app.is-unsupported .va-only { display: none !important; }
+.remote-app.is-m1 .va-only { display: none !important; }
+
+.va-card { flex-direction: column; gap: 10px; }
+
+.va-head {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.va-head-value {
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #fbbf24;
+  overflow-wrap: anywhere;
+}
+
+.va-optotype-value { color: #93c5fd; }
+
+.va-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.opt-cycle-btn {
+  min-height: 52px;
+  border: 1px solid #3b82f6;
+  border-radius: 12px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.opt-cycle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.opt-cycle-btn:active:not(:disabled) { transform: scale(0.98); }
+
 /* ================= M1 — bảng giám sát ================= */
 .m1-only { display: none; }
 .remote-app.is-m1 .m1-only { display: flex; }
-.remote-app.is-m1 .etdrs-only { display: none !important; }
-.remote-app.is-unsupported .etdrs-only { display: none !important; }
+.remote-app.is-m1 .etdrs-only,
+.remote-app.is-m1 .control-only { display: none !important; }
+.remote-app.is-unsupported .etdrs-only,
+.remote-app.is-unsupported .control-only { display: none !important; }
 
 .m1-card { flex-direction: column; gap: 10px; }
 

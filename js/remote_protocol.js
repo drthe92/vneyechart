@@ -20,6 +20,8 @@ export const REMOTE_COMMANDS = Object.freeze({
   LETTER_TOGGLE: 'LETTER_TOGGLE',
   SET_EYE: 'SET_EYE',
   SET_LENS: 'SET_LENS',
+  // Bảng thị lực hợp nhất (Xa/Gần): chuyển vòng bộ ký tự, cùng thứ tự phím O.
+  SET_OPTOTYPE: 'SET_OPTOTYPE',
   SAVE: 'SAVE',
   // M1 (v2.1.1): chỉ 3 lệnh giám sát/điều khiển, KHÔNG kéo paddle 60fps.
   PAUSE: 'PAUSE',
@@ -59,6 +61,18 @@ export const ROOM_STATUS = Object.freeze({
 
 export const ETDRS_TEST_ID = 'far-vision-etdrs';
 export const ETDRS_ROW_TOTAL = 14;
+
+/** testId của bảng thị lực hợp nhất (engine va_chart_unified.js). */
+export const FAR_VA_TEST_ID = 'far-vision-snellen';
+export const NEAR_VA_TEST_ID = 'near-vision-logmar';
+export const VA_CHART_TEST_IDS = Object.freeze([FAR_VA_TEST_ID, NEAR_VA_TEST_ID]);
+
+/** Schema mirror bảng thị lực hợp nhất (không PHI). */
+export const VA_MIRROR_FIELDS = Object.freeze([
+  'vaGroup', 'vaGroupLabel', 'optotype', 'optotypeLabel', 'layout',
+  'layoutLabel', 'rowIndex', 'rowTotal', 'rowLogmar', 'levelIndex',
+  'levelTotal', 'eye', 'lens',
+]);
 
 /** testId của M1 (workspace Huấn luyện) — khớp modules/therapeutic_menu_controller.js. */
 export const M1_TEST_ID = 'catch';
@@ -180,6 +194,8 @@ export function sanitizeMirror(state) {
     'rowIndex', 'rowTotal', 'rowLogmar', 'letters', 'wrongIndices', 'correctCount',
     'totalShown', 'totalCorrect', 'provisionalLogmar', 'provisionalDecimal', 'eye',
     'lens', 'stopReached', 'saved', 'insufficientRow', 'demo', 'loadError',
+    'vaGroup', 'vaGroupLabel', 'optotype', 'optotypeLabel', 'layout', 'layoutLabel',
+    'levelIndex', 'levelTotal',
     'level', 'weakEye', 'score', 'targetScore', 'hits', 'misses', 'completionRate',
     'healthyContrastPct', 'dropsSpawned', 'maxDrops', 'elapsedSec', 'maxDurationSec',
     'paused', 'countdownActive', 'muted', 'gameOver']) {

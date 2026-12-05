@@ -58,6 +58,26 @@
         <p class="mirror-hint">Chạm chữ đọc SAI để chấm / bỏ chấm</p>
       </section>
 
+      <!-- Bảng hợp nhất Xa/Gần: mirror + nút đổi bộ ký tự -->
+      <section id="va-card" class="mirror-card va-card va-only" data-test="va-card" aria-label="Bảng thị lực hợp nhất đang hiển thị">
+        <div class="va-head">
+          <div class="metric">
+            <span class="metric-label">Bảng</span>
+            <strong id="va-chart-name" class="va-head-value" data-test="va-chart-name">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Bộ ký tự</span>
+            <strong id="va-optotype" class="va-head-value va-optotype-value" data-test="va-optotype">—</strong>
+          </div>
+        </div>
+        <div class="va-grid">
+          <div class="m1-metric"><span>Kiểu hiển thị</span><strong id="va-layout" data-test="va-layout">—</strong></div>
+          <div class="m1-metric"><span>Dòng / LogMAR</span><strong><span id="va-row" data-test="va-row">—</span> · <span id="va-logmar" data-test="va-logmar">—</span></strong></div>
+        </div>
+        <button type="button" id="remote-optotype" class="opt-cycle-btn" data-test="remote-optotype" aria-label="Đổi bộ ký tự">Đổi bảng</button>
+        <p class="mirror-hint">Chạm “Đổi bảng” để chuyển vòng bộ ký tự (cùng thứ tự phím O trên màn chính).</p>
+      </section>
+
       <!-- Bảng giám sát M1 (v2.1.1) — chỉ số liệu + 3 nút, KHÔNG kéo paddle -->
       <section id="m1-card" class="mirror-card m1-card m1-only" data-test="m1-card" aria-label="Bảng giám sát bài tập M1 Hứng hạt">
         <div class="m1-head">
@@ -115,7 +135,7 @@
       </section>
 
       <!-- Điều hướng -->
-      <section class="nav-row etdrs-only" aria-label="Điều hướng dòng">
+      <section class="nav-row control-only" aria-label="Điều hướng dòng">
         <button type="button" id="remote-prev" class="nav-btn prev" data-test="remote-prev">
           <span class="nav-icon">◀</span>
           <span class="nav-text">Dòng trên<small>Lớn hơn</small></span>
@@ -131,7 +151,7 @@
       </section>
 
       <!-- Mắt -->
-      <section class="seg-section etdrs-only">
+      <section class="seg-section control-only">
         <div class="seg-label">Mắt</div>
         <div id="eye-seg" class="segmented" role="group" aria-label="Chọn mắt">
           <button type="button" data-eye="OD" data-test="remote-eye-od">OD</button>
@@ -141,7 +161,7 @@
       </section>
 
       <!-- Kính -->
-      <section class="seg-section etdrs-only">
+      <section class="seg-section control-only">
         <div class="seg-label">Tình trạng kính</div>
         <div id="lens-seg" class="segmented" role="group" aria-label="Chọn tình trạng kính">
           <button type="button" data-lens="UCVA">UCVA</button>

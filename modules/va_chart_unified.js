@@ -305,6 +305,11 @@ function createVaChart(config) {
     _crowdingBars: true,
     _rotation: ORIENTATIONS[0],
     _renderToken: 0,
+    _renderPromise: null,
+    _mirrorActive: false,
+    // Mắt / kính cho Remote (bảng hợp nhất chưa có bộ chọn trên Host).
+    _eye: 'OD',
+    _lens: 'UCVA',
 
     // ------------------------------------------------------------
     //  Trạng thái / điều hướng
@@ -723,6 +728,22 @@ function createVaChart(config) {
     // ------------------------------------------------------------
 
     async render(index) {
+      const p = this._renderNow(index);
+      // Theo dõi promise để RemoteHost chờ render xong trước khi publish mirror
+      // (giống ETDRS), tránh đẩy mirror rỗng ngay sau NEXT/SET_OPTOTYPE.
+      const tracked = p.catch(() => {}).then(() => {
+        if (this._renderPromise === tracked) this._renderPromise = null;
+      });
+      this._renderPromise = tracked;
+      return p;
+    },
+
+    /** RemoteHost dùng để chờ render xong trước khi force-publish mirror. */
+    whenSettled() {
+      return this._renderPromise || Promise.resolve();
+    },
+
+    async _renderNow(index) {
       const token = ++this._renderToken;
       const step = clamp(Number(index) || 0, 0, this.steps.length - 1);
       this._stepIndex = step;
@@ -768,6 +789,10 @@ function createVaChart(config) {
         </div>`;
 
       this._wireToolbar();
+      // Mỗi thay đổi rời rạc (đổi dòng / bộ ký tự / layout / đảo chữ) đều
+      // render lại qua đây → đẩy mirror ngay sau khi DOM đã dựng xong.
+      this._mirrorActive = true;
+      this._notifyMirror();
     },
 
     /**
@@ -886,16 +911,125 @@ function createVaChart(config) {
       return this.render(this._currentStep());
     },
 
-    /** Chuyển sang bộ ký tự kế tiếp (cùng thứ tự nút toolbar), giữ mức LogMAR. */
-    _cycleOptotype() {
-      const idx = OPTOTYPES.indexOf(this._optotype);
-      const key = OPTOTYPES[(idx + 1) % OPTOTYPES.length];
-      if (!OPTO[key]) return;
+    /** Áp một bộ ký tự cụ thể, giữ mức LogMAR/layout nếu hỗ trợ. */
+    _applyOptotype(key) {
+      if (!OPTO[key] || !OPTOTYPES.includes(key)) return null;
       this._optotype = key;
       this._layout = this._fallbackLayout(key, this._layout);
       this._syncLayoutSteps();
       this._generateRows();
       return this.render(this._currentStep());
+    },
+
+    /** Chuyển sang bộ ký tự kế tiếp (cùng thứ tự nút toolbar), giữ mức LogMAR. */
+    _cycleOptotype() {
+      const idx = OPTOTYPES.indexOf(this._optotype);
+      const key = OPTOTYPES[(idx + 1) % OPTOTYPES.length];
+      return this._applyOptotype(key);
+    },
+
+    /** Tìm bộ ký tự theo key / nhãn / tên rút gọn (Remote gửi tên cụ thể). */
+    _resolveOptotype(value) {
+      if (value === undefined || value === null || value === '') return null;
+      const raw = String(value).trim();
+      if (!raw) return null;
+      if (OPTOTYPES.includes(raw)) return raw;
+      const lower = raw.toLowerCase();
+      return OPTOTYPES.find((key) => {
+        if (key.toLowerCase() === lower) return true;
+        const spec = OPTO[key];
+        return spec && (spec.label.toLowerCase() === lower || spec.short.toLowerCase() === lower);
+      }) || null;
+    },
+
+    // ------------------------------------------------------------
+    //  Remote v2.1.x — mirror & lệnh từ điện thoại (không PHI)
+    // ------------------------------------------------------------
+
+    /** Trạng thái công khai cho Remote — KHÔNG chứa PHI, < 2KB. */
+    getMirrorState() {
+      const logmar = LOGMAR[this._levelIndex];
+      const spec = OPTO[this._optotype] || OPTO[DEFAULT_OPTOTYPE];
+      const step = this._currentStep();
+      return {
+        testId: this.id,
+        label: this.label,
+        vaGroup: isFar ? 'far' : 'near',
+        vaGroupLabel: isFar ? 'Xa' : 'Gần',
+        optotype: this._optotype,
+        optotypeLabel: spec.label,
+        layout: this._layout,
+        layoutLabel: this._layoutLabel(this._layout),
+        rowIndex: step,
+        rowTotal: this.steps.length,
+        rowLogmar: logmar === undefined ? null : logmar,
+        levelIndex: this._levelIndex,
+        levelTotal: LOGMAR.length,
+        eye: this._eye,
+        lens: this._lens,
+      };
+    },
+
+    /**
+     * Thực thi lệnh Remote cho bảng hợp nhất.
+     * @param {{type:string, payload?:Object}} cmd
+     * @returns {{ok:boolean, message?:string}}
+     */
+    handleRemoteCommand(cmd) {
+      const type = cmd && cmd.type;
+      const payload = (cmd && cmd.payload) || {};
+
+      switch (type) {
+        case 'NEXT':
+        case 'PREV': {
+          const delta = type === 'NEXT' ? 1 : -1;
+          const cur = this._currentStep();
+          const next = clamp(cur + delta, 0, this.steps.length - 1);
+          if (next === cur) {
+            return { ok: false, message: type === 'NEXT' ? 'Đã ở dòng cuối' : 'Đã ở dòng đầu' };
+          }
+          this._setStep(next);
+          this.render(next);
+          return { ok: true, message: `Dòng ${next + 1}/${this.steps.length}` };
+        }
+        case 'SHUFFLE':
+          this.randomize();
+          return { ok: true, message: 'Đã đảo ký tự' };
+        case 'SET_OPTOTYPE': {
+          const requested = this._resolveOptotype(payload.optotype);
+          const key = requested || OPTOTYPES[(OPTOTYPES.indexOf(this._optotype) + 1) % OPTOTYPES.length];
+          if (!OPTO[key]) return { ok: false, message: 'Bộ ký tự không hợp lệ' };
+          this._applyOptotype(key);
+          return { ok: true, message: `Bộ ký tự: ${OPTO[key].label}` };
+        }
+        case 'SET_EYE': {
+          const eye = ['OD', 'OS', 'OU'].includes(payload.eye) ? payload.eye : null;
+          if (!eye) return { ok: false, message: 'Mắt không hợp lệ' };
+          this._eye = eye;
+          this._notifyMirror();
+          return { ok: true, message: `Đã đổi mắt ${eye}` };
+        }
+        case 'SET_LENS': {
+          const lens = ['UCVA', 'BCVA', 'Kính lỗ'].includes(payload.lens) ? payload.lens : null;
+          if (!lens) return { ok: false, message: 'Tình trạng kính không hợp lệ' };
+          this._lens = lens;
+          this._notifyMirror();
+          return { ok: true, message: `Đã đổi kính ${lens}` };
+        }
+        default:
+          return { ok: false, message: 'Lệnh không hỗ trợ' };
+      }
+    },
+
+    /** Đẩy mirror sang Host nếu Remote đang bật và bảng còn là bài đang mở. */
+    _notifyMirror() {
+      if (!this._mirrorActive || !this._isActive()) return;
+      try {
+        if (typeof window !== 'undefined' && window.__remoteHost &&
+            typeof window.__remoteHost.publishMirror === 'function') {
+          window.__remoteHost.publishMirror(this.getMirrorState());
+        }
+      } catch (e) { /* Remote là tuỳ chọn — không được phá luồng khám */ }
     },
 
     /** Reset trạng thái khi sang phiên mới. */
@@ -905,12 +1039,16 @@ function createVaChart(config) {
       this._crowdingBars = true;
       this._levelIndex = 0;
       this._partIndex = 0;
+      this._eye = 'OD';
+      this._lens = 'UCVA';
       this._generateRows();
       this._syncLayoutSteps();
     },
 
     cleanup() {
       this._renderToken++;
+      // Rời bảng → ngừng đẩy mirror của bảng (Host sẽ publish mirror bài mới).
+      this._mirrorActive = false;
       const board = document.getElementById('display-board');
       if (board) board.classList.remove('va-chart-active');
     },

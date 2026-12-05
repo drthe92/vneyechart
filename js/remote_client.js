@@ -9,6 +9,7 @@
 
 import {
   REMOTE_COMMANDS, ROOM_STATUS, ETDRS_TEST_ID, ETDRS_ROW_TOTAL, M1_TEST_ID,
+  FAR_VA_TEST_ID, NEAR_VA_TEST_ID,
   parseRemoteHash, deviceLabel, toMillis, isExpired,
   createTransport, JOIN_REQUEST_TTL_MS, QR_WAITING_TTL_MS,
   HOST_STALE_MS, COMMAND_MAX_AGE_MS,
@@ -213,6 +214,13 @@ class RemoteClient {
     el('remote-prev')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.PREV, {}));
     el('remote-next')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.NEXT, {}));
     el('remote-shuffle')?.addEventListener('click', () => this._send(REMOTE_COMMANDS.SHUFFLE, {}));
+    // Bảng hợp nhất: chuyển vòng bộ ký tự (cùng thứ tự phím O trên Host).
+    el('remote-optotype')?.addEventListener('click', () => {
+      if (!this._canSend()) return;
+      const m = this.mirror || {};
+      if (m.testId !== FAR_VA_TEST_ID && m.testId !== NEAR_VA_TEST_ID) return;
+      this._send(REMOTE_COMMANDS.SET_OPTOTYPE, {});
+    });
     el('remote-save')?.addEventListener('click', () => {
       if (!this._canSend()) return;
       const m = this.mirror || {};
@@ -341,20 +349,33 @@ class RemoteClient {
     const room = this.room || {};
     const total = Number(m.totalShown) || 5;
     const isM1 = m.testId === M1_TEST_ID;
+    const isVa = m.testId === FAR_VA_TEST_ID || m.testId === NEAR_VA_TEST_ID;
     if (app) app.classList.toggle('is-m1', isM1);
+    if (app) app.classList.toggle('is-va', isVa);
 
     // Module
     const moduleLabel = el('remote-module-label');
-    if (moduleLabel) moduleLabel.textContent = m.label || (isM1 ? 'M1' : (m.testId === ETDRS_TEST_ID ? 'ETDRS' : (m.testId || 'Remote')));
+    if (moduleLabel) {
+      moduleLabel.textContent = m.label
+        || (isM1 ? 'M1'
+          : (m.testId === ETDRS_TEST_ID ? 'ETDRS'
+            : (isVa ? (m.testId === FAR_VA_TEST_ID ? 'Bảng Xa' : 'Bảng Gần') : (m.testId || 'Remote'))));
+    }
 
-    // ETDRS chỉ hỗ trợ ở workspace chẩn đoán; M1 ở workspace Huấn luyện.
-    const supported = !isM1 && (!m.testId || m.testId === ETDRS_TEST_ID) && m.workspace !== 'therapeutic';
+    // ETDRS + bảng hợp nhất ở workspace chẩn đoán; M1 ở workspace Huấn luyện.
+    // Bảng Xa/Gần được nhận diện trực tiếp qua testId: kể cả khi mirror còn
+    // mang workspace cũ, điện thoại vẫn phải đánh giá lại supported/isVa và ẩn
+    // banner (mirror đủ trường đã chứng minh Host đang mở đúng bảng).
+    const supported = !isM1 && (isVa || (m.workspace !== 'therapeutic' &&
+      (!m.testId || m.testId === ETDRS_TEST_ID)));
+    const etdrsView = supported && !isVa;
     if (app) app.classList.toggle('is-unsupported', !supported && !isM1);
     if (isM1) this._renderM1(m);
     else {
       const bar = el('m1-stop-confirm-bar');
       if (bar) bar.hidden = true;
     }
+    if (isVa) this._renderVa(m);
     // Banner thay cho khung ETDRS bị disable khi Host ở Lobby Huấn luyện
     // hoặc chạy bài chưa hỗ trợ Remote (M2–M13).
     const unsupportedBanner = el('remote-unsupported-banner');
@@ -382,17 +403,17 @@ class RemoteClient {
     setText('mirror-decimal', decimal, 2);
     const rowEl = el('mirror-row');
     if (rowEl) {
-      const rowNo = supported && m.rowIndex != null ? Number(m.rowIndex) + 1 : null;
+      const rowNo = etdrsView && m.rowIndex != null ? Number(m.rowIndex) + 1 : null;
       rowEl.textContent = rowNo != null ? `Dòng ${rowNo}/${m.rowTotal || ETDRS_ROW_TOTAL}` : 'Dòng —/14';
     }
 
     // 5 ô chữ Sloan
     const lettersBox = el('mirror-letters');
     if (lettersBox) {
-      const letters = supported && Array.isArray(m.letters) ? m.letters.slice(0, total) : [];
-      const wrong = new Set(supported && Array.isArray(m.wrongIndices) ? m.wrongIndices.map(Number) : []);
+      const letters = etdrsView && Array.isArray(m.letters) ? m.letters.slice(0, total) : [];
+      const wrong = new Set(etdrsView && Array.isArray(m.wrongIndices) ? m.wrongIndices.map(Number) : []);
       const cells = [];
-      const count = supported ? Math.max(letters.length, 1) : 5;
+      const count = etdrsView ? Math.max(letters.length, 1) : 5;
       for (let i = 0; i < count; i++) {
         const letter = letters[i] || '';
         const isWrong = wrong.has(i);
@@ -407,9 +428,9 @@ class RemoteClient {
     if (quick) {
       quick.querySelectorAll('[data-correct]').forEach((btn) => {
         const k = Number(btn.dataset.correct);
-        const active = supported && m.correctCount !== null && m.correctCount !== undefined && Number(m.correctCount) === k;
+        const active = etdrsView && m.correctCount !== null && m.correctCount !== undefined && Number(m.correctCount) === k;
         btn.classList.toggle('is-active', active);
-        btn.disabled = !supported || k > total || this.locked || !this._canSend();
+        btn.disabled = !etdrsView || k > total || this.locked || !this._canSend();
       });
     }
 
@@ -429,13 +450,13 @@ class RemoteClient {
     const examWarn = el('remote-warning-exam');
     if (examWarn) examWarn.hidden = !(m.hasExamSession === false);
     const stopBanner = el('remote-stop-banner');
-    if (stopBanner) stopBanner.hidden = !(supported && m.stopReached && !m.saved);
+    if (stopBanner) stopBanner.hidden = !(etdrsView && m.stopReached && !m.saved);
 
     // Lưu
     const saveBtn = el('remote-save');
     if (saveBtn) {
       const saved = !!m.saved;
-      const canSave = supported && m.correctCount !== null && m.correctCount !== undefined;
+      const canSave = etdrsView && m.correctCount !== null && m.correctCount !== undefined;
       saveBtn.textContent = saved ? 'Đã lưu ✓' : '💾 Lưu kết quả';
       saveBtn.disabled = saved || !canSave || this.locked || !this._canSend();
       saveBtn.classList.toggle('is-saved', saved);
@@ -452,7 +473,7 @@ class RemoteClient {
     }
 
     // Nút điều hướng
-    ['remote-prev', 'remote-next', 'remote-shuffle'].forEach((id) => {
+    ['remote-prev', 'remote-next', 'remote-shuffle', 'remote-optotype'].forEach((id) => {
       const b = el(id);
       if (b) b.disabled = this.locked || !this._canSend() || !supported;
     });
@@ -460,6 +481,28 @@ class RemoteClient {
     // Thanh trạng thái mất mạng (không đè trạng thái khóa)
     if (!this.locked && typeof navigator !== 'undefined' && navigator.onLine === false) {
       this._setStatus('offline', STATUS.OFFLINE);
+    }
+  }
+
+  /** Vẽ bảng mirror của bảng thị lực hợp nhất (Xa/Gần). */
+  _renderVa(m) {
+    const put = (id, text) => {
+      const node = el(id);
+      if (node) node.textContent = text;
+    };
+    const groupLabel = m.vaGroupLabel || (m.vaGroup === 'near' ? 'Gần' : 'Xa');
+    put('va-chart-name', `${m.label || 'Bảng thị lực'} · ${groupLabel}`);
+    put('va-optotype', m.optotypeLabel || m.optotype || '—');
+    put('va-layout', m.layoutLabel || m.layout || '—');
+    const rowNo = m.rowIndex == null ? null : Number(m.rowIndex) + 1;
+    put('va-row', rowNo != null ? `Dòng ${rowNo}/${m.rowTotal || 1}` : 'Dòng —');
+    put('va-logmar', m.rowLogmar == null ? '—' : Number(m.rowLogmar).toFixed(2));
+
+    const optBtn = el('remote-optotype');
+    if (optBtn) {
+      const name = m.optotypeLabel || m.optotype || '—';
+      optBtn.textContent = `Đổi bảng · ${name}`;
+      optBtn.setAttribute('aria-label', `Đổi bảng ký tự, đang dùng ${name}`);
     }
   }
 

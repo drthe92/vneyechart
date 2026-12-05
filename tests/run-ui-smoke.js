@@ -247,7 +247,7 @@ const REMOTE_MOCK_INIT = () => {
       if (room.status !== 'paired') throw deny();
       if (room.remoteUid !== uid || data.senderUid !== uid) throw deny();
       if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
-      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE', 'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'];
+      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SET_OPTOTYPE', 'SAVE', 'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'];
       if (!whitelist.includes(data.type)) throw deny();
       db.commands[roomId] = db.commands[roomId] || {};
       const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1924,6 +1924,12 @@ async function dismissCalibrationGate(page) {
     const eyeState = await page.evaluate(() => document.getElementById('etdrs-eye')?.value);
     await remote.click('#quick-score [data-correct="4"]');
     await page.waitForTimeout(1000);
+    // Chờ điện thoại nhận mirror có correctCount → nút Lưu bật (mirror có thể
+    // trễ vài trăm ms khi tab nền). Nếu app sai thì nút vẫn khóa → FAIL như cũ.
+    await remote.waitForFunction(
+      () => !document.getElementById('remote-save')?.disabled,
+      { timeout: 5000 }
+    ).catch(() => {});
     await remote.click('#remote-save');
     // Host đang ở nền sau khi tab remote thao tác: đưa Host lên xử lý lệnh,
     // rồi đưa Remote lên nhận mirror "Đã lưu ✓" (tránh throttle tab nền).
@@ -2494,6 +2500,15 @@ async function dismissCalibrationGate(page) {
         if (b && !b.disabled) b.click();
       });
       await page.waitForTimeout(700);
+      // Sau reload, dev CDN/service-worker có thể mất thêm vài trăm ms mới
+      // phục vụ/khởi tạo xong module → toolbar có thể chưa kịp render. Chờ
+      // toolbar có đủ nút rồi mới đo (không nới điều kiện quấn, vẫn đo cả 2
+      // lần tải); hết thời gian chờ thì giữ nguyên kết quả đo để FAIL đúng.
+      await page.waitForFunction(() => {
+        const tb = document.querySelector('[data-test="va-chart-toolbar"]');
+        return !!tb && tb.querySelectorAll('button').length >= 5;
+      }, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(150);
       return await vaSnapshot();
     };
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -2905,6 +2920,290 @@ async function dismissCalibrationGate(page) {
 
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
+
+    // ================================================================
+    // REMOTE v2.1.2 — Bảng thị lực hợp nhất (Xa + Gần)
+    // ================================================================
+    await page.bringToFront();
+    await page.evaluate(() => {
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      }
+      // Đảm bảo chắc chắn ở workspace Khám (currentWorkspace có thể lệch DOM
+      // sau các bài M1 trước đó — kiểm tra qua RemoteHost, không đoán style).
+      const h = window.__remoteHost;
+      if (h && h.getWorkspace && h.getWorkspace() === 'therapeutic') {
+        document.getElementById('workspace-toggle-btn')?.click();
+      }
+    });
+    await page.waitForTimeout(900);
+
+    // Mở bảng Xa, đưa về Sloan + 1 hàng, dòng 5 để kiểm tra mirror/điều hướng.
+    await openTest('far-vision-snellen');
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-snellen');
+      if (m._optotype !== 'sloan') {
+        const b = document.querySelector('[data-action="opt-sloan"]');
+        if (b) b.click();
+      }
+      await new Promise((r) => setTimeout(r, 400));
+      const rowBtn = document.querySelector('[data-action="layout-row"]');
+      if (rowBtn && !rowBtn.disabled) rowBtn.click();
+      window.__state.stepIndex = 5;
+      await m.render(5);
+    });
+    await page.waitForTimeout(800);
+
+    await page.evaluate(() => document.getElementById('remote-qr-btn').click());
+    await page.waitForTimeout(900);
+    const qrVa = await page.evaluate(() => window.__remoteHost && window.__remoteHost.getDebugInfo
+      ? window.__remoteHost.getDebugInfo() : null);
+
+    const remoteVa = await context.newPage();
+    await remoteVa.setViewportSize({ width: 390, height: 844 });
+    const remoteVaErrors = [];
+    remoteVa.on('console', (m) => { if (m.type() === 'error') remoteVaErrors.push(m.text().slice(0, 200)); });
+    remoteVa.on('pageerror', (e) => remoteVaErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
+    let vaApproved = false;
+    if (qrVa && qrVa.url) {
+      await remoteVa.goto(qrVa.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1500);
+      await page.bringToFront();
+      try {
+        const confirm = page.locator('.global-dialog-confirm:visible');
+        await confirm.waitFor({ timeout: 8000 });
+        await confirm.first().click();
+        vaApproved = true;
+      } catch (e) { vaApproved = false; }
+      await page.waitForTimeout(2200);
+      await remoteVa.bringToFront();
+      await page.waitForTimeout(500);
+      // Đảm bảo mirror của bảng hiện tại đã ghi vào room sau khi ghép (tránh
+      // đọc đúng lúc _acceptJoin/render còn đang bắt tay).
+      await page.bringToFront();
+      await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
+      await page.waitForTimeout(700);
+      await remoteVa.bringToFront();
+    }
+
+    const readVaMirror = async (testId) => page.evaluate(async ({ tid, roomId }) => {
+      const mod = window.__getTestModule(tid);
+      const state = mod.getMirrorState ? mod.getMirrorState() : null;
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      const proto = await import('/js/remote_protocol.js');
+      return {
+        state,
+        mirror,
+        fields: proto.VA_MIRROR_FIELDS,
+        json: JSON.stringify(mirror || {}),
+        noPhi: !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(JSON.stringify(mirror || {})),
+      };
+    }, { tid: testId, roomId: qrVa?.roomId });
+
+    const phoneVaView = async () => remoteVa.evaluate(() => ({
+      card: getComputedStyle(document.getElementById('va-card')).display !== 'none',
+      banner: document.getElementById('remote-unsupported-banner')?.hidden === false,
+      unsupported: document.getElementById('remote-app')?.classList.contains('is-unsupported'),
+      name: (document.getElementById('va-chart-name')?.textContent || '').trim(),
+      opt: (document.getElementById('va-optotype')?.textContent || '').trim(),
+      layout: (document.getElementById('va-layout')?.textContent || '').trim(),
+      row: (document.getElementById('va-row')?.textContent || '').trim(),
+      logmar: (document.getElementById('va-logmar')?.textContent || '').trim(),
+      btn: (document.getElementById('remote-optotype')?.textContent || '').trim(),
+      btnDisabled: !!document.getElementById('remote-optotype')?.disabled,
+    }));
+
+    const farVa = await readVaMirror('far-vision-snellen');
+    const farPhone = await phoneVaView();
+    const farMissing = (farVa.fields || []).filter((k) => !farVa.state || farVa.state[k] === undefined);
+    const farMirrorMissing = (farVa.fields || []).filter((k) => !farVa.mirror || farVa.mirror[k] === undefined);
+
+    await openTest('near-vision-logmar');
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('near-vision-logmar');
+      if (m._optotype !== 'sloan') {
+        const b = document.querySelector('[data-action="opt-sloan"]');
+        if (b) b.click();
+      }
+      await new Promise((r) => setTimeout(r, 400));
+      window.__state.stepIndex = 4;
+      await m.render(4);
+    });
+    await page.waitForTimeout(900);
+    const nearVa = await readVaMirror('near-vision-logmar');
+    const nearMissing = (nearVa.fields || []).filter((k) => !nearVa.state || nearVa.state[k] === undefined);
+    const nearMirrorMissing = (nearVa.fields || []).filter((k) => !nearVa.mirror || nearVa.mirror[k] === undefined);
+    const nearPhone = await phoneVaView();
+
+    check('Remote bảng hợp nhất: mirror Xa + Gần đủ trường (bộ/layout/dòng/LogMAR), không PHI, điện thoại hiện đúng và không còn banner không hỗ trợ',
+      vaApproved && farVa.state && farVa.mirror && nearVa.state && nearVa.mirror &&
+      farMissing.length === 0 && nearMissing.length === 0 &&
+      farMirrorMissing.length === 0 && nearMirrorMissing.length === 0 &&
+      farVa.state.vaGroup === 'far' && nearVa.state.vaGroup === 'near' &&
+      farVa.mirror.testId === 'far-vision-snellen' && nearVa.mirror.testId === 'near-vision-logmar' &&
+      farVa.noPhi && nearVa.noPhi &&
+      farPhone.card && nearPhone.card && !farPhone.banner && !nearPhone.banner &&
+      !farPhone.unsupported && !nearPhone.unsupported && !farPhone.btnDisabled &&
+      /Xa/.test(farPhone.name) && /Gần/.test(nearPhone.name) &&
+      farPhone.row === `Dòng ${Number(farVa.state.rowIndex) + 1}/${farVa.state.rowTotal}` &&
+      nearPhone.row === `Dòng ${Number(nearVa.state.rowIndex) + 1}/${nearVa.state.rowTotal}` &&
+      farPhone.logmar === Number(farVa.state.rowLogmar).toFixed(2) &&
+      nearPhone.logmar === Number(nearVa.state.rowLogmar).toFixed(2),
+      `approved=${vaApproved}, missing=${farMissing.join(',')}/${nearMissing.join(',')}, mirrorMissing=${farMirrorMissing.join(',')}/${nearMirrorMissing.join(',')}, ` +
+      `far=${farVa.state?.vaGroup}/${farPhone.name}/"${farPhone.row}"/${farPhone.logmar}/"${farPhone.btn}", ` +
+      `near=${nearVa.state?.vaGroup}/${nearPhone.name}/"${nearPhone.row}"/${nearPhone.logmar}, phi=${!(farVa.noPhi && nearVa.noPhi)}, banner=${farPhone.banner}/${nearPhone.banner}`);
+
+    // SET_OPTOTYPE: Xa + Gần, đủ 7 bộ, cùng thứ tự phím O; Host và điện thoại
+    // phải cùng tên bộ sau từng lần bấm "Đổi bảng".
+    const cycleVa = async (testId, step) => {
+      await openTest(testId);
+      await page.evaluate(async ({ tid, st }) => {
+        const m = window.__getTestModule(tid);
+        if (m._optotype !== 'sloan') {
+          const b = document.querySelector('[data-action="opt-sloan"]');
+          if (b) b.click();
+        }
+        await new Promise((r) => setTimeout(r, 450));
+        window.__state.stepIndex = st;
+        await m.render(st);
+      }, { tid: testId, st: step });
+      await page.waitForTimeout(750);
+      await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
+      await page.waitForTimeout(800);
+      const seq = [];
+      for (let i = 0; i < 7; i++) {
+        await remoteVa.click('#remote-optotype');
+        await page.waitForTimeout(900);
+        const hostRow = await page.evaluate(({ tid, roomId }) => {
+          const m = window.__getTestModule(tid);
+          const st = m.getMirrorState();
+          const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+          const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+          return {
+            host: m._optotype, label: st.optotypeLabel, step: window.__state.stepIndex,
+            mirrorOpt: mirror ? mirror.optotype : null,
+          };
+        }, { tid: testId, roomId: qrVa?.roomId });
+        // Chờ mirror về điện thoại (tab nền có thể trễ vài trăm ms).
+        const phoneHas = () => remoteVa.waitForFunction(
+          (label) => (document.getElementById('va-optotype')?.textContent || '').trim() === label,
+          hostRow.label,
+          { timeout: 5000 }
+        );
+        const seen = await phoneHas().then(() => true).catch(() => false);
+        if (!seen) {
+          // Transport mock chạy trên BroadcastChannel có thể lỡ 1 sự kiện khi
+          // tab bị ẩn lâu: đọc lại room đúng 1 lần qua đường reconnect của app
+          // rồi chờ tiếp. Nếu Host/mirror sai thì vẫn FAIL như cũ.
+          await remoteVa.evaluate(() => window.__remoteClient?._probeOnce?.());
+          await phoneHas().catch(() => {});
+        }
+        const phone = await remoteVa.evaluate(() => ({
+          opt: (document.getElementById('va-optotype')?.textContent || '').trim(),
+          btn: (document.getElementById('remote-optotype')?.textContent || '').trim(),
+        }));
+        seq.push({ ...hostRow, phoneOpt: phone.opt, phoneBtn: phone.btn });
+      }
+      return seq;
+    };
+
+    const farCycleVa = await cycleVa('far-vision-snellen', 9);
+    const nearCycleVa = await cycleVa('near-vision-logmar', 6);
+    const expectVa = ['numbers', 'lea', 'hotv', 'tumbling-e', 'landolt-c', 'auckland', 'sloan'];
+    const cycleOk = (seq, step) => JSON.stringify(seq.map((r) => r.host)) === JSON.stringify(expectVa) &&
+      seq.every((r) => r.step === step && r.phoneOpt === r.label && r.phoneBtn.includes(r.label));
+    check('Remote SET_OPTOTYPE: chuyển đủ 7 bộ ở Xa + Gần (cùng thứ tự phím O), giữ dòng, Host và điện thoại đồng bộ tên bộ',
+      cycleOk(farCycleVa, 9) && cycleOk(nearCycleVa, 6),
+      `Xa=${farCycleVa.map((r) => `${r.host}@${r.step}/"${r.phoneOpt}"/db=${r.mirrorOpt}`).join(',')} | ` +
+      `Gần=${nearCycleVa.map((r) => `${r.host}@${r.step}/"${r.phoneOpt}"/db=${r.mirrorOpt}`).join(',')}`);
+
+    // NEXT/PREV qua Remote đổi dòng trên bảng hợp nhất (không đi qua ETDRS).
+    await openTest('far-vision-snellen');
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-snellen');
+      if (m._layout !== 'row') {
+        const b = document.querySelector('[data-action="layout-row"]');
+        if (b && !b.disabled) b.click();
+      }
+      window.__state.stepIndex = 6;
+      await m.render(6);
+    });
+    await page.waitForTimeout(900);
+    await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
+    await page.waitForTimeout(800);
+    const vaNavBefore = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      test: window.__state.currentTest,
+      total: window.__state.steps.length,
+    }));
+    await remoteVa.click('#remote-next');
+    await page.waitForTimeout(1000);
+    const vaNavNext = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      mirror: window.__getTestModule('far-vision-snellen').getMirrorState(),
+    }));
+    const vaNavNextPhone = await phoneVaView();
+    await remoteVa.click('#remote-prev');
+    await page.waitForTimeout(1000);
+    const vaNavPrev = await page.evaluate(() => window.__state.stepIndex);
+    check('Remote NEXT/PREV trên bảng hợp nhất: Host đổi đúng dòng, mirror + điện thoại cập nhật Dòng X/N',
+      vaNavBefore.test === 'far-vision-snellen' &&
+      vaNavNext.step === vaNavBefore.step + 1 && vaNavPrev === vaNavBefore.step &&
+      vaNavNext.mirror.testId === 'far-vision-snellen' &&
+      vaNavNext.mirror.rowIndex === vaNavBefore.step + 1 &&
+      vaNavNextPhone.row === `Dòng ${vaNavNext.mirror.rowIndex + 1}/${vaNavNext.mirror.rowTotal}`,
+      `test=${vaNavBefore.test}, step ${vaNavBefore.step}→${vaNavNext.step}→${vaNavPrev}, ` +
+      `mirror=${vaNavNext.mirror?.testId}/${vaNavNext.mirror?.rowIndex}, phone="${vaNavNextPhone.row}" (tổng ${vaNavBefore.total})`);
+
+    // Lệnh ngoài whitelist: mock Firestore từ chối; rules/protocol chỉ chứa
+    // đúng danh sách lệnh (không nới lỏng createdAt/payload/update).
+    const rulesVa = await page.evaluate(async () => {
+      const res = await fetch('/firestore.rules');
+      return res.ok ? await res.text() : '';
+    });
+    const protoVa = await page.evaluate(async () => {
+      const p = await import('/js/remote_protocol.js');
+      return {
+        hasSetOptotype: p.COMMAND_WHITELIST.includes('SET_OPTOTYPE'),
+        hasUnknown: p.COMMAND_WHITELIST.includes('DROP_TABLE'),
+        commands: p.COMMAND_WHITELIST.join(','),
+      };
+    });
+    const badCommandRejected = await remoteVa.evaluate(async (roomId) => {
+      try {
+        await window.__remoteTransportFactory().addCommand(roomId, {
+          seq: Date.now(), type: 'DROP_TABLE', payload: {}, senderUid: window.__remoteUid,
+          createdAt: Date.now(), expiresAt: Date.now() + 60000,
+        });
+        return false;
+      } catch (e) { return true; }
+    }, qrVa?.roomId);
+    check('Remote SET_OPTOTYPE chỉ thêm vào whitelist: lệnh ngoài danh sách bị từ chối, rules giữ createdAt timestamp + payload ≤ 5 + update=false',
+      protoVa.hasSetOptotype && !protoVa.hasUnknown && badCommandRejected &&
+      /'SET_OPTOTYPE'/.test(rulesVa) && /createdAt is timestamp/.test(rulesVa) &&
+      /payload\.keys\(\)\.size\(\) <= 5/.test(rulesVa) && /allow update: if false;/.test(rulesVa) &&
+      !/DROP_TABLE/.test(rulesVa),
+      `whitelist=${protoVa.commands}, badRejected=${badCommandRejected}, rulesSetOptotype=${/'SET_OPTOTYPE'/.test(rulesVa)}, ` +
+      `createdAtTs=${/createdAt is timestamp/.test(rulesVa)}, payload<=5=${/payload\.keys\(\)\.size\(\) <= 5/.test(rulesVa)}, updateFalse=${/allow update: if false;/.test(rulesVa)}`);
+
+    // Artifact bắt buộc: điện thoại 390×844 ở bảng Xa.
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(1100);
+    await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
+    await page.waitForTimeout(800);
+    await remoteVa.bringToFront();
+    await page.waitForTimeout(700);
+    await remoteVa.screenshot({ path: path.join(ARTIFACTS, 'remote-unified-390.png') });
+
+    await page.bringToFront();
+    await page.evaluate(() => document.getElementById('remote-disconnect-btn')?.click());
+    await page.waitForTimeout(500);
+    await remoteVa.close();
+    const realVaErrors = remoteVaErrors.filter(e =>
+      !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied/i.test(e));
+    check('Remote bảng hợp nhất: không có lỗi console nghiêm trọng trên tab điện thoại',
+      realVaErrors.length === 0, realVaErrors.slice(0, 2).join(' | ') || 'sạch');
 
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });

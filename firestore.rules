@@ -164,7 +164,7 @@ service cloud.firestore {
           && request.resource.data.expiresAt is timestamp
           && request.resource.data.type in [
             'NEXT', 'PREV', 'SHUFFLE', 'BACK',
-            'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SAVE',
+            'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SET_OPTOTYPE', 'SAVE',
             'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'
           ]
           && request.resource.data.payload is map
