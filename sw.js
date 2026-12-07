@@ -8,7 +8,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const APP_CACHE = 'vision-emr-cache-v14';
+const APP_CACHE = 'vision-emr-cache-v15';
 
 // Cache riêng cho bộ ảnh Ishihara. Khi vá JS chỉ bump APP_CACHE, KHÔNG bắt
 // Kiosk tải lại ~1 MB đĩa màu. Chỉ bump khi chính bộ ảnh thay đổi.
@@ -93,6 +93,9 @@ const urlsToCache = [
   '/modules/retina_amsler.js',
   '/modules/retina_ishihara.js',
   '/modules/ishihara_plates.js',
+  '/modules/color_hrr_engine.js',
+  '/modules/color_pretest_helper.js',
+  '/modules/retina_hrr.js',
   '/modules/color_vision_d15.js',
   '/modules/color_vision_d15_data.js',
   '/modules/color_vision_d15_scoring.js',
@@ -112,6 +115,7 @@ const urlsToCache = [
   /* Tài liệu y khoa (offline) */
   '/docs/etdrs_va.html',
   '/docs/ishihara_clinical_guide.html',
+  '/docs/hrr_color_vision.html',
   '/docs/okn_clinical_guide.html',
   '/docs/css/docs.css',
   '/docs/js/sidebar.js',

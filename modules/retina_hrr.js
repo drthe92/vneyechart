@@ -1,0 +1,1084 @@
+/**
+ * retina_hrr.js
+ * =====================================================
+ * Sàng lọc Sắc giác Hình học kiểu HRR (HRR-Style).
+ *
+ * id: 'retina-hrr', label: 'Sắc giác HRR (Sàng lọc)'
+ *
+ * - Sinh 24 bảng bằng thuật toán LMS/sRGB (không ảnh scan bản quyền).
+ * - Chỉ dùng 3 ký hiệu ○ / ✕ / △ + bảng trống #4 + 4 góc phần tư.
+ * - Nhánh: Demo 1–4 → Screening 5–10 → dừng sớm 6/6 hoặc Diagnostic
+ *   R-G (11–20) / B-Y (21–24).
+ * - 2 chế độ: Trực tiếp và Bác sĩ chấm (mặc định Clinician Mode).
+ * - Tiền kiểm dùng chung color_pretest_helper.js.
+ */
+
+import {
+  ALGORITHM_VERSION,
+  HRR_DISCLAIMER,
+  LUMINANCE_LEVELS,
+  SEVERITY_LABELS,
+  CLASSIFICATION_LABELS,
+  SHAPE_LABELS,
+  QUADRANT_LABELS,
+  SHAPES,
+  QUADRANTS,
+  buildSessionPlates,
+  computePlateColors,
+  generateDotLayout,
+  isPointInShape,
+  scoreHrrSession,
+  describeHrrResult,
+  DEMO_SYMBOL_COLOR,
+} from './color_hrr_engine.js';
+import {
+  ColorPretestWizard,
+  RELIABILITY_LABELS,
+} from './color_pretest_helper.js';
+
+const MODULE_ID = 'retina-hrr';
+const STYLE_ID = 'hrr-color-vision-style';
+const FLOW_PREFIX = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const RG_PLATES = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const BY_PLATES = [21, 22, 23, 24];
+
+const EYE_LABELS = { OD: 'Mắt phải (OD)', OS: 'Mắt trái (OS)', OU: 'Hai mắt (OU)' };
+const CORRECTION_LABELS = {
+  none: 'Không kính',
+  glasses_clear: 'Kính gọng tròng trắng',
+  glasses_bluecut: 'Kính gọng blue-cut',
+  contact_lens: 'Kính áp tròng',
+};
+// Tâm ký hiệu ở giữa mỗi phần tư của hình vuông đơn vị [-1, 1]².
+// Bán kính ký hiệu 0.165 → mép trong cách tâm 0.335, mép ngoài cách biên 0.335.
+const QUAD_POS = {
+  TL: [-0.5, -0.5],
+  TR: [0.5, -0.5],
+  BL: [-0.5, 0.5],
+  BR: [0.5, 0.5],
+};
+const GROUP_LABELS = {
+  DEMO: 'Demo',
+  SCREENING: 'Sàng lọc',
+  DIAGNOSTIC_RG: 'Chẩn đoán Đỏ–Lục',
+  DIAGNOSTIC_BY: 'Chẩn đoán Xanh–Vàng',
+};
+const SHAPE_GLYPHS = { circle: '○', cross: '✕', triangle: '△' };
+const KEY_SHAPE = { '1': 'circle', '2': 'cross', '3': 'triangle' };
+
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function sessionSeed() {
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return `hrr-${window.crypto.randomUUID()}`;
+    }
+  } catch (e) { /* ignore */ }
+  return `hrr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function injectStyle() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = `
+  .hrr-root {
+    --hrr-line: #94a3b8;
+    --hrr-accent: #2563eb;
+    position: relative;
+    width: 100%;
+    min-height: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    color: #111827;
+    background: #808080;
+    overflow-x: hidden;
+    font-family: inherit;
+  }
+  .hrr-root *, .hrr-root *::before, .hrr-root *::after { box-sizing: border-box; }
+  .hrr-topbar { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .hrr-title { display:flex; flex-direction:column; gap:2px; }
+  .hrr-title b { font-size: clamp(1rem, 2vw, 1.25rem); }
+  .hrr-title span { font-size: .82rem; color:#1f2937; }
+  .hrr-meta { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .hrr-chip { display:inline-flex; align-items:center; gap:4px; padding:4px 9px; border-radius:999px; background:rgba(255,255,255,.82); border:1px solid rgba(15,23,42,.22); color:#0f172a; font-weight:700; font-size:.76rem; white-space:nowrap; }
+  .hrr-chip-warn { background:#fef3c7; border-color:#f59e0b; color:#92400e; }
+  .hrr-filter-badge { margin:0 0 8px; padding:6px 10px; border-radius:8px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b; font-size:.8rem; font-weight:600; }
+  .hrr-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px, 330px); gap:12px; align-items:start; }
+  .hrr-stage { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; }
+  .hrr-canvas-wrap { background:#808080; display:flex; align-items:center; justify-content:center; max-width:100%; }
+  .hrr-canvas { display:block; background:#808080; border:0; box-shadow:none; max-width:100%; }
+  .hrr-hint { margin:0; font-size:.8rem; color:#111827; text-align:center; }
+  .hrr-size-note { margin:0; font-size:.74rem; color:#1f2937; text-align:center; max-width:52ch; }
+  .hrr-answer-panel { background:rgba(255,255,255,.96); border-radius:12px; padding:10px; border:1px solid rgba(15,23,42,.18); min-width:0; }
+  .hrr-quad-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+  .hrr-quad { min-height:62px; min-width:44px; padding:6px; border-radius:10px; border:2px solid var(--hrr-line); background:#f8fafc; color:#0f172a; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font:inherit; }
+  .hrr-quad.is-active { border-color:var(--hrr-accent); box-shadow:0 0 0 3px rgba(37,99,235,.18); }
+  .hrr-quad.has-shape { background:#dbeafe; border-color:#1d4ed8; }
+  .hrr-q-label { font-size:.72rem; color:#475569; }
+  .hrr-q-glyph { font-size:1.5rem; line-height:1; font-weight:700; }
+  .hrr-shape-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .hrr-shape-btn { min-height:48px; min-width:64px; flex:1 1 30%; padding:6px 8px; border-radius:10px; border:2px solid var(--hrr-line); background:#f8fafc; color:#0f172a; font:inherit; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; }
+  .hrr-shape-btn.is-active { border-color:var(--hrr-accent); background:#dbeafe; }
+  .hrr-shape-btn .hrr-glyph { font-size:1.2rem; }
+  .hrr-none-btn { min-height:48px; flex:1 1 100%; padding:8px; border-radius:10px; border:2px solid #64748b; background:#f1f5f9; color:#0f172a; font:inherit; font-weight:700; cursor:pointer; }
+  .hrr-none-btn.is-active { background:#fde68a; border-color:#b45309; }
+  .hrr-answer-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .hrr-answer-status { font-size:.78rem; color:#334155; flex:1 1 120px; }
+  .hrr-btn { min-height:44px; padding:8px 14px; border-radius:10px; border:1px solid #64748b; background:#fff; color:#0f172a; font:inherit; font-weight:700; cursor:pointer; }
+  .hrr-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .hrr-btn-primary { background:#2563eb; border-color:#1d4ed8; color:#fff; }
+  .hrr-btn-warn { background:#fef3c7; border-color:#f59e0b; color:#92400e; }
+  .hrr-clinician { display:flex; flex-direction:column; gap:8px; }
+  .hrr-clin-actions { display:flex; flex-direction:column; gap:8px; }
+  .hrr-clin-actions .hrr-btn { width:100%; min-height:52px; font-size:.95rem; }
+  .hrr-clin-note { margin:0; font-size:.78rem; color:#334155; }
+  .hrr-pretest { max-width:1100px; margin:0 auto; }
+  .hrr-pretest .hrr-filter-badge { background:#fef3c7; }
+  .hrr-zoom-warning { margin:0 0 8px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; border:1px solid #f87171; font-size:.8rem; font-weight:700; }
+  .hrr-pretest-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+  .hrr-card { background:rgba(255,255,255,.97); border-radius:12px; padding:12px; border:1px solid rgba(15,23,42,.16); min-width:0; }
+  .hrr-card h2 { margin:0 0 8px; font-size:.98rem; color:#0f172a; }
+  .hrr-muted { margin:4px 0; font-size:.8rem; color:#475569; }
+  .hrr-field { display:flex; flex-direction:column; gap:4px; margin:8px 0; font-size:.8rem; font-weight:600; color:#334155; }
+  .hrr-field select, .hrr-field input { min-height:44px; padding:6px 8px; border-radius:8px; border:1px solid #94a3b8; background:#fff; color:#0f172a; font:inherit; }
+  .hrr-btn { touch-action: manipulation; }
+  .hrr-gray-row { display:flex; gap:4px; padding:8px; border-radius:8px; background:#808080; margin:8px 0; }
+  .hrr-gray { flex:1; height:42px; border-radius:4px; border:1px solid rgba(0,0,0,.18); }
+  .hrr-row-btns { display:flex; gap:8px; flex-wrap:wrap; }
+  .hrr-row-btns .hrr-btn { flex:1 1 46%; }
+  .hrr-btn-pass.is-active { background:#dcfce7; border-color:#16a34a; }
+  .hrr-btn-warn.is-active { background:#fef3c7; border-color:#f59e0b; }
+  .hrr-status { margin:6px 0 0; font-size:.8rem; color:#334155; }
+  .hrr-checks { display:flex; flex-direction:column; gap:6px; }
+  .hrr-check { display:flex; align-items:flex-start; gap:8px; font-size:.8rem; color:#334155; line-height:1.35; }
+  .hrr-check input { width:20px; height:20px; margin-top:1px; flex:0 0 auto; }
+  .hrr-mode-row { display:flex; gap:6px; flex-wrap:wrap; }
+  .hrr-mode-btn { min-height:44px; flex:1 1 46%; padding:6px 8px; border-radius:8px; border:1px solid #94a3b8; background:#fff; color:#0f172a; font:inherit; font-weight:600; cursor:pointer; }
+  .hrr-mode-btn.is-active { background:#dbeafe; border-color:#2563eb; }
+  .hrr-warn { margin:6px 0 0; font-size:.78rem; color:#92400e; font-weight:600; }
+  .hrr-start-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:12px; background:rgba(255,255,255,.95); border-radius:12px; padding:10px 12px; }
+  .hrr-start-row .hrr-btn-primary { min-width:180px; }
+  .hrr-summary { max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .hrr-summary-head { background:rgba(255,255,255,.97); border-radius:12px; padding:12px; border:1px solid rgba(15,23,42,.16); }
+  .hrr-summary-head h1 { margin:0 0 4px; font-size:clamp(1.05rem,2.2vw,1.35rem); }
+  .hrr-summary-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+  .hrr-summary-card { background:rgba(255,255,255,.97); border-radius:12px; padding:12px; border:1px solid rgba(15,23,42,.16); min-width:0; }
+  .hrr-summary-card h2 { margin:0 0 8px; font-size:1rem; }
+  .hrr-metrics { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .hrr-metrics th, .hrr-metrics td { padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:left; vertical-align:top; }
+  .hrr-metrics th { color:#475569; font-weight:700; width:42%; }
+  .hrr-badge-good { display:inline-flex; padding:4px 10px; border-radius:999px; background:#dcfce7; color:#166534; font-weight:800; font-size:.8rem; }
+  .hrr-badge-bad { display:inline-flex; padding:4px 10px; border-radius:999px; background:#fee2e2; color:#991b1b; font-weight:800; font-size:.8rem; }
+  .hrr-badge-neutral { display:inline-flex; padding:4px 10px; border-radius:999px; background:#e2e8f0; color:#334155; font-weight:800; font-size:.8rem; }
+  .hrr-asym { background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:10px 12px; font-weight:700; font-size:.86rem; }
+  .hrr-ok { background:#dcfce7; border:1px solid #16a34a; color:#166534; border-radius:10px; padding:10px 12px; font-weight:700; font-size:.86rem; }
+  .hrr-invalid { background:#fee2e2; border:1px solid #ef4444; color:#991b1b; border-radius:10px; padding:10px 12px; font-weight:700; font-size:.86rem; }
+  .hrr-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .hrr-actions .hrr-btn { flex:1 1 210px; }
+  .hrr-disclaimer { background:#fff7ed; border:1px solid #fdba74; color:#7c2d12; border-radius:10px; padding:10px 12px; font-size:.78rem; line-height:1.4; }
+  .hrr-save-status { font-size:.82rem; font-weight:700; color:#166534; min-height:20px; }
+  .hrr-save-warn { background:#fef3c7; border:1px solid #f59e0b; color:#92400e; border-radius:8px; padding:8px 10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  @media (max-width: 900px) {
+    .hrr-body { grid-template-columns:minmax(0,1fr); }
+    .hrr-pretest-grid { grid-template-columns:minmax(0,1fr); }
+    .hrr-summary-grid { grid-template-columns:minmax(0,1fr); }
+  }
+  @media (max-width: 600px) {
+    .hrr-root { padding:8px 6px 72px; }
+    .hrr-answer-panel { padding:8px; }
+    .hrr-shape-btn { min-width:52px; }
+    .hrr-start-row { flex-direction:column; align-items:stretch; }
+    .hrr-start-row .hrr-btn-primary { width:100%; }
+  }
+  `;
+  document.head.appendChild(style);
+}
+
+const hrrColorTest = {
+  id: MODULE_ID,
+  label: 'Sắc giác HRR (Sàng lọc)',
+  customControls: true,
+  steps: ['pretest', 'demo', 'screening', 'diagnostic', 'summary'],
+
+  _phase: 'pretest',
+  _sessionActive: false,
+  _mode: 'clinician',
+  _eye: 'OD',
+  _distanceCm: 50,
+  _seed: '',
+  _plateSets: null,
+  _plates: [],
+  _flow: [],
+  _flowIndex: 0,
+  _responses: [],
+  _results: { OD: null, OS: null, OU: null },
+  _saved: false,
+
+  _wiz: null,
+  _ctx: null,
+  _testStartedAt: 0,
+  _plateStartedAt: 0,
+  _timer: null,
+  _resizeHandler: null,
+  _boundKeydown: null,
+
+  _answers: [],
+  _noShape: false,
+  _selectedShape: null,
+  _activeQuadrant: 'TL',
+  _detailOpen: false,
+  _clampedNote: '',
+  _lastRenderedPlate: null,
+
+  // ============================================================
+  //  Lifecycle
+  // ============================================================
+  render() {
+    injectStyle();
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
+    this._teardownRuntimeListeners();
+    if (!this._sessionActive) {
+      this._phase = 'pretest';
+      this._results = { OD: null, OS: null, OU: null };
+      this._saved = false;
+      this._plateSets = null;
+      this._seed = sessionSeed();
+      this._flow = [];
+      this._flowIndex = 0;
+      this._responses = [];
+      this._renderPretest();
+    } else if (this._phase === 'pretest') {
+      this._renderPretest();
+    } else if (this._phase === 'summary') {
+      this._renderSummary();
+    } else {
+      this._renderPlate();
+    }
+    this._bindKeydown();
+  },
+
+  cleanup() {
+    this._sessionActive = false;
+    this._teardownRuntimeListeners();
+    try { this._wiz?.cleanup(); } catch (e) { /* ignore */ }
+    this._wiz = null;
+    this._unbindKeydown();
+    try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
+  },
+
+  randomize() {
+    // Chỉ đổi seed khi chưa bắt đầu; đang làm bài là no-op.
+    if (this._phase !== 'pretest') return;
+    this._seed = sessionSeed();
+    this._plateSets = null;
+    this._renderPretest();
+  },
+
+  _syncStateStep() {
+    const idx = this.steps.indexOf(this._phase);
+    try {
+      if (window.__state) window.__state.stepIndex = idx >= 0 ? idx : 0;
+    } catch (e) { /* ignore */ }
+  },
+
+  _teardownRuntimeListeners() {
+    this._stopTimer();
+    if (this._resizeHandler) {
+      window.removeEventListener('resize', this._resizeHandler);
+      this._resizeHandler = null;
+    }
+  },
+
+  // ============================================================
+  //  Pretest
+  // ============================================================
+  _renderPretest() {
+    const board = document.getElementById('display-board');
+    if (!board) return;
+    this._phase = 'pretest';
+    this._syncStateStep();
+
+    board.innerHTML = `
+      <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="pretest">
+        <div class="hrr-topbar">
+          <div class="hrr-title">
+            <b>Sắc giác HRR (Sàng lọc)</b>
+            <span>HRR-Style · Bản thuật toán LMS/sRGB · Không dùng ảnh scan bản quyền</span>
+          </div>
+          <div class="hrr-meta"><span class="hrr-chip">HRR-Style v1</span></div>
+        </div>
+        <div id="hrr-pretest-mount"></div>
+      </div>`;
+
+    if (!this._wiz) {
+      this._wiz = new ColorPretestWizard({
+        mount: document.getElementById('hrr-pretest-mount'),
+        prefix: 'hrr',
+        title: 'Sắc giác HRR (Sàng lọc)',
+        subtitle: 'Tiền kiểm hiển thị & điều kiện làm bài',
+        distancesCm: [40, 50, 75],
+        defaultDistanceCm: 50,
+        modes: ['direct', 'clinician'],
+        docUrl: '/docs/hrr_color_vision.html',
+        onStart: (ctx) => this._startSession(ctx),
+      });
+    } else {
+      this._wiz.mount = document.getElementById('hrr-pretest-mount');
+    }
+    this._wiz.render();
+  },
+
+  _startSession(ctx) {
+    this._ctx = ctx;
+    this._sessionActive = true;
+    this._mode = ctx.mode === 'direct' ? 'direct' : 'clinician';
+    this._distanceCm = Number(ctx.viewing_distance_cm) || 50;
+    if (!this._plateSets) this._plateSets = buildSessionPlates({ seed: this._seed });
+    this._startEye(ctx.eye || 'OD', ctx);
+  },
+
+  _startEye(eye, ctx) {
+    this._eye = ['OD', 'OS', 'OU'].includes(eye) ? eye : 'OD';
+    this._ctx = ctx || this._ctx || (this._wiz ? this._wiz.getContext() : {});
+    this._plates = (this._plateSets && this._plateSets[this._eye]) || this._plateSets?.OD || [];
+    this._flow = FLOW_PREFIX.slice();
+    this._flowIndex = 0;
+    this._responses = [];
+    this._saved = false;
+    this._testStartedAt = Date.now();
+    this._lastRenderedPlate = null;
+    this._resetAnswerState();
+    this._renderPlate();
+  },
+
+  _resetAnswerState() {
+    this._answers = [];
+    this._noShape = false;
+    this._selectedShape = null;
+    this._activeQuadrant = 'TL';
+    this._detailOpen = false;
+    this._clampedNote = '';
+  },
+
+  // ============================================================
+  //  Plate rendering
+  // ============================================================
+  _currentPlate() {
+    const n = this._flow[this._flowIndex];
+    return this._plates.find((p) => p.plate === n) || null;
+  },
+
+  _phaseForPlate(n) {
+    if (n <= 4) return 'demo';
+    if (n <= 10) return 'screening';
+    return 'diagnostic';
+  },
+
+  _renderPlate() {
+    const plate = this._currentPlate();
+    if (!plate) { this._finishEye(); return; }
+    this._teardownRuntimeListeners();
+    this._phase = this._phaseForPlate(plate.plate);
+    this._syncStateStep();
+    if (this._lastRenderedPlate !== plate.plate) this._resetAnswerState();
+    this._lastRenderedPlate = plate.plate;
+    this._plateStartedAt = performance.now();
+
+    const board = document.getElementById('display-board');
+    if (!board) return;
+    const ctx = this._ctx || {};
+    const reliability = RELIABILITY_LABELS[ctx.reliability_level] || '—';
+    const filterText = this._wiz ? this._wiz.getBadgeText() : '';
+    const tinted = this._wiz && this._wiz.filterWasActive;
+    const plateSize = this._plateSize();
+
+    board.innerHTML = `
+      <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="${this._phase}" data-plate="${plate.plate}" data-mode="${this._mode}">
+        <header class="hrr-topbar">
+          <div class="hrr-title">
+            <b>Sắc giác HRR (Sàng lọc)</b>
+            <span>${esc(EYE_LABELS[this._eye])} · ${esc(CORRECTION_LABELS[ctx.correction_used] || '')} · ${this._distanceCm} cm</span>
+          </div>
+          <div class="hrr-meta">
+            <span class="hrr-chip" data-test="hrr-progress">Bảng ${plate.plate}/24 · ${esc(GROUP_LABELS[plate.group] || plate.group)}</span>
+            <span class="hrr-chip" data-test="hrr-timer">0.0 s</span>
+            <span class="hrr-chip ${/low/i.test(String(ctx.reliability_level)) ? 'hrr-chip-warn' : ''}" data-test="hrr-reliability">Tin cậy: ${esc(reliability)}</span>
+          </div>
+        </header>
+        ${tinted ? `<div class="hrr-filter-badge" data-test="hrr-filter-badge">${esc(filterText)}</div>` : ''}
+        <div class="hrr-body">
+          <div class="hrr-stage">
+            <div class="hrr-canvas-wrap">
+              <canvas class="hrr-canvas" data-test="hrr-canvas" width="${plateSize.size}" height="${plateSize.size}" style="width:${plateSize.size}px;height:${plateSize.size}px;"></canvas>
+            </div>
+            <p class="hrr-hint">Nêu đúng cả <b>hình</b> và <b>góc phần tư</b> · gợi ý 3–5 giây/bảng (không khóa cứng).</p>
+            <p class="hrr-size-note" data-test="hrr-size-note">${esc(plateSize.note)}</p>
+          </div>
+          <aside class="hrr-answer-panel" id="hrr-answer-panel" data-test="hrr-answer-panel">
+            ${this._answersHTML(plate)}
+          </aside>
+        </div>
+      </div>`;
+
+    this._wirePlate();
+    this._requestDraw();
+    this._startTimer();
+
+    this._resizeHandler = () => {
+      const next = this._plateSize();
+      const canvas = document.querySelector('[data-test="hrr-canvas"]');
+      if (canvas) {
+        canvas.style.width = `${next.size}px`;
+        canvas.style.height = `${next.size}px`;
+      }
+      const note = document.querySelector('[data-test="hrr-size-note"]');
+      if (note) note.textContent = next.note;
+      this._requestDraw();
+    };
+    window.addEventListener('resize', this._resizeHandler, { passive: true });
+  },
+
+  _plateSize() {
+    const pxPerMm = this._wiz ? this._wiz.getPxPerMm() : 3.78;
+    const distMm = this._distanceCm * 10;
+    // CẠNH hình vuông = 10° góc thị giác (bảng vuông kiểu HRR 4th ed.).
+    // Ở 50 cm: 2 × 500 × tan(5°) ≈ 87.5 mm mỗi cạnh.
+    const targetMm = 2 * distMm * Math.tan((10 * Math.PI / 180) / 2);
+    const computed = targetMm * pxPerMm;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const mobile = vw <= 600;
+    const maxPx = mobile ? 0.86 * vw : 0.58 * Math.min(vw, vh);
+    const size = Math.max(160, Math.round(Math.min(computed, maxPx)));
+    const clamped = computed > maxPx + 0.5;
+    const note = clamped
+      ? `Bảng 10° ở ${this._distanceCm} cm cần ≈ ${Math.round(computed)} px nhưng bị giới hạn màn hình còn ${size} px. Hãy ngồi gần hơn (ví dụ 40 cm) để đủ góc thị giác.`
+      : `Bảng mục tiêu ≈ 10° góc thị giác ≈ ${Math.round(computed)} px tại ${this._distanceCm} cm.`;
+    return { size, computed: Math.round(computed), clamped, note };
+  },
+
+  _requestDraw() {
+    const draw = () => this._drawPlate();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
+    else setTimeout(draw, 0);
+  },
+
+  _drawPlate() {
+    const plate = this._currentPlate();
+    const canvas = document.querySelector('[data-test="hrr-canvas"]');
+    if (!plate || !canvas) return;
+    const cssSize = parseFloat(canvas.style.width) || canvas.width;
+    const dpr = window.devicePixelRatio || 1;
+    const px = Math.max(1, Math.round(cssSize * dpr));
+    if (canvas.width !== px || canvas.height !== px) {
+      canvas.width = px;
+      canvas.height = px;
+    }
+    const c = canvas.getContext('2d');
+    if (!c) return;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, cssSize, cssSize);
+    c.fillStyle = '#808080';
+    c.fillRect(0, 0, cssSize, cssSize);
+
+    const layout = generateDotLayout({ seed: `${this._seed}|${this._eye}|plate-${plate.plate}` });
+    const half = cssSize / 2;
+    const colorCache = new Map();
+    const colorSetFor = (symbol) => {
+      const key = `${symbol.axis}|${symbol.polarity}|${symbol.chroma_level}`;
+      if (!colorCache.has(key)) {
+        colorCache.set(key, computePlateColors(
+          symbol.axis, symbol.polarity, symbol.chroma_level, LUMINANCE_LEVELS
+        ));
+      }
+      return colorCache.get(key);
+    };
+    const neutralSet = computePlateColors('protan', 1, 'low', LUMINANCE_LEVELS);
+    const symbols = plate.symbols.map((s) => ({
+      ...s,
+      pos: QUAD_POS[s.quadrant] || QUAD_POS.TL,
+      colorSet: s.axis === 'demo' ? null : colorSetFor(s),
+    }));
+    const demoFill = DEMO_SYMBOL_COLOR.hex;
+
+    for (const dot of layout.points) {
+      let fill = null;
+      for (const s of symbols) {
+        if (isPointInShape(dot.x, dot.y, s.shape, s.pos[0], s.pos[1], 0.165)) {
+          if (s.axis === 'demo') fill = demoFill;
+          else fill = s.colorSet.levels[dot.luminanceIndex].target.hex;
+          break;
+        }
+      }
+      if (!fill) fill = neutralSet.levels[dot.luminanceIndex].background.hex;
+      c.beginPath();
+      c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
+      c.fillStyle = fill;
+      c.fill();
+    }
+  },
+
+  // ============================================================
+  //  Answer panel
+  // ============================================================
+  _answersHTML() {
+    if (this._mode === 'clinician' && !this._detailOpen) {
+      return `
+        <div class="hrr-clinician" data-test="hrr-clinician">
+          <p class="hrr-clin-note">Bác sĩ chấm theo lời bệnh nhân. Đáp án không hiển thị để tránh gợi ý.</p>
+          <div class="hrr-clin-actions">
+            <button type="button" class="hrr-btn hrr-btn-primary" id="hrr-clin-correct" data-test="hrr-clin-correct">Đúng đủ →</button>
+            <button type="button" class="hrr-btn" id="hrr-clin-detail" data-test="hrr-clin-detail">Chọn chi tiết hình &amp; góc</button>
+            <button type="button" class="hrr-btn hrr-btn-warn" id="hrr-clin-none" data-test="hrr-clin-none">Không đọc được</button>
+          </div>
+        </div>`;
+    }
+    const direct = this._directAnswersHTML();
+    if (this._mode === 'clinician') {
+      return `
+        <div class="hrr-clinician" data-test="hrr-clinician">
+          <div class="hrr-clin-actions">
+            <button type="button" class="hrr-btn hrr-btn-primary" id="hrr-clin-correct" data-test="hrr-clin-correct">Đúng đủ →</button>
+            <button type="button" class="hrr-btn" id="hrr-clin-detail" data-test="hrr-clin-detail">Ẩn chi tiết</button>
+            <button type="button" class="hrr-btn hrr-btn-warn" id="hrr-clin-none" data-test="hrr-clin-none">Không đọc được</button>
+          </div>
+          ${direct}
+        </div>`;
+    }
+    return direct;
+  },
+
+  _directAnswersHTML() {
+    const quadButtons = QUADRANTS.map((q) => {
+      const answer = this._answers.find((a) => a.quadrant === q);
+      return `<button type="button" class="hrr-quad${q === this._activeQuadrant ? ' is-active' : ''}${answer ? ' has-shape' : ''}" data-quad="${q}" data-test="hrr-quad-${q}" aria-label="${esc(QUADRANT_LABELS[q])}">
+        <span class="hrr-q-label">${esc(QUADRANT_LABELS[q])}</span>
+        <span class="hrr-q-glyph">${answer ? SHAPE_GLYPHS[answer.shape] : '·'}</span>
+      </button>`;
+    }).join('');
+    const shapeButtons = SHAPES.map((s) => (
+      `<button type="button" class="hrr-shape-btn${this._selectedShape === s ? ' is-active' : ''}" data-shape="${s}" data-test="hrr-shape-${s}" aria-pressed="${this._selectedShape === s}"><span class="hrr-glyph">${SHAPE_GLYPHS[s]}</span><span>${esc(SHAPE_LABELS[s])}</span></button>`
+    )).join('');
+    const canConfirm = this._noShape || this._answers.length > 0;
+    const status = this._noShape
+      ? 'Đã chọn: Không thấy hình'
+      : this._answers.length
+        ? `Đã chọn ${this._answers.length} ký hiệu`
+        : 'Chọn ký hiệu rồi chạm góc phần tư (hoặc ngược lại).';
+    return `
+      <div class="hrr-direct" data-test="hrr-direct">
+        <div class="hrr-quad-grid">${quadButtons}</div>
+        <div class="hrr-shape-row">${shapeButtons}</div>
+        <button type="button" class="hrr-none-btn${this._noShape ? ' is-active' : ''}" id="hrr-no-shape" data-test="hrr-no-shape">Ø Không thấy hình</button>
+        <div class="hrr-answer-actions" style="margin-top:8px;">
+          <span class="hrr-answer-status" id="hrr-answer-status">${esc(status)}</span>
+          <button type="button" class="hrr-btn hrr-btn-primary" id="hrr-confirm" data-test="hrr-confirm"${canConfirm ? '' : ' disabled'}>Xác nhận →</button>
+        </div>
+      </div>`;
+  },
+
+  _wirePlate() {
+    const root = document.querySelector('.hrr-root');
+    if (!root) return;
+    const panel = document.getElementById('hrr-answer-panel');
+    if (!panel) return;
+
+    panel.querySelectorAll('[data-quad]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const q = btn.getAttribute('data-quad');
+        this._activeQuadrant = q;
+        if (this._noShape) return;
+        if (this._selectedShape) this._assignQuadrant(q, this._selectedShape);
+        else {
+          const idx = this._answers.findIndex((a) => a.quadrant === q);
+          if (idx >= 0) this._answers.splice(idx, 1);
+        }
+        this._refreshAnswers();
+      });
+    });
+
+    panel.querySelectorAll('[data-shape]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._selectedShape = btn.getAttribute('data-shape');
+        this._noShape = false;
+        this._refreshAnswers();
+      });
+    });
+
+    panel.querySelector('#hrr-no-shape')?.addEventListener('click', () => {
+      this._noShape = !this._noShape;
+      if (this._noShape) this._answers = [];
+      this._refreshAnswers();
+    });
+
+    panel.querySelector('#hrr-confirm')?.addEventListener('click', () => this._confirmPlate());
+
+    panel.querySelector('#hrr-clin-correct')?.addEventListener('click', () => {
+      const plate = this._currentPlate();
+      if (!plate) return;
+      if (plate.symbols.length === 0) {
+        this._confirmPlate({ answers: [], no_shape: true });
+        return;
+      }
+      this._confirmPlate({
+        answers: plate.symbols.map((s) => ({ shape: s.shape, quadrant: s.quadrant })),
+        no_shape: false,
+      });
+    });
+    panel.querySelector('#hrr-clin-none')?.addEventListener('click', () => {
+      this._confirmPlate({ answers: [], no_shape: true });
+    });
+    panel.querySelector('#hrr-clin-detail')?.addEventListener('click', () => {
+      this._detailOpen = !this._detailOpen;
+      this._refreshAnswers();
+    });
+  },
+
+  _assignQuadrant(quadrant, shape) {
+    this._noShape = false;
+    const idx = this._answers.findIndex((a) => a.quadrant === quadrant);
+    if (idx >= 0) this._answers[idx] = { shape, quadrant };
+    else this._answers.push({ shape, quadrant });
+  },
+
+  _refreshAnswers() {
+    const panel = document.getElementById('hrr-answer-panel');
+    if (!panel) return;
+    panel.innerHTML = this._answersHTML();
+    this._wirePlate();
+  },
+
+  _moveQuadrant(key) {
+    const [row, col] = this._activeQuadrant === 'TL' ? [0, 0]
+      : this._activeQuadrant === 'TR' ? [0, 1]
+        : this._activeQuadrant === 'BL' ? [1, 0] : [1, 1];
+    let r = row, c = col;
+    if (key === 'ArrowLeft') c = Math.max(0, c - 1);
+    else if (key === 'ArrowRight') c = Math.min(1, c + 1);
+    else if (key === 'ArrowUp') r = Math.max(0, r - 1);
+    else if (key === 'ArrowDown') r = Math.min(1, r + 1);
+    this._activeQuadrant = r === 0 ? (c === 0 ? 'TL' : 'TR') : (c === 0 ? 'BL' : 'BR');
+    const panel = document.getElementById('hrr-answer-panel');
+    if (panel) {
+      panel.querySelectorAll('[data-quad]').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-quad') === this._activeQuadrant);
+      });
+    }
+  },
+
+  // ============================================================
+  //  Timer
+  // ============================================================
+  _startTimer() {
+    this._stopTimer();
+    const update = () => {
+      const el = document.querySelector('[data-test="hrr-timer"]');
+      if (!el) return;
+      const s = Math.max(0, (performance.now() - this._plateStartedAt) / 1000);
+      el.textContent = `${s.toFixed(1)} s`;
+      el.style.color = s > 5 ? '#b45309' : '';
+    };
+    update();
+    this._timer = setInterval(update, 100);
+  },
+
+  _stopTimer() {
+    if (this._timer) { clearInterval(this._timer); this._timer = null; }
+  },
+
+  // ============================================================
+  //  Confirm / branching
+  // ============================================================
+  _confirmPlate(overrides = null) {
+    const plate = this._currentPlate();
+    if (!plate) return;
+    const answers = overrides && Array.isArray(overrides.answers)
+      ? overrides.answers.map((a) => ({ shape: a.shape, quadrant: a.quadrant }))
+      : (this._noShape ? [] : this._answers.map((a) => ({ ...a })));
+    const noShape = overrides && overrides.no_shape != null ? overrides.no_shape : this._noShape;
+    if (!noShape && answers.length === 0) return;
+
+    const responseTime = Math.max(0, performance.now() - this._plateStartedAt);
+    this._responses.push({
+      plate: plate.plate,
+      group: plate.group,
+      symbols: plate.symbols.map((s) => ({ ...s })),
+      answers,
+      no_shape: !!noShape,
+      response_time_ms: Math.round(responseTime),
+    });
+
+    if (plate.plate === 4) {
+      const s = scoreHrrSession(this._responses);
+      if (!s.demo_passed) { this._finishEye(s); return; }
+    }
+
+    if (plate.plate === 10) {
+      const s = scoreHrrSession(this._responses);
+      if (s.screening.passed) { this._finishEye(s); return; }
+      const extra = [];
+      if (s.screening.rg_errors > 0) extra.push(...RG_PLATES);
+      if (s.screening.by_errors > 0) extra.push(...BY_PLATES);
+      this._flow.push(...extra);
+    }
+
+    this._flowIndex += 1;
+    if (this._flowIndex >= this._flow.length) { this._finishEye(); return; }
+    this._renderPlate();
+  },
+
+  _finishEye(preScore = null) {
+    const score = preScore || scoreHrrSession(this._responses);
+    this._results[this._eye] = {
+      eye: this._eye,
+      score,
+      responses: this._responses.map((r) => ({ ...r })),
+      duration_ms: Math.max(0, Date.now() - this._testStartedAt),
+      pretest_context: this._wiz ? this._wiz.getContext() : (this._ctx || {}),
+    };
+    this._saved = false;
+    this._teardownRuntimeListeners();
+    this._phase = 'summary';
+    this._syncStateStep();
+    this._renderSummary();
+  },
+
+  // ============================================================
+  //  Summary
+  // ============================================================
+  _severityRank(value) {
+    return value === 'strong' ? 3 : value === 'medium' ? 2 : value === 'mild' ? 1 : 0;
+  },
+
+  _isAbnormal(result) {
+    return !!(result && result.score &&
+      result.score.classification !== 'normal' &&
+      result.score.classification !== 'invalid_demo');
+  },
+
+  _computeAsymmetry() {
+    const od = this._results.OD;
+    const os = this._results.OS;
+    if (!od || !os) return false;
+    const odBad = this._isAbnormal(od);
+    const osBad = this._isAbnormal(os);
+    if (odBad !== osBad) return true;
+    if (!odBad) return false;
+    if (od.score.classification !== os.score.classification) return true;
+    return Math.abs(this._severityRank(od.score.severity_estimate) -
+      this._severityRank(os.score.severity_estimate)) >= 1;
+  },
+
+  _reliabilityOf(result) {
+    const level = (result && (result.pretest_context?.reliability_level ||
+      result.score?.reliability_level)) || 'low';
+    return RELIABILITY_LABELS[level] || level;
+  },
+
+  _eyeCardHTML(result, label) {
+    if (!result) {
+      return `<section class="hrr-summary-card"><h2>${esc(label)}</h2><p class="hrr-muted">Chưa đo.</p></section>`;
+    }
+    const s = result.score;
+    const rel = result.pretest_context?.reliability_level || 'low';
+    const bad = s.classification !== 'normal';
+    const badgeClass = s.classification === 'normal' ? 'hrr-badge-good'
+      : s.classification === 'invalid_demo' ? 'hrr-badge-neutral' : 'hrr-badge-bad';
+    const screening = s.screening || {};
+    const rg = s.diagnostic_rg || {};
+    const by = s.diagnostic_by || {};
+    const avgMs = result.responses.length
+      ? Math.round(result.responses.reduce((sum, r) => sum + (r.response_time_ms || 0), 0) / result.responses.length)
+      : 0;
+    return `
+      <section class="hrr-summary-card" data-test="hrr-summary-${result.eye}">
+        <h2>${esc(label)} <span class="${badgeClass}">${esc(CLASSIFICATION_LABELS[s.classification] || s.classification)}</span></h2>
+        <table class="hrr-metrics">
+          <tbody>
+            <tr><th>Phân độ gợi ý</th><td>${esc(s.severity_label || '—')}</td></tr>
+            <tr><th>Demo (1–4)</th><td>${s.demo_passed ? 'Hợp lệ' : 'Không hợp lệ'}</td></tr>
+            <tr><th>Sàng lọc (5–10)</th><td>${screening.correct_plates || 0}/6 · lỗi RG ${screening.rg_errors || 0}, BY ${screening.by_errors || 0}${s.early_stopped ? ' · dừng sớm' : ''}</td></tr>
+            <tr><th>Chẩn đoán Đỏ–Lục</th><td>${rg.performed ? `P:${rg.protan_errors || 0} · D:${rg.deutan_errors || 0}` : 'Không chạy'}</td></tr>
+            <tr><th>Chẩn đoán Xanh–Vàng</th><td>${by.performed ? `T:${by.tritan_errors || 0}` : 'Không chạy'}</td></tr>
+            <tr><th>Thời gian / bảng</th><td>${(result.duration_ms / 1000).toFixed(1)} s tổng · TB ${(avgMs / 1000).toFixed(1)} s</td></tr>
+            <tr><th>Độ tin cậy</th><td><b>${esc(RELIABILITY_LABELS[rel] || rel)}</b></td></tr>
+          </tbody>
+        </table>
+      </section>`;
+  },
+
+  _renderSummary() {
+    const board = document.getElementById('display-board');
+    if (!board) return;
+    this._teardownRuntimeListeners();
+    this._phase = 'summary';
+    this._syncStateStep();
+    const od = this._results.OD;
+    const os = this._results.OS;
+    const ou = this._results.OU;
+    const asym = this._computeAsymmetry();
+    const anyBad = this._isAbnormal(od) || this._isAbnormal(os) || this._isAbnormal(ou);
+    const ctx = this._wiz ? this._wiz.getContext() : (this._ctx || {});
+    const rel = ctx.reliability_level || 'low';
+    const needOther = !!(od && !os && this._eye !== 'OU') ? 'OS'
+      : (os && !od && this._eye !== 'OU') ? 'OD' : null;
+    const canD15 = !!document.querySelector('[data-test="color-vision-d15"]');
+    const canRedDesat = !!document.querySelector('[data-test="neuro-red-desat"]');
+
+    board.innerHTML = `
+      <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="summary">
+        <div class="hrr-summary" data-test="hrr-summary">
+          <section class="hrr-summary-head">
+            <div class="hrr-topbar">
+              <div class="hrr-title">
+                <h1>Sắc giác HRR (Sàng lọc) — Tổng kết</h1>
+                <span>HRR-Style v1 · mặc định Clinician Mode · ${this._distanceCm} cm</span>
+              </div>
+              <div class="hrr-meta">
+                <span class="hrr-chip ${rel === 'low' ? 'hrr-chip-warn' : ''}" data-test="hrr-summary-reliability">Độ tin cậy: ${esc(RELIABILITY_LABELS[rel] || rel)}</span>
+                <span class="hrr-chip">${esc(EYE_LABELS[this._eye] || '')}</span>
+              </div>
+            </div>
+            ${this._wiz?.filterWasActive ? `<div class="hrr-filter-badge">${esc(this._wiz.getBadgeText())}</div>` : ''}
+          </section>
+
+          ${asym
+            ? '<div class="hrr-asym" data-test="hrr-asymmetry">⚠️ Phát hiện bất đối xứng sắc giác giữa 2 mắt — gợi ý bệnh lý võng mạc / thần kinh thị giác mắc phải.</div>'
+            : (od && os ? '<div class="hrr-ok" data-test="hrr-asymmetry">Hai mắt tương đồng trong giới hạn theo dõi.</div>' : '')}
+          ${od && od.score.classification === 'invalid_demo'
+            ? '<div class="hrr-invalid" data-test="hrr-demo-invalid">⚠️ Demo không hợp lệ (sai bảng mẫu hoặc thấy hình ở bảng trống #4) — kết quả không dùng để phân loại.</div>' : ''}
+
+          <div class="hrr-summary-grid">
+            ${this._eyeCardHTML(od, 'Mắt phải (OD)')}
+            ${this._eyeCardHTML(os, 'Mắt trái (OS)')}
+            ${ou ? this._eyeCardHTML(ou, 'Hai mắt (OU)') : ''}
+          </div>
+
+          <div class="hrr-actions" data-test="hrr-summary-actions">
+            ${needOther ? `<button type="button" class="hrr-btn hrr-btn-primary" id="hrr-continue-other" data-test="hrr-continue-other">Đo ${needOther === 'OS' ? 'Mắt trái (OS)' : 'Mắt phải (OD)'}</button>` : ''}
+            ${anyBad && canD15 ? '<button type="button" class="hrr-btn" id="hrr-d15-btn" data-test="hrr-d15-btn">Chuyển Farnsworth D-15 →</button>' : ''}
+            ${anyBad && canRedDesat ? '<button type="button" class="hrr-btn" id="hrr-red-desat-btn" data-test="hrr-red-desat-btn">Red Desaturation</button>' : ''}
+            <button type="button" class="hrr-btn" id="hrr-retry-btn" data-test="hrr-retry-btn">Làm lại mắt này</button>
+            <button type="button" class="hrr-btn hrr-btn-primary" id="hrr-save-btn" data-test="hrr-save-btn"${this._saved ? ' disabled' : ''}>${this._saved ? 'Đã lưu ✓' : 'Lưu vào hồ sơ'}</button>
+          </div>
+          <div class="hrr-save-status" id="hrr-save-status" data-test="hrr-save-status"></div>
+
+          <div class="hrr-disclaimer" data-test="hrr-disclaimer">
+            <b>Miễn trừ y khoa:</b> ${esc(HRR_DISCLAIMER)}
+          </div>
+        </div>
+      </div>`;
+
+    this._wireSummary(needOther);
+  },
+
+  _wireSummary(needOther) {
+    document.getElementById('hrr-continue-other')?.addEventListener('click', () => {
+      this._results[this._eye] = this._results[this._eye] || null;
+      this._startEye(needOther, this._wiz ? this._wiz.getContext() : this._ctx);
+    });
+    document.getElementById('hrr-retry-btn')?.addEventListener('click', () => {
+      delete this._results[this._eye];
+      this._startEye(this._eye, this._wiz ? this._wiz.getContext() : this._ctx);
+    });
+    document.getElementById('hrr-save-btn')?.addEventListener('click', () => this._saveToEmr());
+    document.getElementById('hrr-d15-btn')?.addEventListener('click', () => {
+      document.querySelector('[data-test="color-vision-d15"]')?.click();
+    });
+    document.getElementById('hrr-red-desat-btn')?.addEventListener('click', () => {
+      document.querySelector('[data-test="neuro-red-desat"]')?.click();
+    });
+  },
+
+  // ============================================================
+  //  EMR
+  // ============================================================
+  _buildPayload() {
+    const od = this._results.OD;
+    const os = this._results.OS;
+    const ou = this._results.OU;
+    const ctx = this._wiz ? this._wiz.getContext() : (this._ctx || {});
+    const asym = this._computeAsymmetry();
+    const clinical = {};
+    if (od) clinical['OD (Mắt phải)'] = describeHrrResult(od.score);
+    if (os) clinical['OS (Mắt trái)'] = describeHrrResult(os.score);
+    if (ou) clinical['OU (Hai mắt)'] = describeHrrResult(ou.score);
+    clinical['Bất đối xứng 2 mắt'] = asym ? 'CÓ — nghi bệnh lý mắc phải' : 'Không';
+    clinical['Độ tin cậy hiển thị'] =
+      `${RELIABILITY_LABELS[ctx.reliability_level] || ctx.reliability_level} (${ctx.reliability_level})` +
+      ` — ${ctx.viewing_distance_cm} cm, ${ctx.size_calibrated ? 'đã hiệu chuẩn thẻ' : 'chưa hiệu chuẩn thẻ'}`;
+    clinical['Ghi chú sàng lọc'] = 'Bản thuật toán HRR-Style trên màn hình sRGB; không thay thế bảng in HRR chuẩn';
+
+    const exportEye = (r) => (r ? {
+      summary: describeHrrResult(r.score),
+      classification: r.score.classification,
+      axis: r.score.axis,
+      severity_estimate: r.score.severity_estimate,
+      severity_label: r.score.severity_label,
+      demo_passed: r.score.demo_passed,
+      screening_pass: r.score.screening_pass,
+      early_stopped: r.score.early_stopped,
+      screening: r.score.screening,
+      diagnostic_rg: r.score.diagnostic_rg,
+      diagnostic_by: r.score.diagnostic_by,
+      errors_by_column: r.score.errors_by_column,
+      duration_ms: r.duration_ms,
+      responses: r.responses,
+    } : null);
+
+    return {
+      test_type: 'HRR Color Vision (Screening)',
+      test_id: MODULE_ID,
+      is_color_vision: true,
+      clinical_metrics: clinical,
+      hrr_data: {
+        algorithm_version: ALGORITHM_VERSION,
+        pretest_context: ctx,
+        od: exportEye(od),
+        os: exportEye(os),
+        ou: exportEye(ou),
+        asymmetry_detected: asym,
+        disclaimer_acknowledged: true,
+      },
+    };
+  },
+
+  _saveToEmr() {
+    const status = document.getElementById('hrr-save-status');
+    if (!window.__currentExam) {
+      if (status) {
+        status.innerHTML = '<div class="hrr-save-warn">⚠️ Chưa mở phiên khám. <button type="button" class="hrr-btn" id="hrr-start-exam-btn" data-test="hrr-start-exam-btn">Bắt đầu khám</button> để lưu vào hồ sơ.</div>';
+        status.querySelector('#hrr-start-exam-btn')?.addEventListener('click', () => {
+          document.getElementById('start-exam-btn')?.click();
+        });
+      }
+      return;
+    }
+    if (this._saved) return;
+    const payload = this._buildPayload();
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    const btn = document.getElementById('hrr-save-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Đã lưu ✓';
+    }
+    if (status) status.innerHTML = '<span>Đã lưu kết quả HRR Color Vision (Screening) vào hồ sơ.</span>';
+  },
+
+  // ============================================================
+  //  Keyboard
+  // ============================================================
+  _bindKeydown() {
+    this._unbindKeydown();
+    this._boundKeydown = (e) => {
+      if (this._phase === 'pretest') {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          if (this._wiz) {
+            this._wiz.cycleDistance(e.key === 'ArrowRight' ? 1 : -1);
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        } else if (e.key === 'Escape' || e.key === 'Backspace') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.dispatchEvent(new CustomEvent('app:back'));
+        }
+        return;
+      }
+
+      if (this._phase === 'summary') {
+        if (e.key === 'Escape' || e.key === 'Backspace') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.dispatchEvent(new CustomEvent('app:back'));
+        }
+        return;
+      }
+
+      if (this._phase !== 'demo' && this._phase !== 'screening' && this._phase !== 'diagnostic') return;
+
+      if (e.key === 'Escape' || e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        const msg = 'Bạn đang làm dở bài Sắc giác HRR. Rời bài và bỏ kết quả đang làm?';
+        if (typeof window.showGlobalConfirm === 'function') {
+          window.showGlobalConfirm(msg, {
+            title: 'Rời bài HRR',
+            type: 'warning',
+            confirmText: 'Rời bài',
+            cancelText: 'Ở lại',
+            onConfirm: () => document.dispatchEvent(new CustomEvent('app:back')),
+          });
+        } else {
+          document.dispatchEvent(new CustomEvent('app:back'));
+        }
+        return;
+      }
+
+      if (KEY_SHAPE[e.key]) {
+        e.preventDefault();
+        e.stopPropagation();
+        const shape = KEY_SHAPE[e.key];
+        if (this._mode === 'clinician' && !this._detailOpen) this._detailOpen = true;
+        this._selectedShape = shape;
+        this._noShape = false;
+        this._assignQuadrant(this._activeQuadrant, shape);
+        this._refreshAnswers();
+        return;
+      }
+
+      if (e.key === '0' || e.key === ' ') {
+        if (e.key === ' ' || e.code === 'Space') e.preventDefault();
+        e.stopPropagation();
+        this._noShape = !this._noShape;
+        if (this._noShape) this._answers = [];
+        this._refreshAnswers();
+        return;
+      }
+
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        this._moveQuadrant(e.key);
+        return;
+      }
+
+      if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 123 || e.keyCode === 23) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this._mode === 'clinician' && !this._detailOpen) {
+          const plate = this._currentPlate();
+          if (!plate) return;
+          if (plate.symbols.length === 0) {
+            this._confirmPlate({ answers: [], no_shape: true });
+            return;
+          }
+          this._confirmPlate({
+            answers: plate.symbols.map((s) => ({ shape: s.shape, quadrant: s.quadrant })),
+            no_shape: false,
+          });
+        } else {
+          this._confirmPlate();
+        }
+      }
+    };
+    document.addEventListener('keydown', this._boundKeydown, true);
+  },
+
+  _unbindKeydown() {
+    if (this._boundKeydown) {
+      document.removeEventListener('keydown', this._boundKeydown, true);
+      this._boundKeydown = null;
+    }
+  },
+};
+
+// Re-export vài hằng số hữu ích cho test/khác.
+export { HRR_DISCLAIMER, ALGORITHM_VERSION };
+export default hrrColorTest;

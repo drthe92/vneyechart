@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sắc giác HRR (HRR-Style) — Tài liệu lâm sàng &amp; kỹ thuật</title>
+<style>
+  :root { --bg:#f5f7fb; --card:#ffffff; --ink:#111827; --muted:#475569; --line:#dbe2ec; --accent:#1d4ed8; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; line-height:1.62; }
+  main { max-width:980px; margin:0 auto; padding:28px 18px 64px; }
+  h1 { font-size:clamp(1.5rem,3vw,2.2rem); line-height:1.25; margin:0 0 6px; }
+  h2 { margin:30px 0 10px; font-size:1.2rem; border-left:4px solid var(--accent); padding-left:10px; }
+  h3 { margin:20px 0 8px; font-size:1.02rem; }
+  p, li { color:#1f2937; }
+  .lead { color:var(--muted); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin:14px 0; }
+  .warn { background:#fff7ed; border:1px solid #fdba74; color:#7c2d12; border-radius:12px; padding:14px 16px; margin:16px 0; }
+  .badge { display:inline-block; background:#dbeafe; color:#1e40af; border-radius:999px; padding:3px 10px; font-size:.78rem; font-weight:700; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:.92rem; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#eef2f7; }
+  code { background:#eef2f7; padding:1px 5px; border-radius:4px; font-size:.9em; }
+  ul { padding-left:22px; }
+  .disclaimer { background:#fef2f2; border:1px solid #fca5a5; color:#7f1d1d; border-radius:12px; padding:16px 18px; margin-top:20px; }
+  .toc { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 18px; }
+  .toc a { color:var(--accent); text-decoration:none; background:#e8effc; border-radius:999px; padding:4px 12px; font-size:.82rem; font-weight:600; }
+  @media (max-width:620px) { th,td { font-size:.84rem; } main { padding:18px 12px 48px; } }
+</style>
+</head>
+<body>
+<main>
+  <span class="badge">HRR-Style v1 · Sàng lọc</span>
+  <h1>Sắc giác HRR (HRR-Style) — Tài liệu lâm sàng &amp; kỹ thuật</h1>
+  <p class="lead">Bản thuật toán sinh bảng giả đồng màu hình học trên màn hình sRGB, phục vụ sàng lọc định hướng trục rối loạn sắc giác. Không sử dụng ảnh scan của bộ HRR 4th Edition (Richmond Products).</p>
+
+  <nav class="toc">
+    <a href="#nguyen-ly">Nguyên lý HRR</a>
+    <a href="#uu-diem">Ưu điểm so với Ishihara</a>
+    <a href="#hrr-style">Nguyên lý HRR-Style</a>
+    <a href="#gioi-han">Giới hạn kỹ thuật</a>
+    <a href="#quy-trinh">Quy trình khám</a>
+    <a href="#disclaimer">Miễn trừ</a>
+  </nav>
+
+  <h2 id="nguyen-ly">1. Nguyên lý khoa học của nghiệm pháp HRR</h2>
+  <div class="card">
+    <h3>1.1. Cơ sở sinh lý võng mạc</h3>
+    <p>Thị giác màu bình thường (trichromacy) dựa trên 3 loại tế bào nón: <b>L</b> (bước sóng dài — đỏ), <b>M</b> (trung bình — lục) và <b>S</b> (ngắn — lam). Khi một loại nón thiếu hụt hoặc dịch chuyển phổ hấp thụ, tồn tại các tập hợp màu gọi là <b>đường nhầm lẫn (confusion lines)</b> mà mắt bệnh nhân không phân biệt được với nhau — đặc biệt không phân biệt được với <b>điểm trung tính (màu xám vô sắc)</b>.</p>
+    <h3>1.2. Thiết kế bảng giả đồng màu neutral-point</h3>
+    <ul>
+      <li>Toàn bộ bảng gồm các chấm tròn nhiều kích cỡ phân bố ngẫu nhiên trong một khung vuông, phủ kín cả 4 góc.</li>
+      <li>Mỗi ký hiệu nằm hẳn giữa một góc phần tư của khung vuông (không sát tâm, không chạm biên) để bệnh nhân đọc được vị trí góc rõ ràng.</li>
+      <li>Chấm nền là xám trung tính trải trên nhiều mức sáng (luminance noise) để ngăn bệnh nhân dựa vào độ sáng/tối để đoán hình.</li>
+      <li>Chấm tạo ký hiệu hình học (<code>○</code>, <code>✕</code>, <code>△</code>) được gán sắc độ nằm dọc đúng đường nhầm lẫn của Protan (nón L), Deutan (nón M) hoặc Tritan (nón S) đi qua điểm trung tính, với độ bão hoà tăng dần theo bậc.</li>
+      <li>Khác Ishihara, HRR chỉ dùng cơ chế <b>Vanishing (biến mất)</b>: người suy giảm sắc giác theo trục nào sẽ không thấy ký hiệu nằm trên trục đó cho đến khi độ bão hoà vượt ngưỡng phân biệt của họ.</li>
+    </ul>
+    <p>HRR gốc chỉ dùng 3 ký hiệu hình học <b>○ Tròn</b>, <b>✕ Chữ thập</b>, <b>△ Tam giác</b> (không có hình vuông). Mỗi bảng có 0, 1 hoặc 2 ký hiệu ở 4 góc phần tư; người khám phải nêu đúng cả hình và vị trí.</p>
+  </div>
+
+  <h2 id="uu-diem">2. Ưu điểm lâm sàng của HRR so với Ishihara</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Tiêu chí</th><th>Ishihara</th><th>HRR (4th Edition)</th></tr></thead>
+      <tbody>
+        <tr><td>Phát hiện trục Đỏ–Lục</td><td>Rất nhạy, nhưng phân biệt Protan vs Deutan hạn chế.</td><td>Nhạy cao và phân tách Protan vs Deutan có hệ thống qua nhóm bảng chẩn đoán có cột đối chiếu riêng.</td></tr>
+        <tr><td>Phát hiện trục Xanh–Vàng</td><td>Không có.</td><td>Có (sàng lọc + chẩn đoán). Giá trị trong bệnh lý võng mạc/thần kinh thị giác mắc phải (quy luật Köllner).</td></tr>
+        <tr><td>Phân độ nặng</td><td>Không có.</td><td>Có 3 mức Mild / Medium / Strong theo ngưỡng chroma cuối cùng bị mất.</td></tr>
+        <tr><td>Trẻ em / không đọc chữ số</td><td>Hạn chế.</td><td>Rất thuận lợi: chỉ 3 hình cơ bản, phù hợp trẻ mẫu giáo và rào cản ngôn ngữ.</td></tr>
+        <tr><td>Theo dõi bệnh lý mắc phải</td><td>Hạn chế.</td><td>Hữu ích khi khám độc lập OD/OS, phát hiện sớm bất đối xứng (viêm thần kinh thị giác, độc tính thuốc, bệnh hoàng điểm).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="hrr-style">3. Nguyên lý phiên bản số hoá HRR-Style</h2>
+  <div class="card">
+    <p>Phiên bản trên phần mềm là <b>bảng giả đồng màu hình học sinh bằng thuật toán (HRR-Style Procedural Plates)</b>, không sử dụng ảnh scan từ bộ bảng in bản quyền của Richmond Products.</p>
+    <ul>
+      <li>Hệ thống tính sắc độ chấm trực tiếp trong không gian <b>linear sRGB ↔ CIE XYZ (D65) ↔ LMS</b> quanh điểm trung tính D65.</li>
+      <li>Dùng transfer function sRGB chuẩn từng mảnh: <code>c ≤ 0.04045 ? c/12.92 : ((c+0.055)/1.055)^2.4</code> — không dùng xấp xỉ <code>Math.pow(c, 2.2)</code>.</li>
+      <li>Nhiễu độ sáng nền rộng <b>L* ∈ [44, 52, 60, 68]</b> (kỹ thuật Cambridge Colour Test) giúp giảm nguy cơ bệnh nhân thấy hình nhờ sai lệch gamma màn hình.</li>
+      <li>Mọi màu sinh ra phải nằm trong gamut sRGB; nếu vượt gamut, hệ thống báo lỗi cấu hình thay vì cắt xén màu làm xoay góc trục.</li>
+      <li>Hình và góc phần tư được xáo theo phiên/mắt; OD và OS không dùng trùng bộ hình.</li>
+      <li><b>Cổng an toàn hiển thị:</b> tạm tắt các bộ lọc CSS (High Contrast, Low Glare), kiểm tra thang 8 bậc xám, kiểm tra hiệu chuẩn kích thước vật lý (px/mm), theo dõi zoom trình browser và gắn nhãn <b>Độ tin cậy hiển thị (High / Medium / Low)</b>.</li>
+    </ul>
+  </div>
+
+  <h2 id="gioi-han">4. Giới hạn kỹ thuật trên màn hình sRGB (bác sĩ bắt buộc nắm rõ)</h2>
+  <div class="card">
+    <ol>
+      <li><b>Sai lệch phần cứng màn hình không hiệu chuẩn quang phổ:</b> màn hình thương mại có thể lệch điểm trắng, lệch gamma, phủ màu hẹp hoặc quá bão hoà (Wide-Gamut không quản lý màu). Có thể gây dương tính giả ở mức sàng lọc nhẹ (đặc biệt Tritan) hoặc âm tính giả nếu độ sáng lệch.</li>
+      <li><b>Ảnh hưởng của ánh sáng xanh và kính đeo:</b> Night Shift, True Tone, chế độ bảo vệ mắt, đèn phòng chói và kính phủ blue-cut đều hấp thụ/lệch dải bước sóng ngắn → làm sai lệch nghiêm trọng trục Xanh–Vàng (Tritan).</li>
+      <li><b>Phân độ nặng mang tính gợi ý:</b> các bậc Nhẹ / Trung bình / Nặng chưa qua chuẩn hoá đối chứng với Anomaloscope như bảng in HRR gốc; chỉ dùng định hướng mức độ và theo dõi tương đối trên cùng một màn hình.</li>
+      <li><b>Không dùng cho giám định y khoa / cấp phép nghề nghiệp:</b> mọi trường hợp cần kết luận pháp lý hoặc nghi ngờ bất thường cần kiểm chứng lại bằng Farnsworth D-15, bộ bảng in HRR/Ishihara chuẩn dưới nguồn sáng CIE Illuminant C, hoặc Anomaloscope.</li>
+    </ol>
+  </div>
+
+  <h2 id="quy-trinh">5. Hướng dẫn quy trình khám chuẩn tại phòng khám</h2>
+  <div class="card">
+    <ol>
+      <li><b>Chuẩn bị màn hình &amp; phòng khám:</b> tắt hoàn toàn Night Shift / True Tone / chế độ đọc sách; tránh đèn chói chiếu thẳng mặt màn hình; bảo đảm màn hình đã hiệu chuẩn thẻ tín dụng (px/mm).</li>
+      <li><b>Chuẩn bị bệnh nhân:</b> đeo kính chỉnh tật khúc xạ phù hợp ở cự ly nhìn gần <b>50–75 cm</b>; ưu tiên kính tròng trắng (không phủ blue-cut) nếu đánh giá trục Xanh–Vàng.</li>
+      <li><b>Khám từng mắt độc lập:</b> che mắt trái → khám <b>OD</b> trước; sau đó che mắt phải → khám <b>OS</b>. Hệ thống tự đổi ngẫu nhiên hình và vị trí giữa 2 mắt.</li>
+      <li><b>Quy tắc trả lời:</b> yêu cầu bệnh nhân nêu <b>cả tên hình</b> (Tròn, Chữ thập, Tam giác) <b>và vị trí góc phần tư</b> trong vòng <b>3–5 giây/bảng</b>; không nheo mắt hay nghiêng màn hình. Nếu không thấy hình (kể cả bảng trống #4), chọn “Không thấy hình”.</li>
+      <li><b>Diễn giải &amp; bước tiếp theo:</b>
+        <ul>
+          <li>Đạt 6/6 bảng sàng lọc ở cả 2 mắt với độ tin cậy Cao → sàng lọc trong giới hạn bình thường.</li>
+          <li>Bất thường 2 mắt đối xứng (cùng trục Protan/Deutan) → gợi ý rối loạn sắc giác bẩm sinh; đề nghị làm thêm <b>Farnsworth D-15</b>.</li>
+          <li>Bất thường 1 mắt / bất đối xứng OD–OS / rối loạn Tritan đơn độc → cảnh giác bệnh lý võng mạc hoặc thần kinh thị giác mắc phải; kiểm tra RAPD, <b>Red Desaturation</b>, Amsler, thị trường và OCT.</li>
+        </ul>
+      </li>
+    </ol>
+  </div>
+
+  <h2 id="disclaimer">6. Tuyên bố miễn trừ trách nhiệm y khoa</h2>
+  <div class="disclaimer">
+    <p><em>“Nghiệm pháp Sắc giác Hình học kiểu HRR trên màn hình chỉ phục vụ mục đích <b>sàng lọc, định hướng trục rối loạn và hỗ trợ theo dõi lâm sàng</b>. Do giới hạn tái tạo màu sắc của màn hình phổ thông không hiệu chuẩn quang phổ, kết quả này <b>không thay thế</b> bộ bảng in HRR 4th Edition chuẩn dưới nguồn sáng CIE Illuminant C, nghiệm pháp sắp xếp sắc độ chuẩn hoặc máy đo Anomaloscope trong chẩn đoán xác định và giám định y khoa.”</em></p>
+  </div>
+</main>
+</body>
+</html>

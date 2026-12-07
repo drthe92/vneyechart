@@ -24,6 +24,7 @@ import worth4dot          from '../modules/worth4dot.js';
 import astigmatism        from '../modules/astigmatism.js';
 import amslerGrid from '../modules/retina_amsler.js';
 import ishiharaTest from '../modules/retina_ishihara.js';
+import hrrColorTest from '../modules/retina_hrr.js';
 import colorVisionD15 from '../modules/color_vision_d15.js';
 import pelliRobson from '../modules/retina_pelli_robson.js';
 
@@ -270,6 +271,8 @@ const TEST_DISTANCE_GROUPS = {
   'neuro-red-desat': 'NEAR',
   // D-15 là nghiệm pháp sắp xếp ở cự ly gần (mặc định 40 cm).
   'color-vision-d15': 'NEAR',
+  // HRR-Style đọc ở cự ly gần 40–75 cm (không kế thừa 4 m của Nhìn Xa).
+  'retina-hrr': 'NEAR',
   // Hợp thị động đo ở cự ly gần (40cm): độ lệch prism→mm tỷ lệ với distanceM,
   // nên phải áp distanceNearM thay vì mặc định FAR 4m.
   'dynamic-vergence': 'NEAR',
@@ -771,6 +774,7 @@ registerTestModule(autoStereoRandomDotModule); // id: 'binocular-auto-stereo-ran
 // ----- Retina sub‑modules -----
 registerTestModule(amslerGrid);            // id: 'retina-amsler'
 registerTestModule(ishiharaTest);          // id: 'retina-ishihara'
+registerTestModule(hrrColorTest);          // id: 'retina-hrr'
 registerTestModule(colorVisionD15);        // id: 'color-vision-d15'
 registerTestModule(pelliRobson);           // id: 'retina-pelli-robson'
 registerTestModule(autoContrastEModule);   // id: 'retina-auto-contrast-e'

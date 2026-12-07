@@ -434,7 +434,7 @@ class UniversalInput {
     // Bỏ qua tương tác trên button, link, input, sidebar/modal/control panel.
     const tgt = e.target;
     const control = (tgt && typeof tgt.closest === 'function')
-      ? tgt.closest('button, a, input, select, textarea, [role="button"], .etdrs-letter, #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, #ishihara-score-panel, .ishihara-grid .ishihara-figure, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info, .d15-root')
+      ? tgt.closest('button, a, input, select, textarea, [role="button"], .etdrs-letter, #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, #ishihara-score-panel, .ishihara-grid .ishihara-figure, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info, .d15-root, .hrr-root, .hrr-workspace')
       : null;
     if (control) return;
 

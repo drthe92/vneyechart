@@ -1612,6 +1612,14 @@ async function dismissCalibrationGate(page) {
       const m = window.__getTestModule('far-vision-etdrs');
       return { letters: m._letters.slice(0, m._total).join(''), step: window.__state.stepIndex };
     });
+    // Cho dien thoai hien dung bo chu moi: mirror sau shuffle co the MAT
+    // khi tab dien thoai bi an (cung ho voi check NEXT/PREV bang hop nhat).
+    // Het 6s chua thay thi doc lai room 1 lan qua _probeOnce roi cho tiep.
+    const shufflePhoneHas = () => remote.waitForFunction((exp) => Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('') === exp, afterShuffle.letters, { timeout: 6000 }).then(() => true).catch(() => false);
+    if (!(await shufflePhoneHas())) {
+      await remote.evaluate(() => window.__remoteClient?._probeOnce?.());
+      await shufflePhoneHas();
+    }
     const remoteAfterShuffle = await remote.evaluate(() => ({
       letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
       row: (document.getElementById('mirror-row')?.textContent || '').trim(),
@@ -1938,7 +1946,16 @@ async function dismissCalibrationGate(page) {
     }));
     const hostOverBeforeConfirm = await page.evaluate(() => !!(window.therapeuticMenu?.currentGame?.gameOver));
     await remote.click('#m1-stop-confirm');
-    await page.waitForTimeout(1600);
+    // Mirror M1 ve dien thoai bi throttle 1000ms theo thiet ke + tre them khi
+    // tab Host o nen / may tai nang: cho trang thai dien thoai theo dieu kien
+    // (toi da 6s) thay vi ngu co dinh 1600ms. Khang dinh giu nguyen.
+    await remote.waitForFunction(
+      () => {
+        const s = (document.getElementById('m1-state')?.textContent || '').trim();
+        return /Đã kết thúc/.test(s) && !!document.getElementById('m1-stop')?.disabled;
+      },
+      { timeout: 6000 }
+    ).catch(() => {});
     const stopState = await page.evaluate(() => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       return {
@@ -1962,11 +1979,26 @@ async function dismissCalibrationGate(page) {
 
     // P0#2 — đạt targetScore ngay sau hit: gameOver:true phải tới điện thoại.
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
-    await page.waitForTimeout(400);
+    // closeGlobalResultModal -> closeTherapyModule -> exitFullscreen: su kien
+    // fullscreenchange chay BAT DONG BO va _handleFullscreenExit xoa workspace
+    // + ve lai Lobby — neu khoi dong game moi truoc khi su kien nay chay xong,
+    // game vua tao se bi xoa (flake P0#2, do bang probe). Cho fullscreen thoat
+    // han + 500ms de su kien xu ly xong roi moi khoi dong lai.
+    await page.waitForFunction(() => !document.fullscreenElement, { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(500);
     await page.evaluate(() => window.startTherapyModule('M1'));
-    await page.waitForTimeout(700);
+    // Cho man hinh gioi thieu M1 hien nut bat dau theo trang thai (may tai
+    // nang co the can >700ms); click an (?.) neu nut chua co se bo qua luon
+    // lan khoi dong — day la diem gay ra game null o lan chay truoc.
+    await page.waitForFunction(
+      () => !!document.getElementById('btn-start-fullscreen'),
+      { timeout: 6000 }
+    ).catch(() => {});
     await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
-    await page.waitForTimeout(1200);
+    await page.waitForFunction(
+      () => !!(window.therapeuticMenu && window.therapeuticMenu.currentGame),
+      { timeout: 6000 }
+    ).catch(() => {});
     const targetEnd = await page.evaluate(() => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       const h = window.__remoteHost;
@@ -2034,11 +2066,21 @@ async function dismissCalibrationGate(page) {
 
     // P0#2 — Host pause/mute trong <1000ms sau hit/miss vẫn phải tới điện thoại.
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
+    // Cung ly do nhu tren: cho fullscreen thoat han + 500ms truoc khi khoi
+    // dong lai, tranh fullscreenchange den muon xoa game vua tao.
+    await page.waitForFunction(() => !document.fullscreenElement, { timeout: 6000 }).catch(() => {});
     await page.waitForTimeout(500);
     await page.evaluate(() => window.startTherapyModule('M1'));
-    await page.waitForTimeout(700);
+    // Cung ly do nhu tren: cho nut + game theo trang thai thay vi ngu co dinh.
+    await page.waitForFunction(
+      () => !!document.getElementById('btn-start-fullscreen'),
+      { timeout: 6000 }
+    ).catch(() => {});
     await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
-    await page.waitForTimeout(1100);
+    await page.waitForFunction(
+      () => !!(window.therapeuticMenu && window.therapeuticMenu.currentGame),
+      { timeout: 6000 }
+    ).catch(() => {});
 
     const pauseAfterHit = await page.evaluate(() => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
@@ -2160,7 +2202,14 @@ async function dismissCalibrationGate(page) {
 
     await remote.click('.remote-letter[data-letter-index="0"]', { timeout: 10000 });
     await remote.click('.remote-letter[data-letter-index="1"]', { timeout: 10000 });
-    await page.waitForTimeout(1500);
+    // Mirror ve dien thoai co the tre khi tab Host o nen (timer bi kep >=1000ms)
+    // + may tai nang: cho banner theo trang thai thay vi ngu co dinh 1500ms.
+    // Khang dinh giu nguyen (banner phai hien sau 2 chu sai); neu app sai thi
+    // cho het 6s van FAIL nhu cu.
+    await remote.waitForFunction(
+      () => document.getElementById('remote-stop-banner')?.hidden === false,
+      { timeout: 6000 }
+    ).catch(() => {});
     const wrongState = await page.evaluate(() => ({
       pressed: document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length,
       note: (document.getElementById('etdrs-score-note')?.textContent || '').trim(),
@@ -2184,7 +2233,15 @@ async function dismissCalibrationGate(page) {
     await page.bringToFront();
     await page.waitForTimeout(1200);
     await remote.bringToFront();
-    await page.waitForTimeout(800);
+    // Cho mirror "Da luu" ve dien thoai theo trang thai (toi da 6s) thay vi
+    // ngu co dinh 800ms — cung ly do throttle tab nen nhu tren.
+    await remote.waitForFunction(
+      () => {
+        const b = document.getElementById('remote-save');
+        return b && (b.textContent || '').trim() === 'Đã lưu ✓' && b.disabled;
+      },
+      { timeout: 6000 }
+    ).catch(() => {});
     const saveState = await page.evaluate(() => ({
       captures: (window.__remoteCaptures || []).length,
       osSaved: (window.__remoteCaptures || []).some((c) => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)']),
@@ -2406,9 +2463,9 @@ async function dismissCalibrationGate(page) {
       };
     });
     // Tách Snellen thành module riêng → thêm 1 mục menu (Snellen) bên cạnh
-    // "Bảng thị lực xa" 6 bộ còn lại: 8 mục Xa/Gần, tổng 27 menu.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 8 mục Xa/Gần, 27 menu, alias cũ hoạt động',
-      vaMenu.count === 27 && vaMenu.vaItems.length === 8 && vaMenu.aliasesOk &&
+    // "Bảng thị lực xa" 6 bộ còn lại: 8 mục Xa/Gần, tổng 28 menu (đã thêm HRR-Style).
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 8 mục Xa/Gần, 28 menu, alias cũ hoạt động',
+      vaMenu.count === 28 && vaMenu.vaItems.length === 8 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -4074,7 +4131,13 @@ async function dismissCalibrationGate(page) {
       step: window.__state.stepIndex,
     }));
     await remoteVa.click('#remote-next');
-    await page.waitForTimeout(1400);
+    // Cho mirror ve dien thoai theo trang thai (toi da 6s) thay vi ngu co
+    // dinh 1400ms: duoi tai nang, mirror cham hon 1400ms va dien thoai van
+    // hien "Dong 1/2" cu. Khang dinh giu nguyen.
+    await remoteVa.waitForFunction(
+      () => /Dòng 2\/2/.test((document.getElementById('va-row')?.textContent || '').trim()),
+      { timeout: 6000 }
+    ).catch(() => {});
     const snellenAfterNext = await page.evaluate(() => ({
       test: window.__state.currentTest,
       step: window.__state.stepIndex,
@@ -4188,7 +4251,16 @@ async function dismissCalibrationGate(page) {
       total: window.__state.steps.length,
     }));
     await remoteVa.click('#remote-next');
-    await page.waitForTimeout(1000);
+    // Cho dien thoai hien dung dong moi (rowIndex = step truoc + 1). Mirror
+    // co the CHAM hoac MAT han khi tab dien thoai bi an (BroadcastChannel
+    // mock lo su kien — dung loi cycleVa da gap): het 6s chua thay thi doc
+    // lai room 1 lan qua _probeOnce roi cho tiep.
+    const vaNextRowExp = `Dòng ${vaNavBefore.step + 2}/${vaNavBefore.total}`;
+    const vaPhoneHasRow = (exp) => remoteVa.waitForFunction((e) => (document.getElementById('va-row')?.textContent || '').trim() === e, exp, { timeout: 6000 }).then(() => true).catch(() => false);
+    if (!(await vaPhoneHasRow(vaNextRowExp))) {
+      await remoteVa.evaluate(() => window.__remoteClient?._probeOnce?.());
+      await vaPhoneHasRow(vaNextRowExp);
+    }
     const vaNavNext = await page.evaluate(() => ({
       step: window.__state.stepIndex,
       mirror: window.__getTestModule('far-vision-unified').getMirrorState(),
@@ -4686,8 +4758,567 @@ async function dismissCalibrationGate(page) {
     check('D-15 390×844: không tràn ngang (≤2px), nút Bắt đầu hiện và không bị #menu-toggle-btn che',
       d15Mobile.root && d15Mobile.overflowX <= 2 && d15Mobile.startVisible && !d15Mobile.overlap,
       `overflowX=${d15Mobile.overflowX}, start=${d15Mobile.startVisible}, overlap=${d15Mobile.overlap}`);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(500);
+
+    // ================================================================
+    // HRR-Style Color Vision (v2.2) — SPEC-HRR.md
+    // ================================================================
+    await page.evaluate(() => {
+      window.__hrrNext = 0;
+      window.__hrrPrev = 0;
+      window.__hrrSaved = 0;
+      document.addEventListener('app:next', () => { window.__hrrNext++; });
+      document.addEventListener('app:prev', () => { window.__hrrPrev++; });
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_id === 'retina-hrr') window.__hrrSaved++;
+      });
+      // Dọn overlay từ block D-15 trước khi thao tác.
+      const lobby = document.getElementById('therapeutic-lobby');
+      const closeLobby = document.getElementById('btn-close-lobby');
+      if (lobby && closeLobby && lobby.offsetParent !== null) closeLobby.click();
+      if (typeof window.ensureDiagnosticWorkspace === 'function') window.ensureDiagnosticWorkspace();
+      // Dọn module D-15 đang mở trước khi bật filter, tránh cleanup của nó
+      // khôi phục preset cũ đè lên highContrast vừa đặt.
+      const prevMod = window.__getTestModule && window.__getTestModule(window.__state.currentTest);
+      if (prevMod && typeof prevMod.cleanup === 'function') {
+        try { prevMod.cleanup(); } catch (e) { /* ignore */ }
+      }
+      // Bật filter để kiểm tra Color-Safety Guard tạm tắt + cleanup khôi phục.
+      window.__displayManager.applyPreset('highContrast');
+      window.__currentExam = {
+        patientId: 'SMOKE_HRR', patientName: 'Smoke HRR', results: [], therapy_records: [],
+      };
+    });
+    await page.waitForTimeout(400);
+    await openTest('retina-hrr');
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.getElementById('display-board')?.scrollIntoView({ block: 'start' });
+    });
+    await page.waitForTimeout(300);
+
+    const hrrOpen = await page.evaluate(() => ({
+      test: window.__state.currentTest,
+      distance: window.__calibrator.distanceM,
+      root: !!document.querySelector('[data-test="hrr-root"]'),
+      pretest: !!document.querySelector('[data-test="hrr-pretest"]'),
+      grays: document.querySelectorAll('.hrr-gray').length,
+      checks: document.querySelectorAll('.hrr-check input').length,
+      mode: document.querySelector('.hrr-mode-btn.is-active')?.getAttribute('data-mode'),
+      startDisabled: document.getElementById('hrr-start-btn')?.disabled,
+      filterApp: getComputedStyle(document.getElementById('app')).filter,
+      filterMain: getComputedStyle(document.getElementById('main-area')).filter,
+      badge: (document.querySelector('[data-test="hrr-filter-badge"]')?.textContent || '').trim(),
+      suspended: !!window.universalInput?.isSuspended,
+    }));
+    check('HRR: mở đúng module, áp NEAR 0.4 m (không kế thừa 4 m), tạm tắt filter, suspend UniversalInput',
+      hrrOpen.test === 'retina-hrr' &&
+      Math.abs(hrrOpen.distance - 0.4) < 1e-6 &&
+      hrrOpen.root && hrrOpen.pretest && hrrOpen.grays === 8 && hrrOpen.checks === 4 &&
+      hrrOpen.startDisabled === true && hrrOpen.mode === 'clinician' &&
+      hrrOpen.filterApp === 'none' && hrrOpen.filterMain === 'none' &&
+      /tạm tắt/i.test(hrrOpen.badge) && hrrOpen.suspended,
+      `test=${hrrOpen.test}, dist=${hrrOpen.distance}, grays=${hrrOpen.grays}, checks=${hrrOpen.checks}, ` +
+      `mode=${hrrOpen.mode}, filter=${hrrOpen.filterApp}/${hrrOpen.filterMain}, ` +
+      `badge="${hrrOpen.badge}", suspended=${hrrOpen.suspended}`);
+
+    // Chọn Direct Mode + thang xám + checklist → Bắt đầu.
+    await page.evaluate(() => {
+      document.querySelector('[data-test="hrr-mode-direct"]').click();
+      document.getElementById('hrr-lum-pass').click();
+      for (let i = 1; i <= 4; i++) {
+        const cb = document.getElementById('hrr-check-' + i);
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const eye = document.getElementById('hrr-eye');
+      eye.value = 'OD';
+      eye.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(200);
+    const hrrReady = await page.evaluate(() => ({
+      startDisabled: document.getElementById('hrr-start-btn')?.disabled,
+      mode: document.querySelector('.hrr-mode-btn.is-active')?.getAttribute('data-mode'),
+      rel: (document.getElementById('hrr-reliability-preview')?.textContent || '').trim(),
+    }));
+    check('HRR tiền kiểm: Direct Mode + đủ thang xám + checklist → nút Bắt đầu bật, tin cậy Cao',
+      hrrReady.startDisabled === false && hrrReady.mode === 'direct' && /Cao/i.test(hrrReady.rel),
+      `startDisabled=${hrrReady.startDisabled}, mode=${hrrReady.mode}, rel="${hrrReady.rel}"`);
+
+    await page.evaluate(() => document.getElementById('hrr-start-btn').click());
+    await page.waitForTimeout(400);
+    const hrrPlate1 = await page.evaluate(() => ({
+      phase: document.querySelector('[data-test="hrr-root"]')?.getAttribute('data-phase'),
+      plate: document.querySelector('[data-test="hrr-root"]')?.getAttribute('data-plate'),
+      canvas: !!document.querySelector('[data-test="hrr-canvas"]'),
+      direct: !!document.querySelector('[data-test="hrr-direct"]'),
+      next: window.__hrrNext,
+      prev: window.__hrrPrev,
+    }));
+    check('HRR làm bài: canvas HiDPI + khung 4 góc + nút ký hiệu, không kích hoạt NEXT/PREV',
+      hrrPlate1.phase === 'demo' && hrrPlate1.plate === '1' && hrrPlate1.canvas &&
+      hrrPlate1.direct && hrrPlate1.next === 0 && hrrPlate1.prev === 0,
+      `phase=${hrrPlate1.phase}, plate=${hrrPlate1.plate}, canvas=${hrrPlate1.canvas}, ` +
+      `direct=${hrrPlate1.direct}, next/prev=${hrrPlate1.next}/${hrrPlate1.prev}`);
+
+    // Bảng vuông kiểu HRR: ký hiệu ở giữa góc phần tư (±0.5) + chấm phủ kín 4 góc.
+    const hrrGeometry = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const plate = m._currentPlate();
+      const quadPos = { TL: [-0.5, -0.5], TR: [0.5, -0.5], BL: [-0.5, 0.5], BR: [0.5, 0.5] };
+      const canvas = document.querySelector('[data-test="hrr-canvas"]');
+      const g = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const px = g.getImageData(0, 0, W, H).data;
+      // Centroid + saturation pixel của ký hiệu demo (magenta #d91a99; nền xám).
+      const satOf = (i) => {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]);
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        return mx <= 0 ? 0 : (mx - mn) / mx;
+      };
+      let sx = 0, sy = 0, n = 0, demoMaxSat = 0, demoSatPixels = 0;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          const r = px[i], gg = px[i + 1], b = px[i + 2];
+          const s = satOf(i);
+          if (r > 120 && r - gg > 60 && b - gg > 30 && s >= 0.6) {
+            sx += x; sy += y; n++;
+            if (s > demoMaxSat) demoMaxSat = s;
+            if (s >= 0.6) demoSatPixels++;
+          }
+        }
+      }
+      const symbol = plate.symbols[0] || null;
+      const expected = symbol ? quadPos[symbol.quadrant] : null;
+      const centroid = n ? { x: (sx / n - W / 2) / (W / 2), y: (sy / n - H / 2) / (H / 2) } : null;
+      const box = Math.max(4, Math.round(W * 0.12));
+      const corners = {};
+      for (const [name, x0, y0] of [
+        ['TL', 0, 0], ['TR', W - box, 0], ['BL', 0, H - box], ['BR', W - box, H - box],
+      ]) {
+        let diff = 0, total = 0;
+        for (let y = y0; y < y0 + box; y++) {
+          for (let x = x0; x < x0 + box; x++) {
+            const i = (y * W + x) * 4;
+            const d = Math.abs(px[i] - 128) + Math.abs(px[i + 1] - 128) + Math.abs(px[i + 2] - 128);
+            if (d > 6) diff++;
+            total++;
+          }
+        }
+        corners[name] = diff / total;
+      }
+      return {
+        plate: plate.plate,
+        shape: symbol && symbol.shape,
+        quadrant: symbol && symbol.quadrant,
+        centroid,
+        expected,
+        darkPixels: n,
+        demoMaxSat,
+        demoSatPixels,
+        dev: centroid && expected
+          ? Math.max(Math.abs(centroid.x - expected[0]), Math.abs(centroid.y - expected[1]))
+          : null,
+        corners,
+        minCorner: Math.min(...Object.values(corners)),
+        square: W === H,
+        note: (document.querySelector('[data-test="hrr-size-note"]')?.textContent || '').trim(),
+      };
+    });
+    check('HRR bảng vuông: ký hiệu plate 1 nằm giữa góc phần tư (|centroid|≈0.5, lệch <0.08) + chấm phủ kín 4 góc',
+      hrrGeometry.square && hrrGeometry.dev != null && hrrGeometry.dev < 0.08 &&
+      hrrGeometry.darkPixels > 50 && hrrGeometry.minCorner > 0.30 &&
+      /Bảng mục tiêu/.test(hrrGeometry.note) && !/Đĩa/i.test(hrrGeometry.note),
+      `plate=${hrrGeometry.plate}, ${hrrGeometry.shape}@${hrrGeometry.quadrant}, ` +
+      `centroid=(${hrrGeometry.centroid?.x.toFixed(3)},${hrrGeometry.centroid?.y.toFixed(3)}) ` +
+      `exp=(${hrrGeometry.expected?.join(',')}), dev=${hrrGeometry.dev?.toFixed(3)}, ` +
+      `corners=${Object.entries(hrrGeometry.corners).map(([k, v]) => `${k}:${v.toFixed(2)}`).join(',')}, ` +
+      `note="${hrrGeometry.note}"`);
+
+    check('HRR Demo 1–3: ký hiệu màu hồng magenta đậm, saturation pixel trên canvas ≥0.60',
+      hrrGeometry.demoMaxSat >= 0.60 && hrrGeometry.demoSatPixels > 50,
+      `demoMaxSat=${hrrGeometry.demoMaxSat?.toFixed(3)}, pixels≥0.60=${hrrGeometry.demoSatPixels}`);
+
+    // Chuyển tới bảng Sàng lọc #7, chụp 1920×1080 và đo saturation ký hiệu.
+    const hrrToScreening = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      let guard = 0;
+      while (m._currentPlate() && m._currentPlate().plate < 7 && guard < 10) {
+        const p = m._currentPlate();
+        if (!p.symbols.length) m._confirmPlate({ answers: [], no_shape: true });
+        else {
+          m._confirmPlate({
+            answers: p.symbols.map((s) => ({ shape: s.shape, quadrant: s.quadrant })),
+            no_shape: false,
+          });
+        }
+        guard++;
+      }
+      return { plate: m._currentPlate()?.plate, steps: guard };
+    });
+    await page.waitForTimeout(500);
+    const hrrScreenSat = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const plate = m._currentPlate();
+      const canvas = document.querySelector('[data-test="hrr-canvas"]');
+      const g = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const px = g.getImageData(0, 0, W, H).data;
+      const pos = { TL: [-0.5, -0.5], TR: [0.5, -0.5], BL: [-0.5, 0.5], BR: [0.5, 0.5] };
+      const satOf = (i) => {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]);
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        return mx <= 0 ? 0 : (mx - mn) / mx;
+      };
+      const symbols = (plate?.symbols || []).map((s) => {
+        const [qx, qy] = pos[s.quadrant];
+        const cx = (qx + 1) / 2 * W;
+        const cy = (qy + 1) / 2 * H;
+        const r = 0.165 * (W / 2);
+        const r2 = r * r;
+        let maxSat = 0;
+        let saturated = 0;
+        for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(H, Math.ceil(cy + r)); y++) {
+          for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(W, Math.ceil(cx + r)); x++) {
+            const dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy > r2) continue;
+            const i = (y * W + x) * 4;
+            const sat = satOf(i);
+            if (sat > maxSat) maxSat = sat;
+            if (sat >= 0.30) saturated++;
+          }
+        }
+        return { shape: s.shape, quadrant: s.quadrant, maxSat, saturated };
+      });
+      return {
+        plate: plate?.plate,
+        symbols,
+        minMaxSat: symbols.length ? Math.min(...symbols.map((s) => s.maxSat)) : 0,
+        saturated: symbols.reduce((sum, s) => sum + s.saturated, 0),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-screening-1920.png') });
+    check('HRR Sàng lọc #7 @1920: ký hiệu có màu, saturation pixel ≥0.30 (artifact hrr-screening-1920.png)',
+      hrrToScreening.plate === 7 && hrrScreenSat.plate === 7 &&
+      hrrScreenSat.minMaxSat >= 0.30 && hrrScreenSat.saturated > 100,
+      `plate=${hrrScreenSat.plate}, minMaxSat=${hrrScreenSat.minMaxSat.toFixed(3)}, ` +
+      `pixels≥0.30=${hrrScreenSat.saturated}, ` +
+      `chi tiết=${hrrScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
+
+    // OD: Demo (Blank #4 = Không thấy hình) + Screening đúng 6/6 → dừng sớm Normal.
+    const hrrOd = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const answer = () => {
+        const plate = m._currentPlate();
+        if (!plate) return false;
+        if (plate.symbols.length === 0) {
+          document.getElementById('hrr-no-shape').click();
+        } else {
+          for (const s of plate.symbols) {
+            document.querySelector(`[data-test="hrr-shape-${s.shape}"]`).click();
+            document.querySelector(`[data-test="hrr-quad-${s.quadrant}"]`).click();
+          }
+        }
+        document.getElementById('hrr-confirm').click();
+        return true;
+      };
+      let guard = 0;
+      while (m._phase !== 'summary' && guard < 30) { if (!answer()) break; guard++; }
+      const r = m._results.OD;
+      return {
+        phase: m._phase,
+        summary: !!document.querySelector('[data-test="hrr-summary"]'),
+        cls: r?.score.classification,
+        early: r?.score.early_stopped,
+        responses: r?.responses.length,
+        diagnostic: !!r?.score.diagnostic_rg.performed,
+        demoPassed: r?.score.demo_passed,
+        steps: guard,
+      };
+    });
+    check('HRR OD: Demo 1–4 (Blank #4 đúng) + Screening 6/6 → dừng sớm Normal, không mở Diagnostic',
+      hrrOd.phase === 'summary' && hrrOd.summary && hrrOd.cls === 'normal' &&
+      hrrOd.early === true && hrrOd.demoPassed === true &&
+      hrrOd.responses === 10 && hrrOd.diagnostic === false,
+      `phase=${hrrOd.phase}, cls=${hrrOd.cls}, early=${hrrOd.early}, ` +
+      `responses=${hrrOd.responses}, diagnostic=${hrrOd.diagnostic}, steps=${hrrOd.steps}`);
+
+    // EMR guard: chưa mở phiên → cảnh báo + nút Bắt đầu khám, KHÔNG toast giả.
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      document.getElementById('hrr-save-btn').click();
+    });
+    await page.waitForTimeout(200);
+    const hrrGuard = await page.evaluate(() => ({
+      warn: (document.querySelector('[data-test="hrr-save-status"]')?.textContent || '').trim(),
+      startBtn: !!document.querySelector('[data-test="hrr-start-exam-btn"]'),
+      savedEvents: window.__hrrSaved,
+      disabled: document.getElementById('hrr-save-btn')?.disabled,
+    }));
+    check('HRR EMR guard: chưa mở phiên → cảnh báo + nút Bắt đầu khám, không toast/không lưu giả',
+      /Chưa mở phiên khám/i.test(hrrGuard.warn) && hrrGuard.startBtn &&
+      hrrGuard.savedEvents === 0 && hrrGuard.disabled === false,
+      `warn="${hrrGuard.warn.slice(0, 50)}", start=${hrrGuard.startBtn}, ` +
+      `events=${hrrGuard.savedEvents}, disabled=${hrrGuard.disabled}`);
+
+    // Mở phiên → lưu OD, khóa double-save, payload đúng.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_HRR', patientName: 'Smoke HRR', results: [], therapy_records: [],
+      };
+      document.getElementById('hrr-save-btn').click();
+    });
+    await page.waitForTimeout(300);
+    const hrrSavedOd = await page.evaluate(() => {
+      const btn = document.getElementById('hrr-save-btn');
+      const before = window.__currentExam.results.length;
+      btn.click();
+      const r = window.__currentExam.results[0] || {};
+      const h = r.hrr_data || {};
+      return {
+        results: window.__currentExam.results.length,
+        double: window.__currentExam.results.length - before,
+        disabled: btn.disabled,
+        text: (btn.textContent || '').trim(),
+        testType: r.test_type,
+        testId: r.test_id,
+        version: h.algorithm_version,
+        hasPre: !!h.pretest_context,
+        od: h.od && h.od.classification,
+        os: h.os,
+        events: window.__hrrSaved,
+        comboRecords: window.__currentExam.therapy_records.filter((x) => /Combo/i.test(x.gameName || '')).length,
+      };
+    });
+    check('HRR EMR: lưu OD đúng test_type/test_id + hrr_data, khóa double-save "Đã lưu ✓"',
+      hrrSavedOd.results === 1 && hrrSavedOd.double === 0 && hrrSavedOd.disabled === true &&
+      /Đã lưu/.test(hrrSavedOd.text) &&
+      hrrSavedOd.testType === 'HRR Color Vision (Screening)' &&
+      hrrSavedOd.testId === 'retina-hrr' && hrrSavedOd.version === 'hrr-style-v1' &&
+      hrrSavedOd.hasPre && hrrSavedOd.od === 'normal' && hrrSavedOd.os == null &&
+      hrrSavedOd.events === 1 && hrrSavedOd.comboRecords === 0,
+      `results=${hrrSavedOd.results}, double=${hrrSavedOd.double}, disabled=${hrrSavedOd.disabled}, ` +
+      `text="${hrrSavedOd.text}", type=${hrrSavedOd.testType}, od=${hrrSavedOd.od}, ` +
+      `os=${hrrSavedOd.os}, events=${hrrSavedOd.events}`);
+
+    // OS: cố tình sai Screening #7 → mở Diagnostic; hoàn tất → bất đối xứng.
+    await page.evaluate(() => document.getElementById('hrr-continue-other').click());
+    await page.waitForTimeout(300);
+    const hrrOs = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const osPlates = (m._plateSets && m._plateSets.OS) || [];
+      const answer = (wrong) => {
+        const plate = m._currentPlate();
+        if (!plate) return false;
+        if (plate.symbols.length === 0) {
+          document.getElementById('hrr-no-shape').click();
+        } else if (wrong) {
+          document.getElementById('hrr-no-shape').click();
+        } else {
+          for (const s of plate.symbols) {
+            document.querySelector(`[data-test="hrr-shape-${s.shape}"]`).click();
+            document.querySelector(`[data-test="hrr-quad-${s.quadrant}"]`).click();
+          }
+        }
+        document.getElementById('hrr-confirm').click();
+        return true;
+      };
+      let guard = 0;
+      let sawDiagnostic = false;
+      let diagnosticPlate = null;
+      while (m._phase !== 'summary' && guard < 40) {
+        const p = m._currentPlate();
+        if (p && p.plate >= 11 && p.plate <= 20) { sawDiagnostic = true; diagnosticPlate = p.plate; }
+        if (!answer(p && p.plate === 7)) break;
+        guard++;
+      }
+      const os = m._results.OS;
+      const odSig = (m._plateSets && m._plateSets.signatures && m._plateSets.signatures.OD) || '';
+      const osSig = (m._plateSets && m._plateSets.signatures && m._plateSets.signatures.OS) || '';
+      return {
+        phase: m._phase,
+        sawDiagnostic,
+        diagnosticPlate,
+        cls: os?.score.classification,
+        sev: os?.score.severity_estimate,
+        asym: m._computeAsymmetry(),
+        odSig,
+        osSig,
+        signaturesDiffer: odSig !== osSig,
+        asymText: (document.querySelector('[data-test="hrr-asymmetry"]')?.textContent || '').trim(),
+        d15: !!document.getElementById('hrr-d15-btn'),
+        redDesat: !!document.getElementById('hrr-red-desat-btn'),
+        steps: guard,
+      };
+    });
+    check('HRR nhánh lỗi: sai Screening R-G mở Diagnostic; OS bất thường → cảnh báo bất đối xứng + nút D-15, OD/OS khác bộ hình',
+      hrrOs.phase === 'summary' && hrrOs.sawDiagnostic && hrrOs.cls === 'red_green_unclassified' &&
+      hrrOs.asym === true && /Bất đối xứng/i.test(hrrOs.asymText) &&
+      hrrOs.signaturesDiffer && hrrOs.d15 && hrrOs.redDesat,
+      `phase=${hrrOs.phase}, sawDiag=${hrrOs.sawDiagnostic}@${hrrOs.diagnosticPlate}, ` +
+      `cls=${hrrOs.cls}, sev=${hrrOs.sev}, asym=${hrrOs.asym}, diff=${hrrOs.signaturesDiffer}, ` +
+      `d15=${hrrOs.d15}, redDesat=${hrrOs.redDesat}, steps=${hrrOs.steps}`);
+
+    // Lưu OS: payload thứ 2 có đủ OD + OS + asymmetry_detected; nhận định có ⚠️.
+    await page.evaluate(() => document.getElementById('hrr-save-btn').click());
+    await page.waitForTimeout(300);
+    const hrrSavedOs = await page.evaluate(() => {
+      const list = window.__currentExam.results || [];
+      const r = list[list.length - 1] || {};
+      const h = r.hrr_data || {};
+      const interp = window.examSessionManager.getClinicalInterpretation(r);
+      return {
+        results: list.length,
+        hasOd: !!h.od, hasOs: !!h.os,
+        asym: h.asymmetry_detected,
+        rel: h.pretest_context && h.pretest_context.reliability_level,
+        interp,
+        events: window.__hrrSaved,
+        hrrRecords: window.__currentExam.therapy_records.filter((x) => x.test_id === 'retina-hrr').length,
+      };
+    });
+    check('HRR EMR OD+OS: payload đủ 2 mắt + asymmetry_detected + getClinicalInterpretation cảnh báo ⚠️',
+      hrrSavedOs.results === 2 && hrrSavedOs.hasOd && hrrSavedOs.hasOs &&
+      hrrSavedOs.asym === true && hrrSavedOs.rel === 'high' &&
+      /⚠️/.test(hrrSavedOs.interp) && /Bất đối xứng/i.test(hrrSavedOs.interp) &&
+      hrrSavedOs.events === 2 && hrrSavedOs.hrrRecords === 0,
+      `results=${hrrSavedOs.results}, od=${hrrSavedOs.hasOd}, os=${hrrSavedOs.hasOs}, ` +
+      `asym=${hrrSavedOs.asym}, rel=${hrrSavedOs.rel}, events=${hrrSavedOs.events}, ` +
+      `interp="${hrrSavedOs.interp.slice(0, 80)}"`);
+
+    // Regression: rời HRR sang bảng Xa → filter highContrast khôi phục + input resumed.
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(600);
+    const hrrReg = await page.evaluate(() => ({
+      filter: getComputedStyle(document.getElementById('app')).filter,
+      suspended: !!window.universalInput?.isSuspended,
+      test: window.__state.currentTest,
+      svg: document.querySelectorAll('#display-board svg').length,
+    }));
+    check('HRR regression: rời bài khôi phục filter highContrast + resume UniversalInput',
+      /contrast\(1\.35\)/.test(hrrReg.filter) && hrrReg.suspended === false &&
+      hrrReg.test === 'far-vision-etdrs' && hrrReg.svg > 0,
+      `filter="${hrrReg.filter}", suspended=${hrrReg.suspended}, test=${hrrReg.test}, svg=${hrrReg.svg}`);
+
+    // Mobile 390×844: không tràn, nút ký hiệu/góc ≥ 44×44, không bị menu che.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    await openTest('retina-hrr');
+    await page.evaluate(() => {
+      document.querySelector('[data-test="hrr-mode-direct"]').click();
+      document.getElementById('hrr-lum-pass').click();
+      for (let i = 1; i <= 4; i++) {
+        const cb = document.getElementById('hrr-check-' + i);
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      document.getElementById('hrr-start-btn').click();
+    });
+    await page.waitForTimeout(500);
+    const hrrMobile = await page.evaluate(() => {
+      const root = document.querySelector('[data-test="hrr-root"]');
+      const buttons = [...document.querySelectorAll(
+        '[data-test="hrr-shape-circle"], [data-test="hrr-shape-cross"], [data-test="hrr-shape-triangle"], ' +
+        '[data-test="hrr-quad-TL"], [data-test="hrr-quad-TR"], [data-test="hrr-quad-BL"], [data-test="hrr-quad-BR"], ' +
+        '#hrr-no-shape, #hrr-confirm'
+      )];
+      const rects = buttons.map((b) => b.getBoundingClientRect());
+      const menu = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
+      const overlap = !!(menu && rects.some((r) => r.left < menu.right && r.right > menu.left &&
+        r.top < menu.bottom && r.bottom > menu.top));
+      return {
+        overflowX: Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+        ),
+        buttons: rects.length,
+        minW: Math.min(...rects.map((r) => r.width)),
+        minH: Math.min(...rects.map((r) => r.height)),
+        overlap,
+        canvas: !!document.querySelector('[data-test="hrr-canvas"]'),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-390.png') });
+    check('HRR 390×844: overflowX ≤ 2, nút ký hiệu/góc ≥ 44×44, không bị menu che, artifact hrr-390.png',
+      hrrMobile.canvas && hrrMobile.overflowX <= 2 && hrrMobile.buttons === 9 &&
+      hrrMobile.minW >= 44 && hrrMobile.minH >= 44 && !hrrMobile.overlap,
+      `overflowX=${hrrMobile.overflowX}, buttons=${hrrMobile.buttons}, ` +
+      `min=${hrrMobile.minW.toFixed(1)}×${hrrMobile.minH.toFixed(1)}, overlap=${hrrMobile.overlap}`);
+
+    // 390×844: tới bảng Sàng lọc #7, chụp artifact và đo saturation ký hiệu.
+    const hrrMobileToScreening = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      let guard = 0;
+      while (m._currentPlate() && m._currentPlate().plate < 7 && guard < 10) {
+        const p = m._currentPlate();
+        if (!p.symbols.length) m._confirmPlate({ answers: [], no_shape: true });
+        else {
+          m._confirmPlate({
+            answers: p.symbols.map((s) => ({ shape: s.shape, quadrant: s.quadrant })),
+            no_shape: false,
+          });
+        }
+        guard++;
+      }
+      return { plate: m._currentPlate()?.plate, steps: guard };
+    });
+    await page.waitForTimeout(500);
+    const hrrMobileScreenSat = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const plate = m._currentPlate();
+      const canvas = document.querySelector('[data-test="hrr-canvas"]');
+      const g = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const px = g.getImageData(0, 0, W, H).data;
+      const pos = { TL: [-0.5, -0.5], TR: [0.5, -0.5], BL: [-0.5, 0.5], BR: [0.5, 0.5] };
+      const satOf = (i) => {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]);
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        return mx <= 0 ? 0 : (mx - mn) / mx;
+      };
+      const symbols = (plate?.symbols || []).map((s) => {
+        const [qx, qy] = pos[s.quadrant];
+        const cx = (qx + 1) / 2 * W;
+        const cy = (qy + 1) / 2 * H;
+        const r = 0.165 * (W / 2);
+        const r2 = r * r;
+        let maxSat = 0;
+        let saturated = 0;
+        for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(H, Math.ceil(cy + r)); y++) {
+          for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(W, Math.ceil(cx + r)); x++) {
+            const dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy > r2) continue;
+            const i = (y * W + x) * 4;
+            const sat = satOf(i);
+            if (sat > maxSat) maxSat = sat;
+            if (sat >= 0.30) saturated++;
+          }
+        }
+        return { shape: s.shape, quadrant: s.quadrant, maxSat, saturated };
+      });
+      return {
+        plate: plate?.plate,
+        symbols,
+        minMaxSat: symbols.length ? Math.min(...symbols.map((s) => s.maxSat)) : 0,
+        saturated: symbols.reduce((sum, s) => sum + s.saturated, 0),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-screening-390.png') });
+    check('HRR Sàng lọc #7 @390×844: ký hiệu có màu, saturation pixel ≥0.30 (artifact hrr-screening-390.png)',
+      hrrMobileToScreening.plate === 7 && hrrMobileScreenSat.plate === 7 &&
+      hrrMobileScreenSat.minMaxSat >= 0.30 && hrrMobileScreenSat.saturated > 30,
+      `plate=${hrrMobileScreenSat.plate}, minMaxSat=${hrrMobileScreenSat.minMaxSat.toFixed(3)}, ` +
+      `pixels≥0.30=${hrrMobileScreenSat.saturated}, ` +
+      `chi tiết=${hrrMobileScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
+
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
+    await page.evaluate(() => window.__displayManager.applyPreset('standard'));
 
     // ================================================================
     // ISHIHARA v2 — 7 ca theo SPEC-ISHIHARA.md mục 4.8

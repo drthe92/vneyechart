@@ -48,6 +48,7 @@
         'Lea Symbols House',
         'Lea Symbols Square',
         'Ishihara Color Test',
+        'HRR Color Vision (Screening)',
         'Pelli-Robson Contrast',
         'Duochrome Test',
         'JCC (Jackson Cross Cylinder)',
@@ -873,6 +874,38 @@ if (nmEl) nmEl.disabled = false;
             return isNaN(n) ? null : n;
         };
 
+        // HRR-Style (Sàng lọc sắc giác hình học) — đặt TRƯỚC nhánh D-15 để
+        // không bị regex 'sắc giác' chung bắt nhầm.
+        if (/hrr|sắc giác hrr/.test(type)) {
+            const od = String(find(['od', 'mắt phải']) || '');
+            const os = String(find(['os', 'mắt trái']) || '');
+            const asym = String(find(['bất đối xứng', 'asymmetry']) || '');
+            const rel = String(find(['độ tin cậy', 'reliability']) || '').toLowerCase();
+            const both = `${od} ${os}`;
+
+            let out;
+            if (/có|yes|⚠️/i.test(asym)) {
+                out = '⚠️ Bất đối xứng sắc giác giữa 2 mắt — gợi ý bệnh lý võng mạc / thần kinh thị giác mắc phải; ' +
+                    'cần kiểm tra RAPD, Red Desaturation, Amsler và OCT.';
+                const bits = [];
+                if (od) bits.push(`OD: ${od}`);
+                if (os) bits.push(`OS: ${os}`);
+                if (bits.length) out += ` (${bits.join(' · ')})`;
+            } else if (/nghi|bất thường|protan|deutan|tritan|hỗn hợp|không phân loại/i.test(both)) {
+                out = '⚠️ Nghi bất thường sắc giác trên bản HRR-Style — cần đối chiếu lâm sàng và làm Farnsworth D-15.';
+                const bits = [];
+                if (od) bits.push(`OD: ${od}`);
+                if (os) bits.push(`OS: ${os}`);
+                if (bits.length) out += ` (${bits.join(' · ')})`;
+            } else {
+                out = 'Sàng lọc HRR-Style trong giới hạn bình thường (demo hợp lệ, 6/6 bảng sàng lọc).';
+            }
+            if (/low|thấp/.test(rel)) {
+                out += ' (Độ tin cậy hiển thị thấp — cần kiểm tra lại dưới điều kiện chuẩn)';
+            }
+            return out;
+        }
+
         // Farnsworth–Munsell D-15 (khám sắc giác định lượng)
         if (/farnsworth|d-15|d15|sắc giác/.test(type)) {
             const cls = String(find(['phân loại', 'classification']) || '').toLowerCase();
@@ -1327,7 +1360,8 @@ if (nmEl) nmEl.disabled = false;
             'LogMAR Distance VA': 1, 'ETDRS Distance VA': 1, 'Snellen Chart': 1,
             'Auto Near VA': 2, 'Near LogMAR': 2, 'Near Lea Symbols': 2,
             'Auto Contrast E': 3, 'Retina Pelli-Robson': 3, 'Retina Contrast': 3,
-            'Auto Stereo Random Dot': 4, 'Worth 4 Dot': 4
+            'Auto Stereo Random Dot': 4, 'Worth 4 Dot': 4,
+            'HRR Color Vision (Screening)': 5,
         };
         const _clinicalRank = (r) => (r && CLINICAL_ORDER[r.test_type] != null) ? CLINICAL_ORDER[r.test_type] : 5;
         const orderedResults = examResults.slice().sort((a, b) => _clinicalRank(a) - _clinicalRank(b));

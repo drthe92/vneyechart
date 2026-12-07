@@ -27,6 +27,7 @@
             items: [
                 ["etdrs_va.html", "ETDRS: Đo thị lực nhìn xa (LogMAR)"],
                 ["ishihara_clinical_guide.html", "Sàng lọc Sắc giác (kiểu Ishihara)"],
+                ["hrr_color_vision.html", "Sắc giác HRR (HRR-Style) — Sàng lọc"],
                 ["m06_divergence.html", "Module 6: Mở rộng Phân kỳ (Base-In)"],
                 ["m13_convergence.html", "Module 13: Mở rộng Hội tụ (Base-Out)"],
                 ["okn_clinical_guide.html", "Nghiệm pháp OKN Test (Nhãn khoa Nhi & Thần kinh Nhãn khoa)"]
