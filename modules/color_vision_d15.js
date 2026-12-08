@@ -676,7 +676,7 @@ const colorVisionD15 = {
       <div class="d15-slots" data-test="d15-slots">
         <div class="d15-slot d15-slot-p" data-slot="P" data-test="d15-slot-p">
           <div class="d15-slot-cap">
-            <div class="d15-cap d15-cap-fixed" data-d15-cap="P" aria-label="Mảnh neo P"><span class="d15-anchor">P</span></div>
+            ${this._capHTML('P', { source: 'anchor', slot: null, anchor: true })}
           </div>
           <span class="d15-slot-label">Neo</span>
         </div>
@@ -698,12 +698,17 @@ const colorVisionD15 = {
     </div>`;
   },
 
-  _capHTML(capId, { source, slot }) {
+  _capHTML(capId, { source, slot, anchor = false }) {
     const cap = D15_BY_ID[capId];
     const selected = this._selected && this._selected.capId === capId
       && this._selected.source === source && this._selected.slot === slot;
-    const cls = `d15-cap${selected ? ' is-selected' : ''}`;
-    return `<div class="${cls}" data-d15-cap="${esc(capId)}" data-source="${source}"${slot ? ` data-slot="${slot}"` : ''} role="button" tabindex="0" aria-label="Mảnh màu D-15" style="background:${cap.srgb_hex}"></div>`;
+    const cls = `d15-cap${anchor ? ' d15-cap-fixed' : ''}${selected ? ' is-selected' : ''}`;
+    // Neo P dùng cùng nguồn màu D15_BY_ID với các mảnh khác (không hardcode hex rời).
+    const content = anchor ? '<span class="d15-anchor">P</span>' : '';
+    const a11y = anchor
+      ? 'aria-label="Mảnh neo P"'
+      : 'role="button" tabindex="0" aria-label="Mảnh màu D-15"';
+    return `<div class="${cls}" data-d15-cap="${esc(capId)}" data-source="${source}"${slot ? ` data-slot="${slot}"` : ''} ${a11y} style="background:${cap.srgb_hex}">${content}</div>`;
   },
 
   _wireTest() {

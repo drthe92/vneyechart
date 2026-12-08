@@ -842,7 +842,11 @@ if (nmEl) nmEl.disabled = false;
         if (!metrics || metrics === 'N/A') return 'N/A';
         if (typeof metrics === 'object') {
             return Object.entries(metrics)
-                .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(value)}`)
+                .map(([key, value]) => {
+                    // Blur = null (mốc "Không có Nhòe") hiển thị X thay vì ô trống.
+                    const display = (value === null && /blur/i.test(String(key))) ? 'X' : value;
+                    return `${escapeHtml(key)}: ${escapeHtml(display)}`;
+                })
                 .join('<br>');
         }
         return escapeHtml(metrics);
@@ -1119,6 +1123,103 @@ if (nmEl) nmEl.disabled = false;
             return `⚠️ Có ${distort} ô méo hình và ${scotoma} ô ám điểm — cần đánh giá hoàng điểm`;
         }
 
+        // Hợp thị động (Dynamic Fusional Vergence) tại 40 cm — BI/BO.
+        // Tham chiếu Morgan (1944) / Scheiman & Wick: BI 13/21/13, BO 17/21/11;
+        // ngưỡng CITT cho PFV: BO Blur/Break < 15Δ; Sheard: dự trữ ≥ 2 × phoria.
+        if (/dynamic_fusional_vergence|dynamic fusional|hợp thị động/.test(type)) {
+            const numLoose = (v) => {
+                if (v === null || v === undefined) return null;
+                const match = String(v).match(/-?\d+(?:[.,]\d+)?/);
+                return match ? parseFloat(match[0].replace(',', '.')) : null;
+            };
+            const isCapped = (v) => /^\s*>/.test(String(v == null ? '' : v));
+            const dirRaw = String(find(['hướng đo', 'direction']) || result.direction || '').toUpperCase();
+            const dir = dirRaw.includes('BO') ? 'BO' : (dirRaw.includes('BI') ? 'BI' : '');
+            const blurRaw = find(['blur', 'nhòe']);
+            const breakRaw = find(['break', 'vỡ', 'tách']);
+            const recoveryRaw = find(['recovery', 'phục hồi']);
+            const blur = numLoose(blurRaw);
+            const brk = numLoose(breakRaw);
+            const rec = numLoose(recoveryRaw);
+            const blurIsX = blurRaw !== null && blurRaw !== undefined &&
+                String(blurRaw).trim().toUpperCase() === 'X';
+
+            if (brk === null && rec === null) return 'Chưa đủ dữ liệu để nhận định (thiếu Break/Recovery)';
+
+            const dirLabel = dir === 'BO' ? 'BO (PFV — quy tụ)'
+                : (dir === 'BI' ? 'BI (NFV — phân kỳ)' : 'Hợp thị động');
+            const blurText = (blurIsX || blur === null) ? 'X' : `${blur}`;
+            const head = `${dirLabel}: ${blurText}/${brk !== null ? brk : '—'}/${rec !== null ? rec : '—'}Δ`;
+            const notes = [];
+            let abnormal = false;
+
+            if (dir === 'BO') {
+                const reserve = blur !== null ? blur : brk;
+                if (reserve !== null && reserve < 15) {
+                    abnormal = true;
+                    notes.push(`dự trữ quy tụ ${blur !== null ? 'Blur' : 'Break'} < 15Δ — gợi ý giảm PFV (đối chiếu CITT/Sheard)`);
+                }
+            } else if (dir === 'BI') {
+                if (brk !== null && brk < 13) {
+                    abnormal = true;
+                    notes.push('Break < 13Δ — dưới ngưỡng tham chiếu NFV (Scheiman & Wick)');
+                } else if (brk !== null && brk < 17) {
+                    notes.push('Break 13–16Δ — giới hạn dưới ±1 SD Morgan (17–25Δ), theo dõi');
+                }
+            }
+
+            if (rec !== null) {
+                const lowRec = dir === 'BO' ? 7 : 8;
+                const wideGap = brk !== null && (brk - rec) > 10;
+                const lowRatio = brk !== null && brk > 0 && rec < brk / 2;
+                if (rec < lowRec || wideGap || lowRatio) {
+                    abnormal = true;
+                    notes.push('phục hồi kém (Rec thấp hoặc Break−Rec > 10Δ)');
+                }
+            }
+
+            const phoria = numLoose(find(['phoria', 'lác ẩn', 'esophoria', 'exophoria']));
+            const reserveForSheard = blur !== null ? blur : brk;
+            if (phoria !== null && reserveForSheard !== null) {
+                if (reserveForSheard < 2 * Math.abs(phoria)) {
+                    abnormal = true;
+                    notes.push(`không đạt Sheard (dự trữ ${reserveForSheard}Δ < 2 × phoria ${Math.abs(phoria)}Δ)`);
+                } else {
+                    notes.push(`đạt Sheard (dự trữ ${reserveForSheard}Δ ≥ 2 × phoria ${Math.abs(phoria)}Δ)`);
+                }
+            } else {
+                notes.push('Sheard: cần phoria gần (Schober/cover test) để đối chiếu');
+            }
+
+            // Biên độ tổng Break = BI Break + BO Break (nếu phiên hiện tại có hướng kia).
+            try {
+                const all = Array.isArray(window.__currentExam?.results) ? window.__currentExam.results : [];
+                const other = all.find((r) => {
+                    if (!r || r === result) return false;
+                    if (!/dynamic_fusional_vergence|dynamic fusional|hợp thị động/i.test(String(r.test_type || ''))) return false;
+                    const otherDir = String(
+                        (r.clinical_metrics && (r.clinical_metrics['Hướng đo'] || r.clinical_metrics['direction'])) ||
+                        r.direction || ''
+                    ).toUpperCase();
+                    return dir && otherDir.includes(dir === 'BO' ? 'BI' : 'BO');
+                });
+                const otherBreak = other ? numLoose(other.clinical_metrics && other.clinical_metrics.break) : null;
+                if (otherBreak !== null && brk !== null) {
+                    const total = otherBreak + brk;
+                    if (total < 30) notes.push(`biên độ tổng Break ${total}Δ < 30Δ — gợi ý hẹp`);
+                    else if (total < 35) notes.push(`biên độ tổng Break ${total}Δ (30–34Δ) — giới hạn dưới`);
+                    else notes.push(`biên độ tổng Break ${total}Δ`);
+                }
+            } catch (e) { /* không chặn báo cáo */ }
+
+            // Ghi chú khi giá trị đã chạm trần hình học "> XΔ" (không kết luận thấp giả).
+            if (isCapped(blurRaw) || isCapped(breakRaw) || isCapped(recoveryRaw)) {
+                notes.push('giá trị "> XΔ" là giới hạn màn hình, không phải giá trị lâm sàng đầy đủ');
+            }
+
+            return `${abnormal ? '⚠️ ' : '✅ '}${head}${notes.length ? ' — ' + notes.join('; ') : ''}`;
+        }
+
         // Schober heterophoria
         if (/schober/.test(type)) {
             const vals = Object.entries(metrics)
@@ -1187,11 +1288,14 @@ if (nmEl) nmEl.disabled = false;
             StereoAnaglyphRefresh();
         }
 
-        // Dynamic Vergence: check if layers exist
-        const redLayer = document.getElementById('dv-red-layer');
-        const cyanLayer = document.getElementById('dv-cyan-layer');
-        if (redLayer && cyanLayer && typeof DynamicVergenceRefresh === 'function') {
-            DynamicVergenceRefresh();
+        // Dynamic Vergence: cập nhật màu 2 lớp anaglyph theo cài đặt mới.
+        const dvSidebar = document.getElementById('dv-sidebar');
+        if (dvSidebar) {
+            const dvMod = (typeof window.__getTestModule === 'function')
+                ? window.__getTestModule('dynamic-vergence') : null;
+            if (dvMod && typeof dvMod.refreshColors === 'function') {
+                dvMod.refreshColors();
+            }
         }
 
         // Dynamic Fixation: check if fixation container exists
@@ -1643,12 +1747,13 @@ if (nmEl) nmEl.disabled = false;
             }
         }
 
-        // Check for Dynamic Vergence
-        const dvContainer = document.getElementById('dynamic-vergence-container');
-        if (dvContainer && dvContainer.offsetParent !== null) {
-            if (window.DynamicVergence && window.DynamicVergence.prototype?.saveResults) {
-                window.DynamicVergence.prototype.saveResults.call(window.DynamicVergenceInstance);
-                return true;
+        // Check for Dynamic Vergence (module thật: #dv-sidebar + saveResults)
+        const dvSidebar = document.getElementById('dv-sidebar');
+        if (dvSidebar && dvSidebar.isConnected) {
+            const dvMod = (typeof window.__getTestModule === 'function')
+                ? window.__getTestModule('dynamic-vergence') : null;
+            if (dvMod && typeof dvMod.saveResults === 'function') {
+                return dvMod.saveResults() === true;
             }
         }
 
@@ -1756,7 +1861,8 @@ if (nmEl) nmEl.disabled = false;
     function setupVisionTestListener() {
         window.addEventListener('visionTestCompleted', function(event) {
             if (!window.__currentExam) {
-                console.warn('No active exam session');
+                // Không lưu âm thầm: báo rõ cho KTV (module đã giữ số đo để lưu lại).
+                showToast('Chưa mở phiên khám — kết quả chưa được lưu. Hãy bấm "Bắt đầu khám" rồi lưu lại.');
                 return;
             }
 
@@ -3046,6 +3152,91 @@ if (nmEl) nmEl.disabled = false;
 
     // ===== EXPORT CSV FUNCTION =====
     /**
+     * Build CSV text from exam history (tách khỏi download để kiểm thử được).
+     * @param {Array} history
+     * @returns {string}
+     */
+    function buildHistoryCSV(history) {
+        // Initialize CSV content with UTF-8 BOM and header row
+        var csvContent = "\uFEFF" + "Ngày Khám,Tên Bệnh Nhân,Năm sinh (Tuổi),Kết Quả Lâm Sàng\n";
+
+        // Helper to escape cell values for CSV safety
+        function escapeCell(value) {
+            if (value === null || value === undefined) {
+                return '';
+            }
+            var str = String(value);
+            if (str.indexOf(',') !== -1 || str.indexOf('"') !== -1 || str.indexOf('\n') !== -1) {
+                return '"' + str.replace(/"/g, '""') + '"';
+            }
+            return str;
+        }
+
+        // Process each exam record
+        var i, exam, result, idx, testName, metrics, resultParts, clinicalResults, formattedDate, patientName, patientAge, row;
+
+        for (i = 0; i < history.length; i++) {
+            exam = history[i];
+
+            // Format date
+            formattedDate = formatHistoryDate(exam.startTime);
+
+            // Patient info
+            patientName = exam.patientName || 'N/A';
+            const patientYOB = exam.patientYOB || 'N/A';
+            const patientAgeValue = exam.patientAge || 'N/A';
+            // Combine YOB and age for display: "1990 (36 tuổi)"
+            patientAge = (patientYOB !== 'N/A' && patientAgeValue !== 'N/A')
+                ? patientYOB + ' (' + patientAgeValue + ' tuổi)'
+                : patientYOB;
+
+            // Flatten clinical results
+            clinicalResults = 'N/A';
+            if (exam.results && exam.results.length > 0) {
+                resultParts = [];
+                for (idx = 0; idx < exam.results.length; idx++) {
+                    result = exam.results[idx];
+                    testName = result.test_type || ('Test ' + (idx + 1));
+                    metrics = result.clinical_metrics || {};
+
+                    if (typeof metrics === 'object' && Object.keys(metrics).length > 0) {
+                        var metricEntries = Object.entries(metrics);
+                        var metricsStr = '';
+                        var m;
+                        for (m = 0; m < metricEntries.length; m++) {
+                            if (m > 0) metricsStr += ', ';
+                            var metricValue = metricEntries[m][1];
+                            // Blur = null (Không có Nhòe) hiển thị X thay vì "null".
+                            if (metricValue === null && /blur/i.test(String(metricEntries[m][0]))) {
+                                metricValue = 'X';
+                            }
+                            metricsStr += metricEntries[m][0] + ': ' + metricValue;
+                        }
+                        resultParts.push('[' + testName + '] ' + metricsStr);
+                    } else if (typeof metrics === 'string' && metrics !== 'N/A') {
+                        resultParts.push('[' + testName + '] ' + metrics);
+                    } else {
+                        resultParts.push('[' + testName + ']');
+                    }
+                }
+                clinicalResults = resultParts.join(' | ');
+            }
+
+            // Build CSV row
+            row = [
+                escapeCell(formattedDate),
+                escapeCell(patientName),
+                escapeCell(patientAge),
+                escapeCell(clinicalResults)
+            ].join(',');
+
+            csvContent += row + '\n';
+        }
+
+        return csvContent;
+    }
+
+    /**
      * Export exam history to CSV file with UTF-8 BOM for Excel compatibility
      */
     function exportHistoryToCSV() {
@@ -3058,76 +3249,7 @@ if (nmEl) nmEl.disabled = false;
                 return;
             }
 
-            // Initialize CSV content with UTF-8 BOM and header row
-            var csvContent = "\uFEFF" + "Ngày Khám,Tên Bệnh Nhân,Năm sinh (Tuổi),Kết Quả Lâm Sàng\n";
-
-            // Process each exam record
-            var i, exam, result, idx, testName, metrics, resultParts, clinicalResults, formattedDate, patientName, patientAge, row;
-            
-            for (i = 0; i < history.length; i++) {
-                exam = history[i];
-
-                // Helper to escape cell values for CSV safety
-                function escapeCell(value) {
-                    if (value === null || value === undefined) {
-                        return '';
-                    }
-                    var str = String(value);
-                    if (str.indexOf(',') !== -1 || str.indexOf('"') !== -1 || str.indexOf('\n') !== -1) {
-                        return '"' + str.replace(/"/g, '""') + '"';
-                    }
-                    return str;
-                }
-
-                // Format date
-                formattedDate = formatHistoryDate(exam.startTime);
-
-                // Patient info
-                patientName = exam.patientName || 'N/A';
-                const patientYOB = exam.patientYOB || 'N/A';
-                const patientAge = exam.patientAge || 'N/A';
-                // Combine YOB and age for display: "1990 (36 tuổi)"
-                patientAge = (patientYOB !== 'N/A' && patientAge !== 'N/A')
-                    ? patientYOB + ' (' + patientAge + ' tuổi)'
-                    : patientYOB;
-
-                // Flatten clinical results
-                clinicalResults = 'N/A';
-                if (exam.results && exam.results.length > 0) {
-                    resultParts = [];
-                    for (idx = 0; idx < exam.results.length; idx++) {
-                        result = exam.results[idx];
-                        testName = result.test_type || ('Test ' + (idx + 1));
-                        metrics = result.clinical_metrics || {};
-
-                        if (typeof metrics === 'object' && Object.keys(metrics).length > 0) {
-                            var metricEntries = Object.entries(metrics);
-                            var metricsStr = '';
-                            var m;
-                            for (m = 0; m < metricEntries.length; m++) {
-                                if (m > 0) metricsStr += ', ';
-                                metricsStr += metricEntries[m][0] + ': ' + metricEntries[m][1];
-                            }
-                            resultParts.push('[' + testName + '] ' + metricsStr);
-                        } else if (typeof metrics === 'string' && metrics !== 'N/A') {
-                            resultParts.push('[' + testName + '] ' + metrics);
-                        } else {
-                            resultParts.push('[' + testName + ']');
-                        }
-                    }
-                    clinicalResults = resultParts.join(' | ');
-                }
-
-                // Build CSV row
-                row = [
-                    escapeCell(formattedDate),
-                    escapeCell(patientName),
-                    escapeCell(patientAge),
-                    escapeCell(clinicalResults)
-                ].join(',');
-
-                csvContent += row + '\n';
-            }
+            var csvContent = buildHistoryCSV(history);
 
             // Create Blob with UTF-8 encoding
             var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -4558,6 +4680,17 @@ document.addEventListener('click', function(e) {
         getCurrentExam() {
             return window.__currentExam;
         },
+
+        /**
+         * Read-only: dựng HTML báo cáo (dùng cho kiểm thử / tích hợp ngoài).
+         */
+        generateReportHTML: (isPrintMode = false, examData = null) =>
+            generateReportHTML(isPrintMode, examData),
+
+        /**
+         * Read-only: dựng nội dung CSV từ lịch sử (không tải file).
+         */
+        buildHistoryCSV: (history) => buildHistoryCSV(Array.isArray(history) ? history : []),
 
         /**
          * Nhận định lâm sàng tham chiếu (read-only) cho một kết quả test.

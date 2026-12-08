@@ -975,13 +975,56 @@ async function dismissCalibrationGate(page) {
     const dvNear = await page.evaluate(() => {
       const cal = window.__calibrator;
       const mod = window.__getTestModule('dynamic-vergence');
+      const sidebar = document.getElementById('dv-sidebar');
+      const red = mod && mod._redLayer;
+      const cyan = mod && mod._cyanLayer;
+      const marker = (sel) => getComputedStyle(document.querySelector(sel)).borderLeftColor;
       return {
         active: cal.distanceM,
-        rendered: !!mod && !!document.getElementById('dv-sidebar'),
-        sidebar: (document.getElementById('dv-sidebar')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        rendered: !!mod && !!sidebar,
+        sidebar: (sidebar?.textContent || '').replace(/\s+/g, ' ').trim(),
         chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        direction: mod ? mod._direction : null,
+        toggleText: (document.getElementById('btn-toggle-dir')?.textContent || '').trim(),
+        pxPerMm: cal.pxPerMm,
+        redFont: red ? parseFloat(getComputedStyle(red).fontSize) : NaN,
+        cyanFont: cyan ? parseFloat(getComputedStyle(cyan).fontSize) : NaN,
+        redGap: red ? parseFloat(getComputedStyle(red).gap) : NaN,
+        menuGroup: document.querySelector('[data-test="dynamic-vergence"]')?.dataset.group,
+        sidebarClass: sidebar ? sidebar.className : '',
+        sidebarInlineBackground: sidebar ? sidebar.style.background : 'inline-ok',
+        markers: [marker('[data-test="dv-result-blur"]'), marker('[data-test="dv-result-break"]'), marker('[data-test="dv-result-recovery"]')],
+        blurHint: (document.querySelector('[data-test="dv-result-blur"] .dv-result__hint')?.textContent || '').trim(),
+        eyewear: (document.querySelector('.dv-eyewear')?.textContent || '').trim(),
       };
     });
+    const dvExpectedFont = 0.87 * dvNear.pxPerMm;
+    check('Dynamic vergence: mở bài mặc định đo BI (nút + HUD đúng BI trước BO)',
+      dvNear.rendered && dvNear.direction === 'BI' && /Đáy Trong \(BI\)/.test(dvNear.toggleText),
+      `direction=${dvNear.direction}, toggle="${dvNear.toggleText}"`);
+    check('Dynamic vergence: cỡ mục tiêu 20/30 = 0,87mm theo pxPerMm (không còn 100px hardcode)',
+      Number.isFinite(dvNear.redFont) && Number.isFinite(dvNear.cyanFont) &&
+      Math.abs(dvNear.redFont - dvExpectedFont) < 0.01 &&
+      Math.abs(dvNear.cyanFont - dvExpectedFont) < 0.01 &&
+      Math.abs(dvNear.redFont / dvNear.pxPerMm - 0.87) < 0.005 &&
+      Math.abs(dvNear.redGap - dvExpectedFont * 0.3) < 0.02 &&
+      dvNear.redFont < 10,
+      `font=${dvNear.redFont}px/${dvNear.cyanFont}px (expected ${dvExpectedFont.toFixed(3)}px @ ${dvNear.pxPerMm}px/mm), gap=${dvNear.redGap}px, heightMm=${(dvNear.redFont / dvNear.pxPerMm).toFixed(3)}`);
+    check('Dynamic vergence: menu item nằm trong nhóm binocular (không còn pediatric)',
+      dvNear.menuGroup === 'binocular',
+      `group=${dvNear.menuGroup}`);
+    check('Dynamic vergence: HUD dùng class/token app, 3 mốc Nhòe/Vỡ/Gộp vẫn phân biệt rõ',
+      /dv-sidebar/.test(dvNear.sidebarClass) && !dvNear.sidebarInlineBackground &&
+      dvNear.markers[0] === 'rgb(217, 119, 6)' &&
+      dvNear.markers[1] === 'rgb(220, 38, 38)' &&
+      dvNear.markers[2] === 'rgb(5, 150, 105)',
+      `class="${dvNear.sidebarClass}", inlineBg="${dvNear.sidebarInlineBackground}", markers=${dvNear.markers.join(' / ')}`);
+    check('Dynamic vergence: chú thích Blur đúng sinh lý + nhắc ĐỎ MẮT PHẢI / XANH MẮT TRÁI',
+      /vượt giới hạn hợp thị thuần/.test(dvNear.blurHint) &&
+      /bắt đầu huy động điều tiết/.test(dvNear.blurHint) &&
+      /vẫn giữ đơn thị/.test(dvNear.blurHint) &&
+      /ĐỎ MẮT PHẢI/.test(dvNear.eyewear) && /XANH MẮT TRÁI/.test(dvNear.eyewear),
+      `hint="${dvNear.blurHint.slice(0, 90)}...", eyewear="${dvNear.eyewear}"`);
     check('Dynamic vergence distance: mở Hợp thị động → distanceM = 0.4m (Nhìn Gần)',
       Math.abs(dvNear.active - 0.4) < 1e-6 && dvNear.rendered,
       `active=${dvNear.active}m, rendered=${dvNear.rendered}`);
@@ -1013,9 +1056,103 @@ async function dismissCalibrationGate(page) {
       Math.abs(dvPrism.totalMm - 40) < 0.01 && dvPrism.totalMm < 100 &&
       dvPrism.prismLabel === '10Δ',
       `distance=${dvPrism.active}m, translate=${dvPrism.redX}/${dvPrism.cyanX}px, pxPerMm=${dvPrism.pxPerMm}, deviation=${dvPrism.totalMm?.toFixed(2)}mm, label=${dvPrism.prismLabel}`);
+
+    const dvFallback = await page.evaluate(() => {
+      const cal = window.__calibrator;
+      const mod = window.__getTestModule('dynamic-vergence');
+      const saved = cal.distanceM;
+      cal.distanceM = 0;
+      mod._currentPrism = 10;
+      const used = mod._getDistanceM();
+      const offset = mod._calcChannelOffset();
+      const expected = (10 * 10 * 0.4 * cal.pxPerMm) / 2;
+      cal.distanceM = saved;
+      return { used, offset, expected, pxPerMm: cal.pxPerMm };
+    });
+    check('Dynamic vergence distance: calibrator chưa sẵn sàng → fallback 0.4m (không phải 1.0m)',
+      Math.abs(dvFallback.used - 0.4) < 1e-9 &&
+      Math.abs(dvFallback.offset - dvFallback.expected) < 0.01 &&
+      dvFallback.offset < 100,
+      `used=${dvFallback.used}m, offset=${dvFallback.offset?.toFixed(2)}px, expected(0.4m)=${dvFallback.expected?.toFixed(2)}px, pxPerMm=${dvFallback.pxPerMm}`);
     check('Dynamic vergence distance: chip "Đo tại" hiển thị cự ly gần 0.4m',
       /Đo tại:\s*0\.4\s*m/.test(dvNear.chip),
       `chip="${dvNear.chip}"`);
+
+    // ================================================================
+    // Trần lăng kính theo vùng vẽ thực tế + ẩn/hiện sidebar (1920/390)
+    // ================================================================
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(500);
+    const dvMax1920 = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-1920.png') });
+    const dvMax1920Hidden = await page.evaluate(() => {
+      document.getElementById('dv-toggle-sidebar').click();
+      return { hidden: window.__getTestModule('dynamic-vergence')._sidebarHidden };
+    });
+    await page.waitForTimeout(350);
+    const dvMax1920HiddenMetrics = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+    });
+    await page.evaluate(() => document.getElementById('dv-toggle-sidebar').click());
+    await page.waitForTimeout(350);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    const dvMax390 = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-sidebar-390.png') });
+    const dvCap390 = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._resetTest();
+      mod._adjustPrism(9999);
+      const hud = (document.getElementById('dv-prism-val')?.textContent || '').trim();
+      mod._recordStep();
+      return {
+        max: mod._calcMaxPrism(),
+        hud,
+        recorded: mod._results.blur,
+        hudBlur: (document.getElementById('dv-res-blur')?.textContent || '').trim(),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-cap-390.png') });
+    const dvMax390Hidden = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._resetTest();
+      document.getElementById('dv-toggle-sidebar').click();
+      return { hidden: mod._sidebarHidden };
+    });
+    await page.waitForTimeout(350);
+    const dvMax390HiddenMetrics = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-390.png') });
+
+    check('Dynamic vergence: trần prism theo vùng vẽ thực tế (1920/390), ẩn HUD mở rộng vùng đo',
+      dvMax1920.max > 0 && dvMax1920Hidden.hidden === true &&
+      dvMax1920HiddenMetrics.max > dvMax1920.max &&
+      dvMax390.max >= 0 && dvMax390Hidden.hidden === true &&
+      dvMax390HiddenMetrics.max > dvMax390.max,
+      `1920: ${dvMax1920.max}Δ (${dvMax1920.width}px) → ẩn ${dvMax1920HiddenMetrics.max}Δ (${dvMax1920HiddenMetrics.width}px); ` +
+      `390: ${dvMax390.max}Δ (${dvMax390.width}px) → ẩn ${dvMax390HiddenMetrics.max}Δ (${dvMax390HiddenMetrics.width}px)`);
+    check('Dynamic vergence: chạm trần màn hình → HUD và kết quả ghi "> XΔ"',
+      dvCap390.max > 0 && /^> \d+Δ$/.test(dvCap390.hud) &&
+      String(dvCap390.recorded) === dvCap390.hud && dvCap390.hudBlur === dvCap390.hud,
+      `trần=${dvCap390.max}Δ, HUD="${dvCap390.hud}", recorded="${dvCap390.recorded}", HUD blur="${dvCap390.hudBlur}"`);
+
+    await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._resetTest();
+      if (mod._sidebarHidden) mod._toggleSidebar();
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(500);
 
     const dvEmr = await page.evaluate(() => {
       window.__dvCaps = [];
@@ -1034,12 +1171,241 @@ async function dismissCalibrationGate(page) {
       return window.__dvCaps[0] || null;
     });
     const dvSavedDistance = dvEmr?.clinical_metrics?.['Khoảng cách (m)'];
-    check('Dynamic vergence distance: payload EMR Dynamic_Fusional_Vergence ghi cự ly Nhìn Gần 0.4m (không phải 4m)',
+    check('Dynamic vergence distance: payload EMR ghi cự ly 0.4m + hướng BO trong clinical_metrics (giữ direction ngoài)',
       !!dvEmr && Number(dvSavedDistance) === 0.4 &&
       dvEmr.direction === 'BO' &&
+      dvEmr.clinical_metrics?.['Hướng đo'] === 'BO' &&
       dvEmr.clinical_metrics?.break === 12 &&
       dvEmr.clinical_metrics?.recovery === 11,
       `test_type=${dvEmr?.test_type}, distance=${dvSavedDistance}m, direction=${dvEmr?.direction}, metrics=${JSON.stringify(dvEmr?.clinical_metrics || {})}`);
+
+    // Đổi hướng phải reset sạch số đo cũ (không trộn BI/BO).
+    const dvReset = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._direction = 'BO';
+      mod._currentPrism = 7;
+      mod._updateLayers();
+      mod._updateHUD();
+      mod._recordStep(); // blur = 7
+      const before = { step: mod._stepIndex, results: JSON.parse(JSON.stringify(mod._results)) };
+      mod._toggleDirection();
+      return {
+        before,
+        direction: mod._direction,
+        step: mod._stepIndex,
+        prism: mod._currentPrism,
+        results: JSON.parse(JSON.stringify(mod._results)),
+        hud: ['dv-res-blur', 'dv-res-break', 'dv-res-recovery']
+          .map((id) => (document.getElementById(id)?.textContent || '').trim()),
+        saveDisplay: document.getElementById('dv-save-btn')?.style.display,
+        toggleText: (document.getElementById('btn-toggle-dir')?.textContent || '').trim(),
+      };
+    });
+    check('Dynamic vergence: đổi hướng [Space] reset prism + 3 mốc + HUD về "--"',
+      dvReset.before.step === 1 && dvReset.before.results.blur === 7 &&
+      dvReset.direction === 'BI' && dvReset.step === 0 && dvReset.prism === 0 &&
+      Object.keys(dvReset.results).length === 0 &&
+      dvReset.hud.every((v) => v === '--') && dvReset.saveDisplay === 'none' &&
+      /Đáy Trong \(BI\)/.test(dvReset.toggleText),
+      `before=${JSON.stringify(dvReset.before)} → dir=${dvReset.direction}, step=${dvReset.step}, prism=${dvReset.prism}, hud=${dvReset.hud.join('/')}, toggle="${dvReset.toggleText}"`);
+
+    // Lưu lượt BI để báo cáo/CSV có đủ 2 dòng BO + BI.
+    const dvBi = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._direction = 'BI';
+      mod._currentPrism = 0;
+      mod._results = { blur: 9, break: 20, recovery: 12 };
+      mod._stepIndex = 3;
+      mod._updateHUD();
+      mod._dispatchResult();
+      return (window.__dvCaps || [])[(window.__dvCaps || []).length - 1] || null;
+    });
+    check('Dynamic vergence: lượt BI lưu đúng Hướng đo=BI trong clinical_metrics',
+      !!dvBi && dvBi.direction === 'BI' && dvBi.clinical_metrics?.['Hướng đo'] === 'BI' &&
+      dvBi.clinical_metrics?.break === 20,
+      `direction=${dvBi?.direction}, metrics=${JSON.stringify(dvBi?.clinical_metrics || {})}`);
+
+    const dvReport = await page.evaluate(() => {
+      const results = (window.__currentExam?.results || [])
+        .filter((r) => r && r.test_type === 'Dynamic_Fusional_Vergence');
+      const exam = {
+        patientName: 'Smoke', patientYOB: '1990', patientAge: 36,
+        startTime: (results[0]?.timestamp || Date.now()) - 1000,
+        results, therapy_records: [],
+      };
+      const html = window.examSessionManager.generateReportHTML(false, exam);
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      return {
+        count: results.length,
+        htmlBO: /Hướng đo:\s*BO/.test(html),
+        htmlBI: /Hướng đo:\s*BI/.test(html),
+        csvBO: /Hướng đo:\s*BO/.test(csv),
+        csvBI: /Hướng đo:\s*BI/.test(csv),
+        csvText: csv.replace(/\s+/g, ' ').slice(-260),
+      };
+    });
+    check('Dynamic vergence: báo cáo HTML + CSV in rõ hướng từng dòng (BO và BI)',
+      dvReport.count >= 2 && dvReport.htmlBO && dvReport.htmlBI && dvReport.csvBO && dvReport.csvBI,
+      `results=${dvReport.count}, html(BO/BI)=${dvReport.htmlBO}/${dvReport.htmlBI}, csv(BO/BI)=${dvReport.csvBO}/${dvReport.csvBI}, csv="${dvReport.csvText}"`);
+
+    const dvInterp = await page.evaluate(() => {
+      const fn = (m) => window.examSessionManager.getClinicalInterpretation({
+        test_type: 'Dynamic_Fusional_Vergence', clinical_metrics: m,
+      });
+      return {
+        boLow: fn({ 'Hướng đo': 'BO', blur: 8, break: 12, recovery: 5 }),
+        biNormal: fn({ 'Hướng đo': 'BI', blur: null, break: 20, recovery: 12 }),
+        boNormal: fn({ 'Hướng đo': 'BO', blur: 16, break: 24, recovery: 14 }),
+      };
+    });
+    check('Dynamic vergence: nhận định lâm sàng BO/BI theo Morgan–Scheiman (không còn "—")',
+      dvInterp.boLow !== '—' && /BO/.test(dvInterp.boLow) && /⚠️/.test(dvInterp.boLow) && /15Δ/.test(dvInterp.boLow) &&
+      dvInterp.biNormal !== '—' && /BI/.test(dvInterp.biNormal) && /X\/20\/12Δ/.test(dvInterp.biNormal) &&
+      /✅/.test(dvInterp.boNormal) && /Sheard/.test(dvInterp.boNormal),
+      `BO thấp="${dvInterp.boLow.slice(0, 110)}", BI="${dvInterp.biNormal.slice(0, 110)}", BO thường="${dvInterp.boNormal.slice(0, 80)}"`);
+
+    // Skip Blur (X) + cảnh báo logic Blur>Break / Recovery>Break.
+    const dvSkipWarn = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      const toastText = () => (document.getElementById('global-toast-container')?.textContent || '').replace(/\s+/g, ' ').trim();
+      const clearToast = () => {
+        const box = document.getElementById('global-toast-container');
+        if (box) box.innerHTML = '';
+      };
+
+      mod._resetTest();
+      mod._skipBlur();
+      const skip = {
+        blur: mod._results.blur,
+        blurText: (document.getElementById('dv-res-blur')?.textContent || '').trim(),
+        step: mod._stepIndex,
+        skipHidden: document.getElementById('dv-skip-blur-btn')?.hidden,
+      };
+
+      mod._resetTest();
+      clearToast();
+      mod._currentPrism = 12; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 10; mod._updateHUD(); mod._recordStep();
+      const blurBreakToast = toastText();
+
+      mod._resetTest();
+      clearToast();
+      mod._currentPrism = 5; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 10; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 15; mod._updateHUD(); mod._recordStep();
+      const recBreakToast = toastText();
+
+      mod._resetTest();
+      return { skip, blurBreakToast, recBreakToast };
+    });
+    check('Dynamic vergence: bỏ qua Blur bằng nút/phím X → blur=null, HUD "X"',
+      dvSkipWarn.skip.blur === null && dvSkipWarn.skip.blurText === 'X' &&
+      dvSkipWarn.skip.step === 1 && dvSkipWarn.skip.skipHidden === true,
+      `blur=${dvSkipWarn.skip.blur}, HUD="${dvSkipWarn.skip.blurText}", step=${dvSkipWarn.skip.step}, skipHidden=${dvSkipWarn.skip.skipHidden}`);
+    check('Dynamic vergence: cảnh báo (không chặn) khi Blur>Break hoặc Recovery>Break',
+      /Nhòe/.test(dvSkipWarn.blurBreakToast) && /Vỡ/.test(dvSkipWarn.blurBreakToast) &&
+      /Phục Hồi/.test(dvSkipWarn.recBreakToast) && /Vỡ/.test(dvSkipWarn.recBreakToast),
+      `Blur>Break="${dvSkipWarn.blurBreakToast.slice(0, 100)}", Rec>Break="${dvSkipWarn.recBreakToast.slice(0, 100)}"`);
+
+    // Chưa mở phiên khám: toast cảnh báo + GIỮ số đo để lưu lại.
+    const dvNoExam = await page.evaluate(() => {
+      const savedExam = window.__currentExam;
+      const mod = window.__getTestModule('dynamic-vergence');
+      const clearToast = () => {
+        const box = document.getElementById('global-toast-container');
+        if (box) box.innerHTML = '';
+      };
+
+      clearToast();
+      window.__currentExam = null;
+      mod._resetTest();
+      mod._direction = 'BO';
+      mod._results = { blur: 8, break: 12, recovery: 9 };
+      mod._stepIndex = 3;
+      mod._updateHUD();
+      const ret = mod._dispatchResult();
+      const out = {
+        ret,
+        step: mod._stepIndex,
+        results: JSON.parse(JSON.stringify(mod._results)),
+        saveDisplay: document.getElementById('dv-save-btn')?.style.display,
+        toast: (document.getElementById('global-toast-container')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+      window.__currentExam = savedExam;
+      return out;
+    });
+    check('Dynamic vergence: lưu khi chưa mở phiên → toast rõ + KHÔNG xóa số đo',
+      dvNoExam.ret === false && dvNoExam.step === 3 &&
+      dvNoExam.results.blur === 8 && dvNoExam.results.break === 12 &&
+      dvNoExam.saveDisplay === 'block' &&
+      /Chưa mở phiên khám/.test(dvNoExam.toast) && /giữ/.test(dvNoExam.toast),
+      `ret=${dvNoExam.ret}, step=${dvNoExam.step}, results=${JSON.stringify(dvNoExam.results)}, toast="${dvNoExam.toast.slice(0, 120)}"`);
+
+    const dvRetry = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      window.__dvCaps = [];
+      const ok = mod.saveResults();
+      const cap = (window.__dvCaps || [])[0] || null;
+      return {
+        ok, cap,
+        step: mod._stepIndex,
+        results: JSON.parse(JSON.stringify(mod._results)),
+      };
+    });
+    check('Dynamic vergence: mở phiên rồi lưu lại → lưu đủ số đo đã giữ và reset',
+      dvRetry.ok === true && dvRetry.cap?.clinical_metrics?.blur === 8 &&
+      dvRetry.cap?.clinical_metrics?.break === 12 && dvRetry.cap?.clinical_metrics?.['Hướng đo'] === 'BO' &&
+      dvRetry.step === 0 && Object.keys(dvRetry.results).length === 0,
+      `ok=${dvRetry.ok}, metrics=${JSON.stringify(dvRetry.cap?.clinical_metrics || {})}, step=${dvRetry.step}`);
+
+    // Hook tích hợp thật: refreshTestViews không còn tìm #dv-red-layer/DynamicVergenceRefresh.
+    const dvRefresh = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      const old = window.__anaglyphColors;
+      window.__anaglyphColors = { cyan: '#123456', red: '#654321' };
+      window.refreshTestViews();
+      const out = {
+        red: mod._redLayer?.style.color || '',
+        cyan: mod._cyanLayer?.style.color || '',
+      };
+      window.__anaglyphColors = old;
+      mod.refreshColors();
+      return out;
+    });
+    check('Dynamic vergence: refreshTestViews cập nhật đúng 2 lớp màu qua module thật',
+      /#123456|rgb\(18,\s*52,\s*86\)/.test(dvRefresh.red) &&
+      /#654321|rgb\(101,\s*67,\s*33\)/.test(dvRefresh.cyan),
+      `rightEye/redLayer=${dvRefresh.red}, leftEye/cyanLayer=${dvRefresh.cyan}`);
+
+    // F2 / Ctrl+Space phải tự lưu qua tryAutoDetectAndSave → saveResults().
+    // F2 / Ctrl+Space phải tự lưu qua tryAutoDetectAndSave → module.saveResults().
+    // Dùng spy để kiểm đúng hook, không ghi thêm bản ghi EMR (tránh nhiễu test Remote).
+    const dvHookArmed = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      if (!mod || typeof mod.saveResults !== 'function') return false;
+      window.__dvAutoSaveCalls = 0;
+      window.__dvSaveResultsOriginal = mod.saveResults;
+      mod.saveResults = () => { window.__dvAutoSaveCalls++; return true; };
+      return true;
+    });
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Control+Space');
+    await page.waitForTimeout(250);
+    const dvHook = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      const calls = window.__dvAutoSaveCalls;
+      if (window.__dvSaveResultsOriginal) mod.saveResults = window.__dvSaveResultsOriginal;
+      delete window.__dvSaveResultsOriginal;
+      return {
+        calls,
+        step: mod._stepIndex,
+        sidebar: !!document.getElementById('dv-sidebar'),
+      };
+    });
+    check('Dynamic vergence: F2 và Ctrl+Space gọi đúng module.saveResults (hết dead code hook cũ)',
+      dvHookArmed && dvHook.calls === 2 && dvHook.sidebar,
+      `armed=${dvHookArmed}, calls=${dvHook.calls}, sidebar=${dvHook.sidebar}`);
 
     await openTest('far-vision-etdrs');
     const dvBackFar = await page.evaluate(() => ({
@@ -4444,6 +4810,48 @@ async function dismissCalibrationGate(page) {
       d15Test.next === 0 && d15Test.prev === 0,
       `tray=${d15Test.tray}, slots=${d15Test.slots}, pFixed=${d15Test.pFixed}, ` +
       `digits=${d15Test.trayDigits}, finishDisabled=${d15Test.finishDisabled}, next/prev=${d15Test.next}/${d15Test.prev}`);
+
+    // Màu neo P phải đúng #517FA5 (không lộ nền xám #777777), kiểm 1920 + 390.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    const d15Anchor1920 = await page.evaluate(() => {
+      const p = document.querySelector('.d15-cap-fixed');
+      const root = document.querySelector('.d15-root');
+      const cs = getComputedStyle(p);
+      return {
+        bg: cs.backgroundColor,
+        rootBg: getComputedStyle(root).backgroundColor,
+        text: (p.textContent || '').trim(),
+        cap: p.getAttribute('data-d15-cap'),
+        border: cs.borderTopColor,
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'd15-anchor-1920.png') });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    const d15Anchor390 = await page.evaluate(() => {
+      const p = document.querySelector('.d15-cap-fixed');
+      const root = document.querySelector('.d15-root');
+      const cs = getComputedStyle(p);
+      return {
+        bg: cs.backgroundColor,
+        rootBg: getComputedStyle(root).backgroundColor,
+        text: (p.textContent || '').trim(),
+        cap: p.getAttribute('data-d15-cap'),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'd15-anchor-390.png') });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+
+    check('D-15 neo P hiển thị đúng màu #517FA5 (không phải nền xám #777777) ở 1920 và 390',
+      d15Anchor1920.bg === 'rgb(81, 127, 165)' && d15Anchor1920.rootBg === 'rgb(119, 119, 119)' &&
+      d15Anchor1920.text === 'P' && d15Anchor1920.cap === 'P' &&
+      d15Anchor390.bg === 'rgb(81, 127, 165)' && d15Anchor390.rootBg === 'rgb(119, 119, 119)' &&
+      d15Anchor390.text === 'P' && d15Anchor390.cap === 'P',
+      `1920 bg=${d15Anchor1920.bg}, root=${d15Anchor1920.rootBg}, text=${d15Anchor1920.text}; ` +
+      `390 bg=${d15Anchor390.bg}, root=${d15Anchor390.rootBg}, text=${d15Anchor390.text}`);
 
     // Kéo-thả Pointer Events: cap 1 từ khay → ô 1.
     await page.locator('#d15-tray [data-d15-cap="1"]').scrollIntoViewIfNeeded();
