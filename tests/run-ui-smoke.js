@@ -5270,6 +5270,97 @@ async function dismissCalibrationGate(page) {
       `phase=${hrrPlate1.phase}, plate=${hrrPlate1.plate}, canvas=${hrrPlate1.canvas}, ` +
       `direct=${hrrPlate1.direct}, next/prev=${hrrPlate1.next}/${hrrPlate1.prev}`);
 
+    // Gate độ rõ ký hiệu — đo trên engine thật bằng Node (cùng probe unit test).
+    const hrrEngine = await import('../modules/color_hrr_engine.js');
+    const hrrShapeGate = (() => {
+      const quads = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]];
+      const ratio = hrrEngine.SYMBOL_DOT_RADIUS / hrrEngine.SYMBOL_RADIUS;
+      const perShape = {};
+      for (const shape of hrrEngine.SHAPES) {
+        let min = Infinity;
+        for (const [qx, qy] of quads) {
+          const g = hrrEngine.generateSymbolDots(shape, qx, qy, hrrEngine.SYMBOL_RADIUS);
+          min = Math.min(min, g.points.length);
+        }
+        perShape[shape] = min;
+      }
+      return { ratio, perShape };
+    })();
+    check('HRR ký hiệu rõ: lưới chấm mịn ≥30 chấm/ký hiệu, đường kính chấm/ký hiệu ≤0.10',
+      hrrShapeGate.ratio <= 0.10 &&
+      hrrShapeGate.perShape.circle >= 30 &&
+      hrrShapeGate.perShape.cross >= 30 &&
+      hrrShapeGate.perShape.triangle >= 30,
+      `ratio=${hrrShapeGate.ratio.toFixed(4)}, chấm=${Object.entries(hrrShapeGate.perShape).map(([k, v]) => `${k}:${v}`).join(', ')}`);
+
+    // Thứ tự chọn: HÌNH TRƯỚC, GÓC PHẦN TƯ SAU. Góc bị vô hiệu hoá tới khi
+    // chọn hình; chạm góc khi chưa chọn hình không ghi/không xoá đáp án.
+    const hrrOrder = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const quad = (q) => document.querySelector(`[data-test="hrr-quad-${q}"]`);
+      const shape = (s) => document.querySelector(`[data-test="hrr-shape-${s}"]`);
+      const state = () => ({
+        answers: m._answers.map((a) => ({ shape: a.shape, quadrant: a.quadrant })),
+        selected: m._selectedShape,
+        disabled: quad('TL') ? quad('TL').disabled : null,
+        aria: quad('TL') ? quad('TL').getAttribute('aria-disabled') : null,
+        status: (document.getElementById('hrr-answer-status')?.textContent || '').trim(),
+      });
+      const before = state();
+      quad('TL')?.click(); // chưa chọn hình → không ghi gì
+      const afterNoShape = state();
+      shape('circle')?.click(); // chọn hình → góc bật
+      const afterSelect = state();
+      quad('TL')?.click(); // gán vào góc rồi reset lựa chọn
+      const afterAssign = state();
+      quad('TR')?.click(); // lựa chọn đã reset → không ghi thêm/không xoá TL
+      const afterStray = state();
+      const clear = document.querySelector('[data-test="hrr-quad-clear-TL"]');
+      const hasClear = !!clear;
+      clear?.click(); // nút × xoá đáp án rõ ràng
+      const afterClear = state();
+      return { before, afterNoShape, afterSelect, afterAssign, afterStray, afterClear, hasClear };
+    });
+    check('HRR thứ tự: hình trước → góc sau; góc disabled tới khi chọn hình; không xoá âm thầm; nút × xoá rõ ràng',
+      hrrOrder.before.disabled === true && hrrOrder.before.aria === 'true' &&
+      /Chọn hình trước/.test(hrrOrder.before.status) && !/ngược lại/.test(hrrOrder.before.status) &&
+      hrrOrder.afterNoShape.answers.length === 0 &&
+      hrrOrder.afterSelect.disabled === false &&
+      hrrOrder.afterAssign.answers.length === 1 &&
+      hrrOrder.afterAssign.answers[0].shape === 'circle' &&
+      hrrOrder.afterAssign.answers[0].quadrant === 'TL' &&
+      hrrOrder.afterAssign.selected === null &&
+      hrrOrder.afterStray.answers.length === 1 &&
+      hrrOrder.afterStray.answers[0].quadrant === 'TL' &&
+      hrrOrder.hasClear && hrrOrder.afterClear.answers.length === 0,
+      `before(disabled=${hrrOrder.before.disabled}, aria=${hrrOrder.before.aria}, status="${hrrOrder.before.status}"), ` +
+      `noShape=${hrrOrder.afterNoShape.answers.length}, selectDisabled=${hrrOrder.afterSelect.disabled}, ` +
+      `assign=${JSON.stringify(hrrOrder.afterAssign.answers)}, selected=${hrrOrder.afterAssign.selected}, ` +
+      `stray=${JSON.stringify(hrrOrder.afterStray.answers)}, clear=${hrrOrder.hasClear}/${hrrOrder.afterClear.answers.length}`);
+
+    // Bố cục: vùng chọn hình ở TRÊN, vùng chọn góc ở DƯỚI, tách rõ 2 khu.
+    const hrrLayout = await page.evaluate(() => {
+      const direct = document.querySelector('[data-test="hrr-direct"]');
+      if (!direct) return null;
+      const shape = direct.querySelector('[data-test="hrr-section-shape"]');
+      const quad = direct.querySelector('[data-test="hrr-section-quad"]');
+      if (!shape || !quad) return { shape: !!shape, quad: !!quad };
+      return {
+        shape: true,
+        quad: true,
+        shapeFirst: (shape.compareDocumentPosition(quad) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        shapeTitle: shape.querySelector('.hrr-answer-section-title')?.textContent?.trim() || '',
+        quadTitle: quad.querySelector('.hrr-answer-section-title')?.textContent?.trim() || '',
+      };
+    });
+    check('HRR bố cục: vùng chọn hình ở trên, vùng chọn góc ở dưới, tách rõ 2 khu',
+      hrrLayout && hrrLayout.shapeFirst &&
+      /1.*Chọn hình/.test(hrrLayout.shapeTitle) &&
+      /2.*Chọn góc/.test(hrrLayout.quadTitle),
+      `shapeFirst=${hrrLayout?.shapeFirst}, shapeTitle="${hrrLayout?.shapeTitle}", quadTitle="${hrrLayout?.quadTitle}"`);
+
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-shape-demo-1920.png') });
+
     // Bảng vuông kiểu HRR: ký hiệu ở giữa góc phần tư (±0.5) + chấm phủ kín 4 góc.
     const hrrGeometry = await page.evaluate(() => {
       const m = window.__getTestModule('retina-hrr');
@@ -5416,6 +5507,30 @@ async function dismissCalibrationGate(page) {
       `plate=${hrrScreenSat.plate}, minMaxSat=${hrrScreenSat.minMaxSat.toFixed(3)}, ` +
       `pixels≥0.30=${hrrScreenSat.saturated}, ` +
       `chi tiết=${hrrScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
+
+    // Screenshot bảng chẩn đoán #11 @1920 (tạm đổi flow rồi trả lại đúng bảng #7).
+    const hrrDiagSaved1920 = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      const saved = { flow: m._flow.slice(), index: m._flowIndex };
+      m._flow = [11];
+      m._flowIndex = 0;
+      m._lastRenderedPlate = null;
+      m._renderPlate();
+      return { saved, plate: m._currentPlate()?.plate };
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-shape-diagnostic-1920.png') });
+    await page.evaluate((saved) => {
+      const m = window.__getTestModule('retina-hrr');
+      m._flow = saved.flow;
+      m._flowIndex = saved.index;
+      m._lastRenderedPlate = null;
+      m._renderPlate();
+    }, hrrDiagSaved1920.saved);
+    await page.waitForTimeout(300);
+    check('HRR screenshot bảng chẩn đoán #11 @1920 (hrr-shape-diagnostic-1920.png)',
+      hrrDiagSaved1920.plate === 11,
+      `plate=${hrrDiagSaved1920.plate}`);
 
     // OD: Demo (Blank #4 = Không thấy hình) + Screening đúng 6/6 → dừng sớm Normal.
     const hrrOd = await page.evaluate(() => {
@@ -5656,6 +5771,7 @@ async function dismissCalibrationGate(page) {
       hrrMobile.minW >= 44 && hrrMobile.minH >= 44 && !hrrMobile.overlap,
       `overflowX=${hrrMobile.overflowX}, buttons=${hrrMobile.buttons}, ` +
       `min=${hrrMobile.minW.toFixed(1)}×${hrrMobile.minH.toFixed(1)}, overlap=${hrrMobile.overlap}`);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-shape-demo-390.png') });
 
     // 390×844: tới bảng Sàng lọc #7, chụp artifact và đo saturation ký hiệu.
     const hrrMobileToScreening = await page.evaluate(() => {
@@ -5723,6 +5839,20 @@ async function dismissCalibrationGate(page) {
       `plate=${hrrMobileScreenSat.plate}, minMaxSat=${hrrMobileScreenSat.minMaxSat.toFixed(3)}, ` +
       `pixels≥0.30=${hrrMobileScreenSat.saturated}, ` +
       `chi tiết=${hrrMobileScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
+
+    // Screenshot bảng chẩn đoán #11 @390 (ngay sau đây chuyển sang Ishihara).
+    const hrrMobileDiag = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      m._flow = [11];
+      m._flowIndex = 0;
+      m._lastRenderedPlate = null;
+      m._renderPlate();
+      return m._currentPlate()?.plate;
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-shape-diagnostic-390.png') });
+    check('HRR screenshot bảng chẩn đoán #11 @390 (hrr-shape-diagnostic-390.png)',
+      hrrMobileDiag === 11, `plate=${hrrMobileDiag}`);
 
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);

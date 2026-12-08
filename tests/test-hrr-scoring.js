@@ -280,6 +280,34 @@ function deltaE2000(lab1, lab2) {
   pass('Ký hiệu nằm giữa 4 góc phần tư (±0.5, ±0.5), không dính tâm bảng');
 
   // ============================================================
+  //  4b. Cổng độ rõ ký hiệu: lưới chấm mịn riêng (≥30 chấm/ký hiệu,
+  //      đường kính chấm / đường kính ký hiệu ≤ 0.10)
+  // ============================================================
+  const shapeDotRatio = E.SYMBOL_DOT_RADIUS / E.SYMBOL_RADIUS;
+  assert.ok(shapeDotRatio <= 0.10,
+    `Tỉ lệ chấm/ký hiệu ${shapeDotRatio.toFixed(4)} > 0.10`);
+  const shapeDotGate = {};
+  for (const shape of E.SHAPES) {
+    let minCount = Infinity;
+    let worstQ = null;
+    for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
+      const grid = E.generateSymbolDots(shape, cx, cy, E.SYMBOL_RADIUS);
+      assert.ok(grid.points.length >= 30,
+        `${shape}@${q}: chỉ ${grid.points.length} chấm (<30)`);
+      assert.ok(Math.abs(grid.dotRadius - E.SYMBOL_DOT_RADIUS) < 1e-12,
+        `${shape}@${q}: bán kính chấm không đúng`);
+      for (const d of grid.points) {
+        assert.ok(E.isPointInShape(d.x, d.y, shape, cx, cy, E.SYMBOL_RADIUS),
+          `${shape}@${q}: chấm (${d.x.toFixed(3)}, ${d.y.toFixed(3)}) nằm ngoài ký hiệu`);
+      }
+      if (grid.points.length < minCount) { minCount = grid.points.length; worstQ = q; }
+    }
+    shapeDotGate[shape] = { minCount, ratio: shapeDotRatio };
+    pass(`Ký hiệu ${shape}: ≥30 chấm mịn, tỉ lệ chấm/ký hiệu ≤0.10`,
+      `min=${minCount} chấm @${worstQ}, ratio=${shapeDotRatio.toFixed(4)}, r=${E.SYMBOL_DOT_RADIUS}, R=${E.SYMBOL_RADIUS}`);
+  }
+
+  // ============================================================
   //  5. Ma trận chấm điểm
   // ============================================================
   const plates = sets.OD;

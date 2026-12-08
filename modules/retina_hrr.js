@@ -26,7 +26,9 @@ import {
   buildSessionPlates,
   computePlateColors,
   generateDotLayout,
+  generateSymbolDots,
   isPointInShape,
+  SYMBOL_RADIUS,
   scoreHrrSession,
   describeHrrResult,
   DEMO_SYMBOL_COLOR,
@@ -116,12 +118,18 @@ function injectStyle() {
   .hrr-size-note { margin:0; font-size:.74rem; color:#1f2937; text-align:center; max-width:52ch; }
   .hrr-answer-panel { background:rgba(255,255,255,.96); border-radius:12px; padding:10px; border:1px solid rgba(15,23,42,.18); min-width:0; }
   .hrr-quad-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
-  .hrr-quad { min-height:62px; min-width:44px; padding:6px; border-radius:10px; border:2px solid var(--hrr-line); background:#f8fafc; color:#0f172a; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font:inherit; }
+  .hrr-quad-cell { position:relative; display:flex; }
+  .hrr-quad { min-height:62px; min-width:44px; width:100%; padding:6px; border-radius:10px; border:2px solid var(--hrr-line); background:#f8fafc; color:#0f172a; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font:inherit; }
+  .hrr-quad:disabled { opacity:.45; cursor:not-allowed; }
   .hrr-quad.is-active { border-color:var(--hrr-accent); box-shadow:0 0 0 3px rgba(37,99,235,.18); }
   .hrr-quad.has-shape { background:#dbeafe; border-color:#1d4ed8; }
+  .hrr-quad-clear { position:absolute; top:-7px; right:-7px; width:30px; height:30px; min-width:30px; min-height:30px; padding:0; border-radius:50%; border:1px solid #b91c1c; background:#fee2e2; color:#991b1b; font:inherit; font-weight:800; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; }
   .hrr-q-label { font-size:.72rem; color:#475569; }
   .hrr-q-glyph { font-size:1.5rem; line-height:1; font-weight:700; }
   .hrr-shape-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .hrr-answer-section { margin-bottom:10px; padding-top:10px; border-top:1px solid var(--hrr-line); }
+  .hrr-answer-section:first-child { padding-top:0; border-top:0; }
+  .hrr-answer-section-title { margin:0 0 6px; font-size:.72rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:#475569; }
   .hrr-shape-btn { min-height:48px; min-width:64px; flex:1 1 30%; padding:6px 8px; border-radius:10px; border:2px solid var(--hrr-line); background:#f8fafc; color:#0f172a; font:inherit; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; }
   .hrr-shape-btn.is-active { border-color:var(--hrr-accent); background:#dbeafe; }
   .hrr-shape-btn .hrr-glyph { font-size:1.2rem; }
@@ -505,21 +513,32 @@ const hrrColorTest = {
       colorSet: s.axis === 'demo' ? null : colorSetFor(s),
     }));
     const demoFill = DEMO_SYMBOL_COLOR.hex;
+    const insideSymbol = (x, y) => symbols.some((s) =>
+      isPointInShape(x, y, s.shape, s.pos[0], s.pos[1], SYMBOL_RADIUS)
+    );
 
+    // Nền: chấm xám bình thường, bỏ các chấm có tâm nằm trong ký hiệu để nhường
+    // chỗ cho lưới chấm mịn của hình (tránh chấm nền lớn lẫn vào viền ký hiệu).
     for (const dot of layout.points) {
-      let fill = null;
-      for (const s of symbols) {
-        if (isPointInShape(dot.x, dot.y, s.shape, s.pos[0], s.pos[1], 0.165)) {
-          if (s.axis === 'demo') fill = demoFill;
-          else fill = s.colorSet.levels[dot.luminanceIndex].target.hex;
-          break;
-        }
-      }
-      if (!fill) fill = neutralSet.levels[dot.luminanceIndex].background.hex;
+      if (insideSymbol(dot.x, dot.y)) continue;
       c.beginPath();
       c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
-      c.fillStyle = fill;
+      c.fillStyle = neutralSet.levels[dot.luminanceIndex].background.hex;
       c.fill();
+    }
+
+    // Ký hiệu: lưới chấm riêng mịn hơn/nhỏ hơn, tô đúng màu trục/hồng Demo.
+    for (const s of symbols) {
+      const grid = generateSymbolDots(s.shape, s.pos[0], s.pos[1], SYMBOL_RADIUS);
+      for (const dot of grid.points) {
+        const fill = s.axis === 'demo'
+          ? demoFill
+          : s.colorSet.levels[dot.luminanceIndex].target.hex;
+        c.beginPath();
+        c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
+        c.fillStyle = fill;
+        c.fill();
+      }
     }
   },
 
@@ -554,12 +573,19 @@ const hrrColorTest = {
   },
 
   _directAnswersHTML() {
+    const quadDisabled = !this._selectedShape;
     const quadButtons = QUADRANTS.map((q) => {
       const answer = this._answers.find((a) => a.quadrant === q);
-      return `<button type="button" class="hrr-quad${q === this._activeQuadrant ? ' is-active' : ''}${answer ? ' has-shape' : ''}" data-quad="${q}" data-test="hrr-quad-${q}" aria-label="${esc(QUADRANT_LABELS[q])}">
-        <span class="hrr-q-label">${esc(QUADRANT_LABELS[q])}</span>
-        <span class="hrr-q-glyph">${answer ? SHAPE_GLYPHS[answer.shape] : '·'}</span>
-      </button>`;
+      const clear = answer
+        ? `<button type="button" class="hrr-quad-clear" data-clear-quad="${q}" data-test="hrr-quad-clear-${q}" aria-label="Xóa đáp án ${esc(QUADRANT_LABELS[q])}">×</button>`
+        : '';
+      return `<div class="hrr-quad-cell">
+        <button type="button" class="hrr-quad${q === this._activeQuadrant ? ' is-active' : ''}${answer ? ' has-shape' : ''}" data-quad="${q}" data-test="hrr-quad-${q}" aria-label="${esc(QUADRANT_LABELS[q])}"${quadDisabled ? ' disabled aria-disabled="true"' : ''}>
+          <span class="hrr-q-label">${esc(QUADRANT_LABELS[q])}</span>
+          <span class="hrr-q-glyph">${answer ? SHAPE_GLYPHS[answer.shape] : '·'}</span>
+        </button>
+        ${clear}
+      </div>`;
     }).join('');
     const shapeButtons = SHAPES.map((s) => (
       `<button type="button" class="hrr-shape-btn${this._selectedShape === s ? ' is-active' : ''}" data-shape="${s}" data-test="hrr-shape-${s}" aria-pressed="${this._selectedShape === s}"><span class="hrr-glyph">${SHAPE_GLYPHS[s]}</span><span>${esc(SHAPE_LABELS[s])}</span></button>`
@@ -568,12 +594,18 @@ const hrrColorTest = {
     const status = this._noShape
       ? 'Đã chọn: Không thấy hình'
       : this._answers.length
-        ? `Đã chọn ${this._answers.length} ký hiệu`
-        : 'Chọn ký hiệu rồi chạm góc phần tư (hoặc ngược lại).';
+        ? `Đã chọn ${this._answers.length} ký hiệu · bấm × trên ô góc để xoá`
+        : 'Chọn hình trước, rồi chạm góc phần tư.';
     return `
       <div class="hrr-direct" data-test="hrr-direct">
-        <div class="hrr-quad-grid">${quadButtons}</div>
-        <div class="hrr-shape-row">${shapeButtons}</div>
+        <div class="hrr-answer-section" data-test="hrr-section-shape">
+          <p class="hrr-answer-section-title">1 · Chọn hình</p>
+          <div class="hrr-shape-row">${shapeButtons}</div>
+        </div>
+        <div class="hrr-answer-section" data-test="hrr-section-quad">
+          <p class="hrr-answer-section-title">2 · Chọn góc phần tư</p>
+          <div class="hrr-quad-grid">${quadButtons}</div>
+        </div>
         <button type="button" class="hrr-none-btn${this._noShape ? ' is-active' : ''}" id="hrr-no-shape" data-test="hrr-no-shape">Ø Không thấy hình</button>
         <div class="hrr-answer-actions" style="margin-top:8px;">
           <span class="hrr-answer-status" id="hrr-answer-status">${esc(status)}</span>
@@ -590,14 +622,22 @@ const hrrColorTest = {
 
     panel.querySelectorAll('[data-quad]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        // Thứ tự bắt buộc: phải chọn hình trước. Chưa chọn hình thì chạm góc
+        // không ghi, không xoá đáp án nào.
+        if (!this._selectedShape) return;
         const q = btn.getAttribute('data-quad');
         this._activeQuadrant = q;
-        if (this._noShape) return;
-        if (this._selectedShape) this._assignQuadrant(q, this._selectedShape);
-        else {
-          const idx = this._answers.findIndex((a) => a.quadrant === q);
-          if (idx >= 0) this._answers.splice(idx, 1);
-        }
+        this._assignQuadrant(q, this._selectedShape);
+        this._selectedShape = null;
+        this._refreshAnswers();
+      });
+    });
+
+    panel.querySelectorAll('[data-clear-quad]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const q = btn.getAttribute('data-clear-quad');
+        this._answers = this._answers.filter((a) => a.quadrant !== q);
         this._refreshAnswers();
       });
     });
@@ -1029,6 +1069,7 @@ const hrrColorTest = {
         this._selectedShape = shape;
         this._noShape = false;
         this._assignQuadrant(this._activeQuadrant, shape);
+        this._selectedShape = null;
         this._refreshAnswers();
         return;
       }

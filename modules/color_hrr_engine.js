@@ -553,6 +553,49 @@ export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots
   };
 }
 
+/**
+ * Bán kính ký hiệu (đơn vị [-1, 1]²). Giữ nguyên để không đổi vị trí/kích thước
+ * ký hiệu so với bản trước.
+ */
+export const SYMBOL_RADIUS = 0.165;
+
+/**
+ * Chấm riêng cho vùng ký hiệu: nhỏ hơn hẳn chấm nền (0.026–0.052) để viền
+ * hình sắc nét. Tỉ lệ đường kính chấm / đường kính ký hiệu = 0.014 / 0.165 ≈ 0.085.
+ */
+export const SYMBOL_DOT_RADIUS = 0.014;
+
+/**
+ * Sinh lưới chấm mịn (lệch hàng so le) chỉ gồm các chấm có tâm nằm trong hình.
+ * Dùng thay cho việc tô màu các chấm nền thưa trong vùng ký hiệu.
+ * @param {'circle'|'cross'|'triangle'} shape
+ * @param {number} cx tâm ký hiệu theo trục x ([-1,1])
+ * @param {number} cy tâm ký hiệu theo trục y ([-1,1])
+ * @param {number} [radius] bán kính ký hiệu
+ * @param {{dotRadius?:number, spacing?:number}} [options]
+ * @returns {{shape:string,cx:number,cy:number,radius:number,dotRadius:number,spacing:number,points:Array}}
+ */
+export function generateSymbolDots(shape, cx, cy, radius = SYMBOL_RADIUS, options = {}) {
+  const dotRadius = Number.isFinite(options.dotRadius) ? Number(options.dotRadius) : SYMBOL_DOT_RADIUS;
+  const spacing = Number.isFinite(options.spacing) ? Number(options.spacing) : dotRadius * 2.1;
+  const points = [];
+  let row = 0;
+  for (let gy = cy - radius - spacing; gy <= cy + radius + spacing; gy += spacing, row++) {
+    const offset = (row % 2) * (spacing / 2);
+    let col = 0;
+    for (let gx = cx - radius - spacing + offset; gx <= cx + radius + spacing; gx += spacing, col++) {
+      if (!isPointInShape(gx, gy, shape, cx, cy, radius)) continue;
+      points.push({
+        x: gx,
+        y: gy,
+        r: dotRadius,
+        luminanceIndex: (row * 2 + col) % LUMINANCE_LEVELS.length,
+      });
+    }
+  }
+  return { shape, cx, cy, radius, dotRadius, spacing, points };
+}
+
 export function isPointInShape(px, py, shape, cx, cy, radius) {
   const dx = px - cx;
   const dy = py - cy;
