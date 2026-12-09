@@ -482,19 +482,35 @@ export function buildSessionPlates({ seed = `hrr-${Date.now()}` } = {}) {
 //  Bố cục chấm tròn Poisson-disc đa kích cỡ — khung vuông
 // ================================================================
 
-const DOT_RADIUS_CLASSES = Object.freeze([0.026, 0.034, 0.043, 0.052]);
+const DOT_RADIUS_CLASSES = Object.freeze([0.044, 0.032, 0.021, 0.013]);
+
+/** Khe trắng tối thiểu giữa 2 chấm (đơn vị [-1,1]², cạnh bảng = 2.0). */
+export const DOT_GAP = 0.005;
+
+/**
+ * Các lượt rải chấm từ lớn → nhỏ (multi-pass Poisson-disc). Quota là mục tiêu
+ * số chấm mỗi lớp; attempts là ngân sách thử cho lượt đó (dừng khi đủ quota).
+ */
+const DOT_PASSES = Object.freeze([
+  Object.freeze({ r: 0.044, quota: 120, attempts: 9000 }),
+  Object.freeze({ r: 0.032, quota: 200, attempts: 12000 }),
+  Object.freeze({ r: 0.021, quota: 380, attempts: 18000 }),
+  Object.freeze({ r: 0.013, quota: 700, attempts: 24000 }),
+]);
 
 /**
  * Sinh bố cục chấm tròn trong HÌNH VUÔNG đơn vị [-1, 1] × [-1, 1],
- * Poisson-disc nhiều kích cỡ, mật độ đều. Toạ độ x/y ∈ [-1, 1] là TÂM chấm;
- * chấm sát biên được phép tràn ra ngoài và bị canvas cắt, nhờ vậy 4 góc
- * không còn vùng xám trống như bố cục đĩa tròn cũ.
+ * Poisson-disc nhiều kích cỡ (đa tỷ lệ), rải nhiều lượt lớn → nhỏ, mật độ đều.
+ * Toạ độ x/y ∈ [-1, 1] là TÂM chấm; chấm sát biên được phép tràn ra ngoài và
+ * bị canvas cắt, nhờ vậy 4 góc không còn vùng trống.
+ * Đây là ma trận chấm DÙNG CHUNG cho cả nền lẫn ký hiệu (spatial camouflage).
  * @param {{seed?:string|number, attempts?:number, maxDots?:number}} options
  */
-export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots = 1200 } = {}) {
+export function generateDotLayout({ seed = 'hrr-dots', attempts = 63000, maxDots = 1600 } = {}) {
   const rng = mulberry32(hashSeed(seed));
   const dots = [];
-  const cell = Math.max(...DOT_RADIUS_CLASSES) * 2.15;
+  // Ô lưới spatial hash phải ≥ khoảng cách va chạm lớn nhất để 3×3 ô là đủ.
+  const cell = Math.max(...DOT_RADIUS_CLASSES) * 2 + DOT_GAP;
   const grid = new Map();
   let acceptedAttempts = 0;
 
@@ -509,7 +525,8 @@ export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots
         const bucket = grid.get(`${ix},${iy}`);
         if (!bucket) continue;
         for (const d of bucket) {
-          const min = (r + d.r) * 0.97;
+          // Không chồng lấn: luôn chừa khe trắng DOT_GAP giữa 2 chấm.
+          const min = r + d.r + DOT_GAP;
           if ((x - d.x) * (x - d.x) + (y - d.y) * (y - d.y) < min * min) return true;
         }
       }
@@ -518,6 +535,7 @@ export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots
   };
 
   const addDot = (x, y, r) => {
+    // Bậc sáng ngẫu nhiên độc lập cho từng chấm — dùng chung nền + ký hiệu.
     const dot = { x, y, r, luminanceIndex: Math.floor(rng() * LUMINANCE_LEVELS.length) };
     dots.push(dot);
     const k = keyOf(x, y);
@@ -525,24 +543,32 @@ export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots
     grid.get(k).push(dot);
   };
 
-  // Neo 4 góc: 1 chấm lớn tràn nhẹ ra biên ở mỗi góc để phủ kín canvas,
-  // lệch ngẫu nhiên nhẹ để không thành 4 chấm đối xứng máy móc.
+  // Neo 4 góc: 1 chấm cỡ trung bình–lớn tràn nhẹ ra biên ở mỗi góc để phủ kín
+  // canvas, lệch ngẫu nhiên nhẹ để không thành 4 chấm đối xứng máy móc.
   for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const r = DOT_RADIUS_CLASSES[2] +
-      rng() * (DOT_RADIUS_CLASSES[3] - DOT_RADIUS_CLASSES[2]);
+    const r = DOT_RADIUS_CLASSES[1] +
+      rng() * (DOT_RADIUS_CLASSES[0] - DOT_RADIUS_CLASSES[1]);
     const inset = 0.35 * r;
     const jx = (rng() - 0.5) * 0.3 * r;
     const jy = (rng() - 0.5) * 0.3 * r;
     addDot(sx * (1 - inset) + jx, sy * (1 - inset) + jy, r);
   }
 
-  for (let n = 0; n < attempts && dots.length < maxDots; n++) {
-    acceptedAttempts++;
-    const r = DOT_RADIUS_CLASSES[Math.floor(rng() * DOT_RADIUS_CLASSES.length)];
-    const x = rng() * 2 - 1;
-    const y = rng() * 2 - 1;
-    if (collides(x, y, r)) continue;
-    addDot(x, y, r);
+  // Rải nhiều lượt: chấm lớn trước, chấm nhỏ lấp khe sau.
+  let budgetTotal = Math.max(0, Math.floor(attempts));
+  for (const pass of DOT_PASSES) {
+    let added = 0;
+    let budget = Math.min(pass.attempts, budgetTotal);
+    budgetTotal -= budget;
+    for (let n = 0; n < budget && added < pass.quota && dots.length < maxDots; n++) {
+      acceptedAttempts++;
+      const x = rng() * 2 - 1;
+      const y = rng() * 2 - 1;
+      if (collides(x, y, pass.r)) continue;
+      addDot(x, y, pass.r);
+      added++;
+    }
+    if (budgetTotal <= 0) break;
   }
 
   return {
@@ -554,72 +580,105 @@ export function generateDotLayout({ seed = 'hrr-dots', attempts = 40000, maxDots
 }
 
 /**
- * Bán kính ký hiệu (đơn vị [-1, 1]²). Giữ nguyên để không đổi vị trí/kích thước
- * ký hiệu so với bản trước.
+ * Bán kính ký hiệu (đơn vị [-1, 1]²). Đường kính = 0.76 / 2.0 = 38% cạnh bảng,
+ * sát tỷ lệ ký hiệu trên bảng HRR in.
  */
-export const SYMBOL_RADIUS = 0.165;
+export const SYMBOL_RADIUS = 0.38;
 
 /**
- * Chấm riêng cho vùng ký hiệu: nhỏ hơn hẳn chấm nền (0.026–0.052) để viền
- * hình sắc nét. Tỉ lệ đường kính chấm / đường kính ký hiệu = 0.014 / 0.165 ≈ 0.085.
+ * Kiểm tra điểm (dx, dy) — toạ độ TƯƠNG ĐỐI so với trọng tâm — có nằm trong
+ * tam giác đều có bán kính ngoại tiếp R và trọng tâm đặt đúng tại gốc không.
+ * Đỉnh trên (0, -R), hai đỉnh đáy (±R·√3/2, +R/2).
  */
-export const SYMBOL_DOT_RADIUS = 0.014;
-
-/**
- * Sinh lưới chấm mịn (lệch hàng so le) chỉ gồm các chấm có tâm nằm trong hình.
- * Dùng thay cho việc tô màu các chấm nền thưa trong vùng ký hiệu.
- * @param {'circle'|'cross'|'triangle'} shape
- * @param {number} cx tâm ký hiệu theo trục x ([-1,1])
- * @param {number} cy tâm ký hiệu theo trục y ([-1,1])
- * @param {number} [radius] bán kính ký hiệu
- * @param {{dotRadius?:number, spacing?:number}} [options]
- * @returns {{shape:string,cx:number,cy:number,radius:number,dotRadius:number,spacing:number,points:Array}}
- */
-export function generateSymbolDots(shape, cx, cy, radius = SYMBOL_RADIUS, options = {}) {
-  const dotRadius = Number.isFinite(options.dotRadius) ? Number(options.dotRadius) : SYMBOL_DOT_RADIUS;
-  const spacing = Number.isFinite(options.spacing) ? Number(options.spacing) : dotRadius * 2.1;
-  const points = [];
-  let row = 0;
-  for (let gy = cy - radius - spacing; gy <= cy + radius + spacing; gy += spacing, row++) {
-    const offset = (row % 2) * (spacing / 2);
-    let col = 0;
-    for (let gx = cx - radius - spacing + offset; gx <= cx + radius + spacing; gx += spacing, col++) {
-      if (!isPointInShape(gx, gy, shape, cx, cy, radius)) continue;
-      points.push({
-        x: gx,
-        y: gy,
-        r: dotRadius,
-        luminanceIndex: (row * 2 + col) % LUMINANCE_LEVELS.length,
-      });
-    }
-  }
-  return { shape, cx, cy, radius, dotRadius, spacing, points };
+function pointInEquilateralTriangle(dx, dy, R) {
+  const ax = 0, ay = -R;
+  const bx = -R * Math.sqrt(3) / 2, by = R / 2;
+  const cx = R * Math.sqrt(3) / 2, cy = R / 2;
+  const d1 = (dx - bx) * (ay - by) - (ax - bx) * (dy - by);
+  const d2 = (dx - cx) * (by - cy) - (bx - cx) * (dy - cy);
+  const d3 = (dx - ax) * (cy - ay) - (cx - ax) * (dy - ay);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
 }
 
-export function isPointInShape(px, py, shape, cx, cy, radius) {
+/**
+ * Hình học ký hiệu chuẩn HRR (toạ độ [-1,1]²):
+ *  - circle: VÒNG TRÒN RỖNG (R_out = radius, R_in = 0.56·radius) — như chữ O sách HRR.
+ *  - cross:  DẤU NHÂN CHÉO 45° ✕ (halfLen = 1.12·radius, halfArm = 0.22·radius).
+ *  - triangle: TAM GIÁC ĐỀU VIỀN RỖNG, trọng tâm tại (cx, cy), R_out = 1.10·radius,
+ *    bề dày nét vuông góc cạnh w = 0.3553·radius (≈0.135 khi radius = 0.38,
+ *    R_in ≈ 0.148) — cân bằng giữa nét đủ dày (≈47–48 chấm) và lỗ rỗng còn rõ
+ *    (≈7–8 chấm xám) theo quyết định của bác sĩ.
+ */
+export function isPointInShape(px, py, shape, cx, cy, radius = SYMBOL_RADIUS) {
   const dx = px - cx;
   const dy = py - cy;
   const r = radius;
   if (shape === 'circle') {
-    return dx * dx + dy * dy <= r * r;
+    const rOut = r;
+    const rIn = r * 0.56;
+    const d2 = dx * dx + dy * dy;
+    return d2 <= rOut * rOut && d2 >= rIn * rIn;
   }
   if (shape === 'cross') {
-    const arm = r * 0.34;
-    return (Math.abs(dx) <= arm && Math.abs(dy) <= r) ||
-      (Math.abs(dy) <= arm && Math.abs(dx) <= r);
+    // Xoay hệ toạ độ 45° để dấu nhân chéo nằm dọc 2 trục u, v.
+    const u = (dx + dy) * Math.SQRT1_2;
+    const v = (dx - dy) * Math.SQRT1_2;
+    const halfLen = r * 1.12;
+    const halfArm = r * 0.22;
+    return (Math.abs(u) <= halfLen && Math.abs(v) <= halfArm) ||
+      (Math.abs(v) <= halfLen && Math.abs(u) <= halfArm);
   }
   if (shape === 'triangle') {
-    const ax = 0, ay = -r;
-    const bx = -0.9 * r, by = 0.58 * r;
-    const cx2 = 0.9 * r, cy2 = 0.58 * r;
-    const d1 = (dx - bx) * (ay - by) - (ax - bx) * (dy - by);
-    const d2 = (dx - cx2) * (by - cy2) - (bx - cx2) * (dy - cy2);
-    const d3 = (dx - ax) * (cy2 - ay) - (cx2 - ax) * (dy - ay);
-    const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
-    const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
-    return !(hasNeg && hasPos);
+    const rOut = r * 1.10;
+    // Bề dày nét vuông góc cạnh w = 0.3553·radius (≈0.135), R_in = R_out - 2w.
+    const stroke = 0.3553 * r;
+    const rIn = rOut - 2 * stroke;
+    return pointInEquilateralTriangle(dx, dy, rOut) &&
+      !pointInEquilateralTriangle(dx, dy, rIn);
   }
   return false;
+}
+
+/**
+ * Phân loại TỪNG chấm của ma trận chung thành "nền" hay "thuộc ký hiệu thứ i".
+ * Đây là nguồn chân lý duy nhất cho cả `_drawPlate()` (UI) lẫn unit test:
+ * vị trí, bán kính và bậc sáng của chấm KHÔNG phụ thuộc việc nó thuộc nền hay
+ * ký hiệu — chỉ màu tô khác nhau, nên mất màu là hình tàng hình.
+ * @param {Array<{x:number,y:number,r:number,luminanceIndex:number}>} layoutPoints
+ * @param {Array<{shape:string, quadrant?:string, pos?:number[]}>} symbols
+ * @param {Record<string, number[]>} [quadPos]
+ * @param {number} [radius]
+ * @returns {{symbolDots: Map<number, Array>, backgroundDots: Array, symbolIndexByDot: Int32Array}}
+ */
+export function classifyPlateDots(layoutPoints, symbols, quadPos = null, radius = SYMBOL_RADIUS) {
+  const points = Array.isArray(layoutPoints) ? layoutPoints : [];
+  const list = Array.isArray(symbols) ? symbols : [];
+  const posOf = (s) => (Array.isArray(s.pos) ? s.pos : (quadPos && quadPos[s.quadrant]) || [0, 0]);
+  const symbolIndexByDot = new Int32Array(points.length);
+  const symbolDots = new Map();
+  const backgroundDots = [];
+  for (let i = 0; i < points.length; i++) {
+    const dot = points[i];
+    let matched = -1;
+    for (let si = 0; si < list.length; si++) {
+      const s = list[si];
+      const pos = posOf(s);
+      if (isPointInShape(dot.x, dot.y, s.shape, pos[0], pos[1], radius)) {
+        matched = si;
+        break;
+      }
+    }
+    symbolIndexByDot[i] = matched;
+    if (matched >= 0) {
+      if (!symbolDots.has(matched)) symbolDots.set(matched, []);
+      symbolDots.get(matched).push(dot);
+    } else {
+      backgroundDots.push(dot);
+    }
+  }
+  return { symbolDots, backgroundDots, symbolIndexByDot };
 }
 
 // ================================================================

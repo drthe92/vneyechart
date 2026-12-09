@@ -5270,28 +5270,50 @@ async function dismissCalibrationGate(page) {
       `phase=${hrrPlate1.phase}, plate=${hrrPlate1.plate}, canvas=${hrrPlate1.canvas}, ` +
       `direct=${hrrPlate1.direct}, next/prev=${hrrPlate1.next}/${hrrPlate1.prev}`);
 
-    // Gate độ rõ ký hiệu — đo trên engine thật bằng Node (cùng probe unit test).
+    // Gate độ rõ ký hiệu — đo trên engine thật (cùng cổng 4b-1/4b-2 của unit test):
+    // chấm ký hiệu lấy từ CHÍNH ma trận chung generateDotLayout, cùng phân bố cỡ với nền.
     const hrrEngine = await import('../modules/color_hrr_engine.js');
     const hrrShapeGate = (() => {
       const quads = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]];
-      const ratio = hrrEngine.SYMBOL_DOT_RADIUS / hrrEngine.SYMBOL_RADIUS;
+      const radius = hrrEngine.SYMBOL_RADIUS;
+      const seeds = Array.from({ length: 10 }, (_, i) => `ui-gate4b-${i}`);
+      const layouts = seeds.map((seed) => hrrEngine.generateDotLayout({ seed }));
       const perShape = {};
-      for (const shape of hrrEngine.SHAPES) {
-        let min = Infinity;
-        for (const [qx, qy] of quads) {
-          const g = hrrEngine.generateSymbolDots(shape, qx, qy, hrrEngine.SYMBOL_RADIUS);
-          min = Math.min(min, g.points.length);
+      for (const shape of hrrEngine.SHAPES) perShape[shape] = Infinity;
+      let symRadius = 0;
+      let symCount = 0;
+      let bgRadius = 0;
+      let bgCount = 0;
+      for (const layout of layouts) {
+        const inSymbol = new Uint8Array(layout.points.length);
+        for (const shape of hrrEngine.SHAPES) {
+          for (const [qx, qy] of quads) {
+            let count = 0;
+            for (let i = 0; i < layout.points.length; i++) {
+              const d = layout.points[i];
+              if (!hrrEngine.isPointInShape(d.x, d.y, shape, qx, qy, radius)) continue;
+              count += 1;
+              inSymbol[i] = 1;
+            }
+            perShape[shape] = Math.min(perShape[shape], count);
+          }
         }
-        perShape[shape] = min;
+        for (let i = 0; i < layout.points.length; i++) {
+          const d = layout.points[i];
+          if (inSymbol[i]) { symRadius += d.r; symCount += 1; }
+          else { bgRadius += d.r; bgCount += 1; }
+        }
       }
-      return { ratio, perShape };
+      const radiusRatio = (symRadius / symCount) / (bgRadius / bgCount);
+      return { radiusRatio, perShape, minCount: Math.min(...Object.values(perShape)) };
     })();
-    check('HRR ký hiệu rõ: lưới chấm mịn ≥30 chấm/ký hiệu, đường kính chấm/ký hiệu ≤0.10',
-      hrrShapeGate.ratio <= 0.10 &&
-      hrrShapeGate.perShape.circle >= 30 &&
-      hrrShapeGate.perShape.cross >= 30 &&
-      hrrShapeGate.perShape.triangle >= 30,
-      `ratio=${hrrShapeGate.ratio.toFixed(4)}, chấm=${Object.entries(hrrShapeGate.perShape).map(([k, v]) => `${k}:${v}`).join(', ')}`);
+    check('HRR ký hiệu rõ: ≥35 chấm/ký hiệu từ ma trận chung, cỡ chấm ký hiệu/nền trong ±15%',
+      hrrShapeGate.minCount >= 35 && Math.abs(hrrShapeGate.radiusRatio - 1) <= 0.15 &&
+      hrrShapeGate.perShape.circle >= 35 &&
+      hrrShapeGate.perShape.cross >= 35 &&
+      hrrShapeGate.perShape.triangle >= 35,
+      `min chấm=${hrrShapeGate.minCount}, tỉ lệ bán kính=${hrrShapeGate.radiusRatio.toFixed(4)}, ` +
+      `chấm=${Object.entries(hrrShapeGate.perShape).map(([k, v]) => `${k}:${v}`).join(', ')}`);
 
     // Thứ tự chọn: HÌNH TRƯỚC, GÓC PHẦN TƯ SAU. Góc bị vô hiệu hoá tới khi
     // chọn hình; chạm góc khi chưa chọn hình không ghi/không xoá đáp án.
@@ -5402,8 +5424,9 @@ async function dismissCalibrationGate(page) {
         for (let y = y0; y < y0 + box; y++) {
           for (let x = x0; x < x0 + box; x++) {
             const i = (y * W + x) * 4;
-            const d = Math.abs(px[i] - 128) + Math.abs(px[i + 1] - 128) + Math.abs(px[i + 2] - 128);
-            if (d > 6) diff++;
+            // Nền khe bảng giờ là trắng #ffffff (surround #808080 vẫn ở ngoài canvas).
+            const d = Math.abs(px[i] - 255) + Math.abs(px[i + 1] - 255) + Math.abs(px[i + 2] - 255);
+            if (d > 12) diff++;
             total++;
           }
         }
@@ -5477,7 +5500,9 @@ async function dismissCalibrationGate(page) {
         const [qx, qy] = pos[s.quadrant];
         const cx = (qx + 1) / 2 * W;
         const cy = (qy + 1) / 2 * H;
-        const r = 0.165 * (W / 2);
+        // Quét trọn vùng ký hiệu (R_out = 1.10 * 0.38 ≈ 0.42) để không lọt vào
+        // lỗ rỗng xám bên trong vòng tròn ○ / tam giác △ rỗng.
+        const r = 0.42 * (W / 2);
         const r2 = r * r;
         let maxSat = 0;
         let saturated = 0;
@@ -5493,19 +5518,31 @@ async function dismissCalibrationGate(page) {
         }
         return { shape: s.shape, quadrant: s.quadrant, maxSat, saturated };
       });
+      // Nền khe thực tế trên canvas phải là giấy sáng #ffffff (không còn #808080).
+      let bgMaxMinChannel = 0;
+      let bgLightPixels = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        if (mn > bgMaxMinChannel) bgMaxMinChannel = mn;
+        if (mn >= 230) bgLightPixels++;
+      }
       return {
         plate: plate?.plate,
         symbols,
         minMaxSat: symbols.length ? Math.min(...symbols.map((s) => s.maxSat)) : 0,
         saturated: symbols.reduce((sum, s) => sum + s.saturated, 0),
+        bgMaxMinChannel,
+        bgLightShare: bgLightPixels / (W * H),
       };
     });
     await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-screening-1920.png') });
-    check('HRR Sàng lọc #7 @1920: ký hiệu có màu, saturation pixel ≥0.30 (artifact hrr-screening-1920.png)',
+    check('HRR Sàng lọc #7 @1920: ký hiệu có màu, saturation pixel ≥0.30, nền khe sáng (artifact hrr-screening-1920.png)',
       hrrToScreening.plate === 7 && hrrScreenSat.plate === 7 &&
-      hrrScreenSat.minMaxSat >= 0.30 && hrrScreenSat.saturated > 100,
+      hrrScreenSat.minMaxSat >= 0.30 && hrrScreenSat.saturated > 100 &&
+      hrrScreenSat.bgMaxMinChannel >= 230 && hrrScreenSat.bgLightShare >= 0.01,
       `plate=${hrrScreenSat.plate}, minMaxSat=${hrrScreenSat.minMaxSat.toFixed(3)}, ` +
-      `pixels≥0.30=${hrrScreenSat.saturated}, ` +
+      `pixels≥0.30=${hrrScreenSat.saturated}, nền sáng max=${hrrScreenSat.bgMaxMinChannel}, ` +
+      `tỉ lệ nền sáng=${hrrScreenSat.bgLightShare.toFixed(3)}, ` +
       `chi tiết=${hrrScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
 
     // Screenshot bảng chẩn đoán #11 @1920 (tạm đổi flow rồi trả lại đúng bảng #7).
@@ -5809,7 +5846,8 @@ async function dismissCalibrationGate(page) {
         const [qx, qy] = pos[s.quadrant];
         const cx = (qx + 1) / 2 * W;
         const cy = (qy + 1) / 2 * H;
-        const r = 0.165 * (W / 2);
+        // Quét trọn vùng ký hiệu (R_out ≈ 0.42) để không lọt vào lỗ rỗng xám.
+        const r = 0.42 * (W / 2);
         const r2 = r * r;
         let maxSat = 0;
         let saturated = 0;
@@ -5825,19 +5863,31 @@ async function dismissCalibrationGate(page) {
         }
         return { shape: s.shape, quadrant: s.quadrant, maxSat, saturated };
       });
+      // Nền khe thực tế trên canvas phải là giấy sáng #ffffff ở cả màn hình nhỏ.
+      let bgMaxMinChannel = 0;
+      let bgLightPixels = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        if (mn > bgMaxMinChannel) bgMaxMinChannel = mn;
+        if (mn >= 230) bgLightPixels++;
+      }
       return {
         plate: plate?.plate,
         symbols,
         minMaxSat: symbols.length ? Math.min(...symbols.map((s) => s.maxSat)) : 0,
         saturated: symbols.reduce((sum, s) => sum + s.saturated, 0),
+        bgMaxMinChannel,
+        bgLightShare: bgLightPixels / (W * H),
       };
     });
     await page.screenshot({ path: path.join(ARTIFACTS, 'hrr-screening-390.png') });
-    check('HRR Sàng lọc #7 @390×844: ký hiệu có màu, saturation pixel ≥0.30 (artifact hrr-screening-390.png)',
+    check('HRR Sàng lọc #7 @390×844: ký hiệu có màu, saturation pixel ≥0.30, nền khe sáng (artifact hrr-screening-390.png)',
       hrrMobileToScreening.plate === 7 && hrrMobileScreenSat.plate === 7 &&
-      hrrMobileScreenSat.minMaxSat >= 0.30 && hrrMobileScreenSat.saturated > 30,
+      hrrMobileScreenSat.minMaxSat >= 0.30 && hrrMobileScreenSat.saturated > 30 &&
+      hrrMobileScreenSat.bgMaxMinChannel >= 200 && hrrMobileScreenSat.bgLightShare >= 0.005,
       `plate=${hrrMobileScreenSat.plate}, minMaxSat=${hrrMobileScreenSat.minMaxSat.toFixed(3)}, ` +
-      `pixels≥0.30=${hrrMobileScreenSat.saturated}, ` +
+      `pixels≥0.30=${hrrMobileScreenSat.saturated}, nền sáng max=${hrrMobileScreenSat.bgMaxMinChannel}, ` +
+      `tỉ lệ nền sáng=${hrrMobileScreenSat.bgLightShare.toFixed(3)}, ` +
       `chi tiết=${hrrMobileScreenSat.symbols.map((s) => `${s.shape}@${s.quadrant}:${s.maxSat.toFixed(2)}`).join(',')}`);
 
     // Screenshot bảng chẩn đoán #11 @390 (ngay sau đây chuyển sang Ishihara).

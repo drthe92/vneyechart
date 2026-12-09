@@ -8,7 +8,7 @@
 
 // [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
 // lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const APP_CACHE = 'vision-emr-cache-v15';
+const APP_CACHE = 'vision-emr-cache-v16';
 
 // Cache riêng cho bộ ảnh Ishihara. Khi vá JS chỉ bump APP_CACHE, KHÔNG bắt
 // Kiosk tải lại ~1 MB đĩa màu. Chỉ bump khi chính bộ ảnh thay đổi.

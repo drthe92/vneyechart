@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đánh giá sắc giác Farnsworth–Munsell D-15</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+    <div class="docs-container">
+        <nav class="docs-sidebar"></nav>
+
+        <main class="docs-content">
+
+            <h1>Đánh giá sắc giác Farnsworth–Munsell D-15</h1>
+
+            <p class="alert">
+                <strong>Đây là công cụ đánh giá trục sắc giác hỗ trợ lâm sàng, không thay thế
+                bộ nắp màu D-15 in chuẩn.</strong> Màu sắc trên màn hình phụ thuộc thiết bị và
+                hiệu chuẩn; kết quả không tương đương bộ nắp Munsell vật lý dưới nguồn sáng
+                chuẩn CIE D65. Mọi kết luận bất thường cần xác nhận bằng phương pháp chuẩn hóa.
+            </p>
+
+            <h2>1. Nguyên lý test sắp xếp màu Farnsworth–Munsell D-15</h2>
+            <p>
+                Test D-15 (Farnsworth, 1947) gồm <strong>16 nắp màu</strong>: 1 nắp neo
+                <strong>P</strong> cố định + <strong>15 nắp di động</strong> đánh số 1–15.
+                Các nắp có cùng độ sáng và độ bão hòa (Munsell Value 5, Chroma 6), chỉ khác
+                nhau về <strong>sắc độ (hue)</strong> dọc theo vòng màu. Người được đo sắp xếp
+                15 nắp theo thứ tự màu tự nhiên, bắt đầu từ nắp neo P.
+            </p>
+            <ul>
+                <li><strong>Người bình thường:</strong> xếp đúng thứ tự hue → đường nối các nắp
+                    trên biểu đồ màu tạo thành một vòng tròn đều, không có lỗi lớn.</li>
+                <li><strong>Rối loạn sắc giác:</strong> các nắp nằm trên cùng một
+                    <strong>đường confusion line</strong> (đường đồng nhất màu) bị nhầm lẫn cho
+                    nhau → thứ tự xếp xuất hiện các <strong>bước nhảy lớn (major crossings)</strong>
+                    cắt ngang qua vòng màu, tạo thành đường zigzag đặc trưng theo trục khiếm khuyết.</li>
+                <li><strong>D-15 là test phân loại trục</strong> (Protan / Deutan / Tritan), không
+                    phải test sàng lọc như Ishihara và không định lượng mức độ nhẹ–nặng chi tiết
+                    như Farnsworth–Munsell 100 Hue.</li>
+            </ul>
+            <p>
+                Dữ liệu màu trong ứng dụng lấy từ <strong>Vingrys &amp; King-Smith (1988),
+                Appendix 2</strong> — tọa độ CIELUV (u*, v*) của 16 nắp dưới nguồn sáng CIE
+                Illuminant C, L* = 51,576 (Munsell V5), chuyển sang sRGB giữ hue. Đã kiểm chứng
+                Gate-0 trước khi khóa hằng số: 16/16 nắp nằm trong gamut sRGB, ΔE2000 tối đa
+                0,43, Δh° tối đa 1,70° (xem <code>specs_md/D15-COLOR-VERIFICATION.md</code>).
+                Nền bảng dùng màu xám #777777 (L* = 50).
+            </p>
+
+            <h2>2. Chuẩn bị trước khi đo (bắt buộc)</h2>
+            <p>
+                Màn hình đo bắt đầu bằng <strong>4 mục kiểm tra tiền đo</strong>; nút
+                <strong>Bắt đầu</strong> chỉ mở khi hoàn thành đủ cả 4:
+            </p>
+            <ol>
+                <li><strong>Hiệu chuẩn bằng thẻ:</strong> đặt thẻ chuẩn (85,60 × 53,98 mm — cỡ
+                    thẻ ATM) lên màn hình, kéo khung khớp đúng viền thẻ để tính px/mm. Đây là
+                    bước khóa kích thước nắp màu theo đúng chuẩn vật lý.</li>
+                <li><strong>Kiểm tra thang xám 8 bậc:</strong> xác nhận phân biệt được 8 ô xám
+                    từ đen đến trắng — nếu không phân biệt được, màn hình đang bị nén gamma hoặc
+                    độ tương phản sai, không đo được.</li>
+                <li><strong>Danh mục kiểm tra môi trường (4 mục):</strong> tắt chế độ lọc ánh
+                    sáng xanh (Night Shift / True Tone / Eye Comfort / Reading Mode), độ sáng màn
+                    hình trung tính (~70–80%), tránh ánh nắng hoặc đèn rọi trực tiếp gây chói,
+                    phòng đủ sáng đều.</li>
+                <li><strong>Mắt đo &amp; kính:</strong> chọn OD (mắt phải), OS (mắt trái) hoặc OU
+                    (hai mắt); ghi rõ có đeo kính điều chỉnh tật khúc xạ hay không
+                    (<strong>KHÔNG</strong> đeo kính màu / kính lọc / kính đổi màu). Khoảng cách
+                    mặc định <strong>40 cm</strong> (nhập được 30–80 cm).</li>
+            </ol>
+            <p>
+                Trong lúc đo, ứng dụng <strong>tạm tắt chế độ lọc màu màn hình</strong> và tạm
+                dừng UniversalInput (chuột/phím tắt điều khiển chung) để tránh can thiệp; cả hai
+                được khôi phục khi kết thúc hoặc thoát test. Mọi thay đổi độ zoom trong lúc đo
+                đều được ghi lại và hạ <strong>mức tin cậy (reliability_level)</strong>:
+                Cao / Trung bình / Thấp.
+            </p>
+
+            <h2>3. Quy trình trên phần mềm</h2>
+            <ol>
+                <li><strong>Khay nắp:</strong> 15 nắp được xáo trộn ngẫu nhiên (Fisher–Yates),
+                    nắp neo <strong>P</strong> cố định ở đầu dãy. Trên nắp <strong>không hiện
+                    số</strong> trong lúc đo — số chỉ là vị trí ô đích.</li>
+                <li><strong>Hướng dẫn trên màn hình:</strong> “Hãy xếp 15 mảnh màu vào 15 ô
+                    theo thứ tự màu tự nhiên, bắt đầu từ mảnh neo P. Không nhìn số — số chỉ là
+                    vị trí ô đích.”</li>
+                <li><strong>Thao tác:</strong> kéo–thả (Pointer Events) hoặc chạm nắp rồi chạm
+                    ô đích (click-to-place); chạm nắp đã xếp rồi chạm nắp khác để hoán đổi
+                    (click-to-swap); nút hoàn tác (Undo) khôi phục tối đa 30 bước.</li>
+                <li><strong>Hoàn thành:</strong> xếp đủ 15 nắp rồi bấm kiểm tra kết quả. Có thể
+                    đo tiếp mắt còn lại (nút “Tiếp tục đo Mắt trái (OS)”) để so sánh OD vs OS.</li>
+            </ol>
+            <p>
+                <strong>Lưu ý khi hướng dẫn bệnh nhân:</strong> không gợi ý thứ tự, không nói
+                số trên nắp, không giới hạn thời gian cứng (khuyến nghị 3–5 giây/bảng tương tự
+                HRR chỉ là gợi ý, không khóa cứng). Trẻ nhỏ hoặc người không quen dùng chuột có
+                thể dùng chạm trực tiếp nếu màn hình cảm ứng.
+            </p>
+
+            <h2>4. Chấm điểm &amp; diễn giải (Vingrys &amp; King-Smith, 1988)</h2>
+            <p>
+                Điểm số tính theo phương pháp vector của Vingrys &amp; King-Smith (1988) trên
+                tọa độ CIELUV u'v':
+            </p>
+            <ul>
+                <li><strong>Tổng lỗi bước (TES — Total Error Score):</strong>
+                    E<sub>step</sub> = Σ max(0, Δk − 1) theo khoảng cách vòng tròn giữa các nắp
+                    kề nhau trong thứ tự người đo xếp. Thứ tự hoàn hảo → TES = 0.</li>
+                <li><strong>Góc nhầm lẫn (Confusion Angle):</strong> trung bình vòng tròn
+                    (chu kỳ 180°) của các vector lỗi, trọng số w = Δ − 1. Chỉ tin cậy khi có
+                    <strong>≥ 2 bước nhảy lớn</strong>.</li>
+                <li><strong>C-index:</strong> chỉ số nhầm lẫn chính; <strong>≥ 1,60 là bất
+                    thường</strong>. <strong>S-index:</strong> chỉ số chọn lọc (tính đặc hiệu
+                    trục). <strong>Bowman CCI:</strong> chỉ số nhầm lẫn màu chuẩn hóa.</li>
+                <li><strong>Bước nhảy lớn (Major crossings):</strong> cạnh lỗi có Δcyc ≥ 3.
+                    Δcyc = 2 chỉ tính là lỗi nhỏ. Thứ tự đảo ngược hoàn toàn (P→15→14→…→1)
+                    được miễn trừ, ghi nhận là <code>is_reversed_normal</code>, không tính lỗi.</li>
+                <li><strong>Kết luận Đạt:</strong> số bước nhảy lớn ≤ 1 VÀ C-index &lt; 1,60.</li>
+                <li><strong>Phân loại trục theo góc (chỉ khi vượt ngưỡng):</strong> Protan
+                    +1°…+18°, Deutan −20°…−1°, Tritan |α| ≥ 70°; R &lt; 0,55 → “không đặc hiệu
+                    / hỗn hợp”.</li>
+            </ul>
+            <p><strong>Kết quả hiển thị:</strong></p>
+            <ul>
+                <li><strong>Biểu đồ vòng (ring chart) SVG:</strong> 16 điểm màu, đường polyline
+                    nối thứ tự người đo xếp, bật/tắt được 3 lớp phủ trục Protan / Deutan / Tritan.</li>
+                <li><strong>Bảng điểm:</strong> Angle, C-index, S-index, TES, CCI, số bước nhảy
+                    lớn, kết luận trục; xuất SVG / PNG; in / PDF.</li>
+                <li><strong>So sánh OD vs OS:</strong> hai mắt hiển thị cạnh nhau; chênh lệch
+                    bất thường hiện cảnh báo bất đối xứng (gợi ý bệnh lý mắc phải — xem mục 5).</li>
+                <li><strong>Lưu EMR:</strong> kết quả lưu theo nhánh riêng
+                    (<code>COLOR_VISION_TYPE_TO_TEST_ID</code>, testId
+                    <code>color-vision-d15</code>), nhóm C-index riêng trên Dashboard; có banner
+                    tuyên bố y tế trên màn hình kết quả.</li>
+            </ul>
+            <p>
+                <strong>Khi nào chuyển tiếp:</strong> D-15 bất thường → cân nhắc đo thêm HRR
+                (sàng lọc trục, đặc biệt Tritan) hoặc Ishihara (sàng lọc Đỏ–Lục) để đối chiếu;
+                trường hợp nghi ngờ → xác nhận bằng Anomaloscope Nagel hoặc bộ nắp D-15 in chuẩn.
+                Nút “Mở D-15 đánh giá trục sắc giác →” trên thanh công cụ Ishihara mở thẳng
+                module này.
+            </p>
+
+            <h2>5. Phân biệt bẩm sinh vs mắc phải</h2>
+            <ul>
+                <li><strong>Bẩm sinh:</strong> thường trục Đỏ–Lục, <strong>hai mắt đối xứng
+                    (OD = OS)</strong>, ổn định suốt đời, thị lực và thị trường bình thường.</li>
+                <li><strong>Mắc phải:</strong> thường <strong>không đối xứng giữa hai mắt
+                    (OD ≠ OS)</strong>, có thể tiến triển hoặc hồi phục theo bệnh gốc; thường gặp
+                    trục Xanh–Vàng (bệnh võng mạc theo <em>quy luật Köllner</em>) hoặc trục
+                    Đỏ–Lục (bệnh dây thần kinh thị giác, viêm thị thần kinh). <strong>Do đó, khi
+                    nghi ngờ bệnh lý thần kinh thị giác / võng mạc, BẮT BUỘC đo từng mắt riêng
+                    (OD và OS) và so sánh.</strong></li>
+            </ul>
+
+            <h2>6. Giới hạn của bản số hóa trên màn hình</h2>
+            <ol>
+                <li><strong>Phát xạ vs phản xạ:</strong> nắp D-15 chuẩn là vật liệu Munsell phản
+                    xạ dưới nguồn sáng chuẩn; màn hình là nguồn tự phát xạ với đỉnh phổ hẹp
+                    (R/G/B) và không gian màu khác biệt (sRGB / Display P3).</li>
+                <li><strong>Hiệu chuẩn thiết bị:</strong> thay đổi gamma, nhiệt độ màu, góc nhìn
+                    (đặc biệt tấm nền TN/VA rẻ tiền trên TV phòng khám), hoặc bật bộ lọc ánh sáng
+                    xanh có thể làm lộ manh mối độ sáng (âm tính giả) hoặc dịch sắc độ (dương
+                    tính giả). Mức tin cậy Thấp → đo lại sau khi khắc phục.</li>
+                <li><strong>Không định lượng mức độ chi tiết:</strong> D-15 phân loại trục, không
+                    đo chính xác mức độ nhẹ–trung bình–nặng như Farnsworth–Munsell 100 Hue; không
+                    thay thế Anomaloscope Nagel trong chẩn đoán phân biệt Protanomaly /
+                    Deuteranomaly.</li>
+            </ol>
+
+            <h2>7. Tuyên bố miễn trừ lâm sàng (bắt buộc)</h2>
+            <div class="alert">
+                <p>
+                    <strong>Cảnh báo:</strong> bài test D-15 kỹ thuật số trên ứng dụng chỉ có giá
+                    trị <strong>ĐÁNH GIÁ HỖ TRỢ LÂM SÀNG</strong>. Kết quả trên màn hình
+                    <strong>KHÔNG thay thế</strong> bộ nắp màu D-15 in chuẩn dưới điều kiện ánh
+                    sáng chuẩn, <strong>KHÔNG thay thế</strong> tiêu chuẩn vàng định lượng
+                    <strong>Nagel Anomaloscope</strong> hoặc <strong>Farnsworth–Munsell 100
+                    Hue</strong>; và <strong>KHÔNG</strong> dùng làm căn cứ pháp lý duy nhất cho
+                    khám tuyển dụng/cấp chứng nhận nghề nghiệp đặc thù (hàng không, hàng hải,
+                    lái xe, lực lượng vũ trang).
+                </p>
+                <p>
+                    Mọi trường hợp nghi ngờ bất thường hoặc bất đối xứng OD/OS cần được bác sĩ
+                    nhãn khoa thăm khám chuyên sâu và xác nhận bằng phương pháp chuẩn hóa.
+                </p>
+            </div>
+
+            <h2>8. Nguồn tham khảo</h2>
+            <ul>
+                <li>Vingrys A. J., King-Smith P. E. (1988). A quantitative scoring technique
+                    for panel tests of color vision. <em>Investigative Ophthalmology &amp;
+                    Visual Science, 29</em>(1), 50–63 — nguồn dữ liệu màu 16 nắp (Appendix 2)
+                    và phương pháp chấm điểm vector.</li>
+                <li>Farnsworth D. (1947). The Farnsworth–Munsell 100-Hue and Dichotomous Tests
+                    for Color Vision. <em>Journal of the Optical Society of America, 37</em>,
+                    1947 — test D-15 gốc.</li>
+                <li>Kiểm chứng màu nội bộ: <code>specs_md/D15-COLOR-VERIFICATION.md</code>
+                    (Gate-0: 16/16 nắp trong gamut sRGB, ΔE2000 tối đa 0,43, Δh° tối đa
+                    1,70°); kế hoạch triển khai <code>specs_md/PLAN-D15.md</code>.</li>
+                <li>Tiêu chuẩn tham chiếu: Nagel Anomaloscope; Farnsworth–Munsell 100 Hue;
+                    Hardy–Rand–Rittler (HRR); Ishihara 38-plate edition.</li>
+            </ul>
+
+            <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #444;">
+                <a href="../index.html"
+                   style="display: inline-block; background: #3b82f6; color: white; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);">
+                   🎮 Mở phần mềm đo thị lực
+                </a>
+            </div>
+        </main>
+    </div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

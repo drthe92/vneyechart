@@ -266,46 +266,174 @@ function deltaE2000(lab1, lab2) {
   pass('Bố cục khung vuông: mọi tâm chấm trong [-1,1], không vượt biên, phủ kín 4 góc');
 
   const quadCenters = { TL: [-0.5, -0.5], TR: [0.5, -0.5], BL: [-0.5, 0.5], BR: [0.5, 0.5] };
+  // Mục 4 (cổng 4b-3a) — hình học chuẩn HRR đã được bác sĩ duyệt mẫu hình:
+  // ○ rỗng, ✕ chéo 45°, △ viền rỗng bề dày nét w ≈ 0.135.
+  const R = E.SYMBOL_RADIUS;
+  const triOuterR = R * 1.1;
+  const triStroke = 0.3553 * R; // bề dày nét vuông góc cạnh (≈0.135 khi R=0.38)
+  const triBandMid = triOuterR / 2 - triStroke / 2; // giữa bề dày cạnh đáy
   for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
     for (const shape of E.SHAPES) {
-      assert.ok(E.isPointInShape(cx, cy, shape, cx, cy, 0.165),
-        `${shape}@${q}: tâm ký hiệu phải nằm trong hình`);
-      assert.ok(!E.isPointInShape(0, 0, shape, cx, cy, 0.165),
-        `${shape}@${q}: tâm bảng không được nằm trong ký hiệu`);
+      assert.ok(!E.isPointInShape(0, 0, shape, cx, cy, R),
+        `${shape}@${q}: tâm bảng (0, 0) không được nằm trong ký hiệu`);
     }
+    assert.ok(!E.isPointInShape(cx, cy, 'circle', cx, cy, R),
+      `circle@${q}: tâm ký hiệu phải là lỗ rỗng (vòng tròn rỗng)`);
+    assert.ok(E.isPointInShape(cx + 0.78 * R, cy, 'circle', cx, cy, R),
+      `circle@${q}: điểm trên vành (cx + 0.78R, cy) phải thuộc nét hình`);
+    assert.ok(E.isPointInShape(cx, cy, 'cross', cx, cy, R),
+      `cross@${q}: tâm phải thuộc nét hình`);
+    assert.ok(E.isPointInShape(cx + 0.20, cy + 0.20, 'cross', cx, cy, R) &&
+      E.isPointInShape(cx + 0.20, cy - 0.20, 'cross', cx, cy, R),
+      `cross@${q}: hai điểm trên đường chéo 45° phải thuộc nét hình`);
+    assert.ok(!E.isPointInShape(cx, cy + 0.30, 'cross', cx, cy, R),
+      `cross@${q}: trục thẳng đứng ngoài giao tâm phải ngoài hình (✕ chéo 45°, không phải +)`);
+    assert.ok(!E.isPointInShape(cx, cy, 'triangle', cx, cy, R),
+      `triangle@${q}: tâm ký hiệu phải là lỗ rỗng (tam giác viền rỗng)`);
+    // Trung điểm cạnh nằm đúng trên biên ngoài (dễ trượt do sai số dấu phẩy động
+    // ở BL/BR), nên kiểm điểm giữa bề dày nét của chính cạnh đó.
+    assert.ok(E.isPointInShape(cx, cy + triBandMid, 'triangle', cx, cy, R),
+      `triangle@${q}: trung điểm bề dày cạnh đáy phải thuộc nét hình`);
   }
-  // Hồi quy: triangle từng bỏ qua cx/cy nên luôn vẽ ở tâm bảng.
-  assert.ok(!E.isPointInShape(0, 0, 'triangle', -0.5, -0.5, 0.165),
-    'tam giác phải tôn trọng tâm góc phần tư (không vẽ ở tâm bảng)');
-  pass('Ký hiệu nằm giữa 4 góc phần tư (±0.5, ±0.5), không dính tâm bảng');
+  pass('4b-3a: hình học chuẩn HRR — ○ rỗng, ✕ chéo 45°, △ viền rỗng (w≈0.135); tâm bảng ngoài mọi ký hiệu',
+    `R=${R}, △ R_out=${triOuterR.toFixed(3)}, nét=${triStroke.toFixed(3)}, bậc giữa nét=${triBandMid.toFixed(3)}`);
 
   // ============================================================
-  //  4b. Cổng độ rõ ký hiệu: lưới chấm mịn riêng (≥30 chấm/ký hiệu,
-  //      đường kính chấm / đường kính ký hiệu ≤ 0.10)
+  //  4b. Cổng độ rõ & chống lộ kết cấu (Giai đoạn 2 — chuẩn sách HRR)
+  //      Chấm ký hiệu lấy từ CHÍNH ma trận chung generateDotLayout.
   // ============================================================
-  const shapeDotRatio = E.SYMBOL_DOT_RADIUS / E.SYMBOL_RADIUS;
-  assert.ok(shapeDotRatio <= 0.10,
-    `Tỉ lệ chấm/ký hiệu ${shapeDotRatio.toFixed(4)} > 0.10`);
-  const shapeDotGate = {};
-  for (const shape of E.SHAPES) {
-    let minCount = Infinity;
-    let worstQ = null;
-    for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
-      const grid = E.generateSymbolDots(shape, cx, cy, E.SYMBOL_RADIUS);
-      assert.ok(grid.points.length >= 30,
-        `${shape}@${q}: chỉ ${grid.points.length} chấm (<30)`);
-      assert.ok(Math.abs(grid.dotRadius - E.SYMBOL_DOT_RADIUS) < 1e-12,
-        `${shape}@${q}: bán kính chấm không đúng`);
-      for (const d of grid.points) {
-        assert.ok(E.isPointInShape(d.x, d.y, shape, cx, cy, E.SYMBOL_RADIUS),
-          `${shape}@${q}: chấm (${d.x.toFixed(3)}, ${d.y.toFixed(3)}) nằm ngoài ký hiệu`);
+
+  // 4b-2a: cơ chế lưới chấm mịn riêng phải bị xóa sạch.
+  assert.strictEqual(typeof E.generateSymbolDots, 'undefined',
+    'generateSymbolDots phải bị xóa khỏi engine');
+  assert.strictEqual(typeof E.SYMBOL_DOT_RADIUS, 'undefined',
+    'SYMBOL_DOT_RADIUS phải bị xóa khỏi engine');
+  pass('4b-2a: generateSymbolDots & SYMBOL_DOT_RADIUS đã xóa sạch (không còn lưới chấm mịn riêng)');
+
+  const gateSeeds = Array.from({ length: 10 }, (_, i) => `gate4b-${i}`);
+  const gateLayouts = gateSeeds.map((seed) => E.generateDotLayout({ seed }));
+
+  // ----- 4b-1: độ phủ chấm từ ma trận chung (Legibility Gate) -----
+  let minSymbolDots = Infinity;
+  let worstCombination = '';
+  let combinations = 0;
+  const minByShape = { circle: Infinity, cross: Infinity, triangle: Infinity };
+  for (let li = 0; li < gateLayouts.length; li++) {
+    const layout = gateLayouts[li];
+    for (const shape of E.SHAPES) {
+      for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
+        const dots = layout.points.filter((d) =>
+          E.isPointInShape(d.x, d.y, shape, cx, cy, R));
+        for (const d of dots) {
+          assert.ok(E.isPointInShape(d.x, d.y, shape, cx, cy, R),
+            `${shape}@${q}: chấm lọt ngoài hình`);
+        }
+        combinations += 1;
+        if (dots.length < minSymbolDots) {
+          minSymbolDots = dots.length;
+          worstCombination = `${gateSeeds[li]} ${shape}@${q}`;
+        }
+        minByShape[shape] = Math.min(minByShape[shape], dots.length);
       }
-      if (grid.points.length < minCount) { minCount = grid.points.length; worstQ = q; }
     }
-    shapeDotGate[shape] = { minCount, ratio: shapeDotRatio };
-    pass(`Ký hiệu ${shape}: ≥30 chấm mịn, tỉ lệ chấm/ký hiệu ≤0.10`,
-      `min=${minCount} chấm @${worstQ}, ratio=${shapeDotRatio.toFixed(4)}, r=${E.SYMBOL_DOT_RADIUS}, R=${E.SYMBOL_RADIUS}`);
   }
+  assert.strictEqual(combinations, 120, `phải đủ 120 tổ hợp, thực tế ${combinations}`);
+  assert.ok(minSymbolDots >= 35,
+    `min chấm/ký hiệu ${minSymbolDots} < 35 @ ${worstCombination}`);
+  pass('4b-1: độ phủ chấm từ ma trận chung ≥35 chấm/ký hiệu (min trên 120 tổ hợp)',
+    `min=${minSymbolDots} @ ${worstCombination}; theo hình: ` +
+    `circle=${minByShape.circle}, cross=${minByShape.cross}, triangle=${minByShape.triangle}`);
+
+  // ----- 4b-2b: không chồng lấn (mọi cặp chấm: khoảng cách tâm ≥ r_i + r_j) -----
+  let smallestGap = Infinity;
+  let overlapPairs = 0;
+  for (const layout of gateLayouts) {
+    const pts = layout.points;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const gap = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) -
+          (pts[i].r + pts[j].r);
+        if (gap < smallestGap) smallestGap = gap;
+        if (gap < 0) overlapPairs += 1;
+      }
+    }
+  }
+  assert.strictEqual(overlapPairs, 0, `có ${overlapPairs} cặp chấm chồng lấn`);
+  pass('4b-2b: không chồng lấn — mọi cặp chấm có khoảng cách tâm ≥ r_i + r_j',
+    `khe nhỏ nhất=${smallestGap.toFixed(5)} trên 10 seed × ~1.150 chấm`);
+
+  // ----- 4b-2c: đồng nhất cỡ chấm nền/ký hiệu + đủ biến thiên độ sáng -----
+  const seenRadiusClasses = new Set();
+  let symRadiusSum = 0;
+  let symRadiusCount = 0;
+  let bgRadiusSum = 0;
+  let bgRadiusCount = 0;
+  let minLuminanceLevelsPerSymbol = Infinity;
+  let worstLuminanceCase = '';
+  for (let li = 0; li < gateLayouts.length; li++) {
+    const layout = gateLayouts[li];
+    const inSymbol = new Uint8Array(layout.points.length);
+    for (const shape of E.SHAPES) {
+      for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
+        const dots = [];
+        for (let i = 0; i < layout.points.length; i++) {
+          const d = layout.points[i];
+          if (!E.isPointInShape(d.x, d.y, shape, cx, cy, R)) continue;
+          inSymbol[i] = 1;
+          dots.push(d);
+        }
+        const levels = new Set(dots.map((d) => d.luminanceIndex));
+        if (levels.size < minLuminanceLevelsPerSymbol) {
+          minLuminanceLevelsPerSymbol = levels.size;
+          worstLuminanceCase = `${gateSeeds[li]} ${shape}@${q}`;
+        }
+        for (const d of dots) seenRadiusClasses.add(d.r);
+      }
+    }
+    for (let i = 0; i < layout.points.length; i++) {
+      const d = layout.points[i];
+      if (inSymbol[i]) {
+        symRadiusSum += d.r;
+        symRadiusCount += 1;
+      } else {
+        bgRadiusSum += d.r;
+        bgRadiusCount += 1;
+      }
+    }
+  }
+  const meanSymbolRadius = symRadiusSum / symRadiusCount;
+  const meanBackgroundRadius = bgRadiusSum / bgRadiusCount;
+  const symbolRadiusRatio = meanSymbolRadius / meanBackgroundRadius;
+  assert.ok(Math.abs(symbolRadiusRatio - 1) <= 0.15,
+    `mean(r_sym)/mean(r_bg) = ${symbolRadiusRatio.toFixed(4)} lệch quá ±15%`);
+  assert.ok(seenRadiusClasses.size >= 3,
+    `vùng ký hiệu chỉ xuất hiện ${seenRadiusClasses.size}/4 bậc bán kính`);
+  assert.strictEqual(minLuminanceLevelsPerSymbol, E.LUMINANCE_LEVELS.length,
+    `ký hiệu chỉ có ${minLuminanceLevelsPerSymbol}/${E.LUMINANCE_LEVELS.length} bậc sáng @ ${worstLuminanceCase}`);
+  pass('4b-2c: chấm ký hiệu cùng phân bố cỡ với nền (±15%) + đủ bậc bán kính & bậc sáng',
+    `mean(r_sym)=${meanSymbolRadius.toFixed(5)}, mean(r_bg)=${meanBackgroundRadius.toFixed(5)}, ` +
+    `tỉ lệ=${symbolRadiusRatio.toFixed(4)}; bậc bán kính=${seenRadiusClasses.size}/4; ` +
+    `bậc sáng tối thiểu/ký hiệu=${minLuminanceLevelsPerSymbol}/${E.LUMINANCE_LEVELS.length} @ ${worstLuminanceCase}`);
+
+  // ----- 4b-3b: mọi chấm thuộc ký hiệu nằm gọn trong đúng góc phần tư -----
+  let dotsInWrongQuadrant = 0;
+  for (const layout of gateLayouts) {
+    for (const shape of E.SHAPES) {
+      for (const [q, [cx, cy]] of Object.entries(quadCenters)) {
+        for (const d of layout.points) {
+          if (!E.isPointInShape(d.x, d.y, shape, cx, cy, R)) continue;
+          const inOwnQuadrant = q === 'TL' ? d.x < 0 && d.y < 0
+            : q === 'TR' ? d.x > 0 && d.y < 0
+              : q === 'BL' ? d.x < 0 && d.y > 0
+                : d.x > 0 && d.y > 0;
+          if (!inOwnQuadrant) dotsInWrongQuadrant += 1;
+        }
+      }
+    }
+  }
+  assert.strictEqual(dotsInWrongQuadrant, 0,
+    `có ${dotsInWrongQuadrant} chấm ký hiệu vượt trục sang góc phần tư khác`);
+  pass('4b-3b: mọi chấm thuộc ký hiệu nằm gọn trong đúng góc phần tư (10 seed × 3 hình × 4 góc)');
 
   // ============================================================
   //  5. Ma trận chấm điểm

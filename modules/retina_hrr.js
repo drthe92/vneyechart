@@ -26,8 +26,7 @@ import {
   buildSessionPlates,
   computePlateColors,
   generateDotLayout,
-  generateSymbolDots,
-  isPointInShape,
+  classifyPlateDots,
   SYMBOL_RADIUS,
   scoreHrrSession,
   describeHrrResult,
@@ -52,7 +51,8 @@ const CORRECTION_LABELS = {
   contact_lens: 'Kính áp tròng',
 };
 // Tâm ký hiệu ở giữa mỗi phần tư của hình vuông đơn vị [-1, 1]².
-// Bán kính ký hiệu 0.165 → mép trong cách tâm 0.335, mép ngoài cách biên 0.335.
+// Bán kính ký hiệu 0.38 → mép ngoài cách biên bảng 0.12 và cách trục giữa 0.12,
+// nên hai ký hiệu kề nhau luôn tách rời, không chạm biên hay tâm bảng.
 const QUAD_POS = {
   TL: [-0.5, -0.5],
   TR: [0.5, -0.5],
@@ -112,8 +112,8 @@ function injectStyle() {
   .hrr-filter-badge { margin:0 0 8px; padding:6px 10px; border-radius:8px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b; font-size:.8rem; font-weight:600; }
   .hrr-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px, 330px); gap:12px; align-items:start; }
   .hrr-stage { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; }
-  .hrr-canvas-wrap { background:#808080; display:flex; align-items:center; justify-content:center; max-width:100%; }
-  .hrr-canvas { display:block; background:#808080; border:0; box-shadow:none; max-width:100%; }
+  .hrr-canvas-wrap { background:#ffffff; display:flex; align-items:center; justify-content:center; max-width:100%; }
+  .hrr-canvas { display:block; background:#ffffff; border:0; box-shadow:none; max-width:100%; }
   .hrr-hint { margin:0; font-size:.8rem; color:#111827; text-align:center; }
   .hrr-size-note { margin:0; font-size:.74rem; color:#1f2937; text-align:center; max-width:52ch; }
   .hrr-answer-panel { background:rgba(255,255,255,.96); border-radius:12px; padding:10px; border:1px solid rgba(15,23,42,.18); min-width:0; }
@@ -491,7 +491,8 @@ const hrrColorTest = {
     if (!c) return;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, cssSize, cssSize);
-    c.fillStyle = '#808080';
+    // Nền khe trắng của giấy bảng HRR (surround .hrr-root vẫn xám #808080).
+    c.fillStyle = '#ffffff';
     c.fillRect(0, 0, cssSize, cssSize);
 
     const layout = generateDotLayout({ seed: `${this._seed}|${this._eye}|plate-${plate.plate}` });
@@ -513,32 +514,29 @@ const hrrColorTest = {
       colorSet: s.axis === 'demo' ? null : colorSetFor(s),
     }));
     const demoFill = DEMO_SYMBOL_COLOR.hex;
-    const insideSymbol = (x, y) => symbols.some((s) =>
-      isPointInShape(x, y, s.shape, s.pos[0], s.pos[1], SYMBOL_RADIUS)
+
+    // 1 vòng lặp DUY NHẤT trên ma trận chấm chung: chấm nào rơi vào ký hiệu thì
+    // tô màu ký hiệu, còn lại tô xám nền. Vị trí/r/bậc sáng của mọi chấm độc lập
+    // với việc thuộc nền hay ký hiệu → mất màu là hình tàng hình (camouflage).
+    const { symbolIndexByDot } = classifyPlateDots(
+      layout.points, symbols, QUAD_POS, SYMBOL_RADIUS
     );
-
-    // Nền: chấm xám bình thường, bỏ các chấm có tâm nằm trong ký hiệu để nhường
-    // chỗ cho lưới chấm mịn của hình (tránh chấm nền lớn lẫn vào viền ký hiệu).
-    for (const dot of layout.points) {
-      if (insideSymbol(dot.x, dot.y)) continue;
-      c.beginPath();
-      c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
-      c.fillStyle = neutralSet.levels[dot.luminanceIndex].background.hex;
-      c.fill();
-    }
-
-    // Ký hiệu: lưới chấm riêng mịn hơn/nhỏ hơn, tô đúng màu trục/hồng Demo.
-    for (const s of symbols) {
-      const grid = generateSymbolDots(s.shape, s.pos[0], s.pos[1], SYMBOL_RADIUS);
-      for (const dot of grid.points) {
-        const fill = s.axis === 'demo'
+    for (let i = 0; i < layout.points.length; i++) {
+      const dot = layout.points[i];
+      const symbolIndex = symbolIndexByDot[i];
+      let fill;
+      if (symbolIndex >= 0) {
+        const s = symbols[symbolIndex];
+        fill = s.axis === 'demo'
           ? demoFill
           : s.colorSet.levels[dot.luminanceIndex].target.hex;
-        c.beginPath();
-        c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
-        c.fillStyle = fill;
-        c.fill();
+      } else {
+        fill = neutralSet.levels[dot.luminanceIndex].background.hex;
       }
+      c.beginPath();
+      c.arc(half + dot.x * half, half + dot.y * half, Math.max(1, dot.r * half), 0, Math.PI * 2);
+      c.fillStyle = fill;
+      c.fill();
     }
   },
 
