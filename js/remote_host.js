@@ -150,7 +150,9 @@ export class RemoteHost {
     overlay = document.createElement('div');
     overlay.id = PANEL_ID;
     overlay.className = 'remote-modal-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.62);backdrop-filter:blur(2px);';
+    // Đợt 1: đưa lớp phủ về thang token --z-workspace-fs (100), không đổi
+    // hành vi panel Remote (mở/đóng, QR, ghép điện thoại giữ nguyên).
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--z-workspace-fs);display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.62);backdrop-filter:blur(2px);';
     document.body.appendChild(overlay);
     return overlay;
   }

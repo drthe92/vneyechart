@@ -555,7 +555,7 @@ if (nmEl) nmEl.disabled = false;
         startExamBtn = document.createElement('button');
         startExamBtn.id = 'start-exam-btn';
         // nav-btn: đăng ký với thuật toán điều hướng bàn phím 2D trong main.js (updateMenuFocus)
-        startExamBtn.className = 'exam-btn start-exam-btn nav-btn';
+        startExamBtn.className = 'exam-btn start-exam-btn nav-btn vt-btn vt-btn--primary';
         startExamBtn.innerHTML = 'Bắt đầu khám';
         examContainer.appendChild(startExamBtn);
 
@@ -574,7 +574,7 @@ if (nmEl) nmEl.disabled = false;
         endExamBtn.id = 'end-exam-btn';
         // nav-btn: nút này thay thế start-exam-btn khi phiên khám đang chạy,
         // cũng cần tham gia điều hướng bàn phím 2D
-        endExamBtn.className = 'exam-btn end-exam-btn nav-btn';
+        endExamBtn.className = 'exam-btn end-exam-btn nav-btn vt-btn vt-btn--danger';
         endExamBtn.innerHTML = 'Kết thúc khám';
         statusContainer.appendChild(endExamBtn);
 
@@ -724,10 +724,10 @@ if (nmEl) nmEl.disabled = false;
                 <div class="exam-modal-body">
                     <p>Bạn muốn thực hiện hành động nào?</p>
                     <div class="form-actions">
-                        <button type="button" class="exam-btn print-btn" id="print-report-btn">In Hồ Sơ</button>
-                        <button type="button" class="exam-btn export-pdf-btn" id="btn-export-pdf">Xuất PDF</button>
-                        <button type="button" class="exam-btn view-btn" id="view-results-btn">Chỉ xem kết quả</button>
-                        <button type="button" class="exam-btn cancel-btn">Hủy</button>
+                        <button type="button" class="exam-btn print-btn vt-btn vt-btn--primary" id="print-report-btn">In Hồ Sơ</button>
+                        <button type="button" class="exam-btn export-pdf-btn vt-btn vt-btn--secondary" id="btn-export-pdf">Xuất PDF</button>
+                        <button type="button" class="exam-btn view-btn vt-btn vt-btn--secondary" id="view-results-btn">Chỉ xem kết quả</button>
+                        <button type="button" class="exam-btn cancel-btn vt-btn vt-btn--ghost">Hủy</button>
                     </div>
                 </div>
             </div>
@@ -2843,7 +2843,7 @@ if (nmEl) nmEl.disabled = false;
         const historyBtn = document.createElement('button');
         historyBtn.id = 'history-viewer-btn';
         // nav-btn: đăng ký với thuật toán điều hướng bàn phím 2D trong main.js (updateMenuFocus)
-        historyBtn.className = 'exam-btn history-btn nav-btn';
+        historyBtn.className = 'exam-btn history-btn nav-btn vt-btn';
         historyBtn.setAttribute('title', 'Kho bệnh án');
         historyBtn.innerHTML = '\uD83D\uDDC2\uFE0F';
 
@@ -3540,7 +3540,7 @@ if (nmEl) nmEl.disabled = false;
         const settingsBtn = document.createElement('button');
         settingsBtn.id = 'clinic-settings-btn';
         // nav-btn: đăng ký với thuật toán điều hướng bàn phím 2D trong main.js (updateMenuFocus)
-        settingsBtn.className = 'exam-btn settings-btn nav-btn';
+        settingsBtn.className = 'exam-btn settings-btn nav-btn vt-btn';
         settingsBtn.setAttribute('title', 'Cài đặt phòng khám');
         settingsBtn.innerHTML = '⚙️';
 

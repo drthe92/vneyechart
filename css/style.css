@@ -180,7 +180,7 @@ button {
   position: absolute;              /* full-screen overlay above #main-area */
   top: 0;
   left: 0;
-  z-index: 50;
+  z-index: var(--z-sidebar);       /* Đợt 1: thang token 60 */
   overflow-x: hidden;
   transition: width 0.25s ease, min-width 0.25s ease, opacity 0.2s ease, transform 0.25s ease;
 }
@@ -205,6 +205,32 @@ button {
   padding: 20px 32px;
   border-bottom: 1px solid rgba(255,255,255,0.08);
   flex-shrink: 0;
+}
+
+/* Đợt 1 — 3 nhóm header:
+   trái = công cụ hệ thống, giữa = phiên khám + hồ sơ, phải = Remote + Workspace */
+.sidebar-header__group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+.sidebar-header__group--remote {
+  margin-left: auto;
+}
+/* Nút workspace cũ có margin-left:auto để tự đẩy phải; trong nhóm phải thì
+   khoảng cách do nhóm quản lý, tránh đẩy lệch các nút cùng nhóm. */
+#sidebar-header .sidebar-header__group--remote #workspace-toggle-btn {
+  margin-left: 0 !important;
+}
+
+/* Đợt 1 — Lobby huấn luyện về thang token.
+   Lobby được render với z-index inline 2147483000 trong
+   modules/therapeutic_menu_controller.js (ngoài phạm vi sửa Đợt 1), nên override
+   tại đây để bất biến "CC Calib trên Lobby" đúng: Lobby 100 < dialog 200 <
+   CC Calib 250. Sidebar/menu (60/70) vẫn bị Lobby phủ như trước. */
+#therapeutic-lobby {
+  z-index: var(--z-workspace-fs) !important;
 }
 
 #settings-btn, #cc-calib-btn, #fullscreen-btn, #remote-qr-btn {
@@ -411,7 +437,7 @@ button {
   border: none;
   border-top-right-radius: 18px;
   cursor: pointer;
-  z-index: 60;            /* above sidebar overlay so always clickable */
+  z-index: var(--z-menu-toggle);  /* Đợt 1: 70 > sidebar 60, luôn bấm được */
   transition: background 0.2s, color 0.2s, transform 0.2s;
   opacity: 0.35;          /* subtle when idle, not distracting during tests */
 }
@@ -547,15 +573,37 @@ button {
   }
 }
 
-/* Điện thoại: thu nhỏ nút header để 9 nút đều hiển thị được */
+/* Điện thoại: 2 hàng — hàng 1 phiên khám + Remote/Workspace,
+   hàng 2 công cụ hệ thống. Không tràn ngang, nút vẫn ≥ 44×44. */
 @media (max-width: 600px) {
   #sidebar-header {
-    gap: 6px;
+    gap: 6px 8px;
     padding: 8px 10px;
+    flex-wrap: wrap;
+  }
+  .sidebar-header__group {
+    gap: 4px;
+  }
+  .sidebar-header__group--remote {
+    order: 2;
+    margin-left: 0;
+  }
+  .sidebar-header__group--system {
+    order: 3;
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+  /* Biểu đồ + Tài liệu là công cụ hệ thống → xuống hàng 2 cùng nhóm trái,
+     giữ hàng 1 đúng "phiên khám + hành động chính" và không tràn 390px. */
+  #top-dashboard-btn,
+  #docs-btn {
+    order: 4;
   }
   #settings-btn, #cc-calib-btn, #fullscreen-btn, #remote-qr-btn, #workspace-toggle-btn {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
   #settings-btn svg, #cc-calib-btn svg, #fullscreen-btn svg, #remote-qr-btn svg {
     width: 22px !important;
@@ -565,14 +613,25 @@ button {
     font-size: 18px !important;
   }
   #history-viewer-btn, #top-dashboard-btn, #docs-btn {
-    width: 34px !important;
-    height: 34px !important;
-    font-size: 15px !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    font-size: 18px !important;
     margin-left: 0 !important;
   }
   .start-exam-btn {
     font-size: 11px;
     padding: 6px 8px;
+    white-space: nowrap;
+  }
+  #exam-session-container {
+    margin-right: 0;
+  }
+  .exam-status-text {
+    /* Điện thoại: chỉ giữ nút thao tác; tên bệnh nhân đã có trong modal/hồ sơ.
+       Giúp hàng 1 luôn đủ chỗ cho cụm khám + Remote/Workspace. */
+    display: none;
   }
 }
 
@@ -1038,7 +1097,8 @@ button {
 /* ============================================================
    PWA OFFLINE BADGE
    Góc trên-trái, nhỏ, mờ, pointer-events:none.
-   - z-index 40 < sidebar (50) và menu toggle (60): menu mở sẽ che badge.
+   - z-index var(--z-shell-chrome) = 40 < sidebar (--z-sidebar 60) và
+     menu toggle (--z-menu-toggle 70): menu mở sẽ che badge.
    - KHÔNG dùng top-center như trước (đè vật tiêu 12 giờ của Amsler/
      Trục loạn thị/Ishihara và tiêu đề modal Biểu đồ tiến triển).
    ============================================================ */
@@ -1046,7 +1106,7 @@ button {
   position: fixed;
   top: 12px;
   left: 12px;
-  z-index: 40;
+  z-index: var(--z-shell-chrome); /* Đợt 1: 40 */
   pointer-events: none;
   background: rgba(220, 38, 38, 0.82);
   color: #fff;
@@ -1075,7 +1135,9 @@ button {
   position: fixed;
   top: 16px;
   right: 16px;
-  z-index: 5000;
+  /* Đợt 1 chỉ đi dây z-index về token shell; vị trí/hành vi giữ nguyên.
+     Việc chip còn đè nút trong bài thuộc P0-4 (Đợt 2–3), chưa xử lý ở đây. */
+  z-index: var(--z-shell-chrome);
   display: none;
   background: rgba(255, 255, 255, 0.55);
   border: 1px solid rgba(0, 0, 0, 0.08);
@@ -2216,6 +2278,8 @@ button {
 .okn-warning-overlay {
   position: fixed;
   inset: 0;
+  /* Ngoài thang --z-* có chủ đích: cảnh báo an toàn OKN (động kinh ánh sáng)
+     phải trên mọi lớp, sẽ được chuẩn hóa ở Đợt 5. KHÔNG hạ xuống ở Đợt 1. */
   z-index: 20000;
   display: flex;
   align-items: center;

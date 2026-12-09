@@ -8,11 +8,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Phải nằm TRÊN Lobby/workspace trị liệu (z-index 2147483000) và trên
-     global dialog (2147483001). Trước đây để 2000 nên khi bấm "Hiệu chỉnh
-     ngay" từ Phác đồ Nhược thị, modal bị Lobby che hoàn toàn → người dùng
-     chỉ thấy nền trắng/tối và tưởng ứng dụng treo. */
-  z-index: 2147483600;
+  /* Phải nằm TRÊN Lobby/workspace trị liệu (--z-workspace-fs 100) và trên
+     global dialog (--z-modal 200) → dùng --z-modal-top 250. Trước đây để 2000
+     nên khi bấm "Hiệu chỉnh ngay" từ Phác đồ Nhược thị, modal bị Lobby che
+     hoàn toàn → người dùng chỉ thấy nền trắng/tối và tưởng ứng dụng treo. */
+  z-index: var(--z-modal-top);
 }
 .cc-modal-box {
   background: #fff;
@@ -65,7 +65,7 @@
   overflow: visible;
 }
 .cc-card {
-  background: linear-gradient(135deg, #2c3e50, #4a90d9);
+  background: linear-gradient(135deg, #2c3e50, var(--vt-primary));
   border: 2px solid #fff;
   border-radius: 10px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
@@ -87,7 +87,7 @@
   text-align: center;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #27ae60;
+  color: var(--vt-success);
 }
 .cc-modal-footer {
   display: flex;
@@ -109,7 +109,7 @@
   color: #333;
 }
 .cc-btn-confirm {
-  background: #27ae60;
+  background: var(--vt-success);
   color: #fff;
   font-weight: 600;
 }

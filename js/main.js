@@ -381,7 +381,7 @@ function showGlobalToast(message, type = 'info', options = {}) {
     container = document.createElement('div');
     container.id = 'global-toast-container';
     container.className = 'toast-container';
-    container.style.zIndex = '2147483000';
+    container.style.zIndex = 'var(--z-toast)'; /* Đợt 1: thang token 300 */
     // A11y: công bố nội dung toast cho screen reader
     container.setAttribute('aria-live', 'polite');
     container.setAttribute('role', 'status');
@@ -432,8 +432,8 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Dialog thông báo (thay thế alert()) — modal chuyên nghiệp, dark theme,
- * nút OK duy nhất. KHÔNG dùng alert()/confirm() trình duyệt thô.
+ * Dialog thông báo (thay thế alert()) — modal chuyên nghiệp, nền sáng đồng bộ
+ * .exam-modal, nút OK duy nhất. KHÔNG dùng alert()/confirm() trình duyệt thô.
  * @param {string} message - Nội dung thông báo
  * @param {Object} [options] - { title, type: 'info'|'success'|'error'|'warning', onClose }
  * @returns {HTMLElement} overlay vừa tạo
@@ -443,35 +443,26 @@ function showGlobalDialog(message, options = {}) {
   const { title = 'Thông báo', type = 'info', onClose = null } = options;
 
   const overlay = document.createElement('div');
-  overlay.className = 'global-dialog-overlay';
-  overlay.style.cssText = `
-    position: fixed; inset: 0; z-index: 2147483001;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.55); backdrop-filter: blur(2px);
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  `;
+  overlay.className = 'vt-dialog-overlay global-dialog-overlay';
 
   const COLORS = {
-    info:    { accent: '#4da6ff', icon: 'ℹ️' },
-    success: { accent: '#22c55e', icon: '✅' },
-    error:   { accent: '#ef4444', icon: '⚠️' },
-    warning: { accent: '#f59e0b', icon: '⚠️' },
+    info:    { icon: 'ℹ️' },
+    success: { icon: '✅' },
+    error:   { icon: '⚠️' },
+    warning: { icon: '⚠️' },
   };
   const c = COLORS[type] || COLORS.info;
 
   const box = document.createElement('div');
-  box.style.cssText = `
-    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
-    padding: 24px 28px; max-width: 420px; width: calc(100vw - 48px);
-    box-shadow: 0 12px 48px rgba(0,0,0,0.45); color: #e2e8f0; text-align: left;
-  `;
+  box.className = 'vt-dialog vt-dialog--info';
+  box.dataset.type = COLORS[type] ? type : 'info';
   box.innerHTML = `
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px; font-size:17px; font-weight:700; color:#fff;">
-      <span style="font-size:22px;">${c.icon}</span> ${title}
+    <div class="vt-dialog__header">
+      <span class="vt-dialog__icon">${c.icon}</span><span>${title}</span>
     </div>
-    <div style="font-size:14px; line-height:1.65; color:#cbd5e1; white-space:pre-line;">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
-    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
-      <button class="global-dialog-ok" style="padding:9px 22px; border:none; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; background:${c.accent}; color:#fff;">OK</button>
+    <div class="vt-dialog__body">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+    <div class="vt-dialog__actions">
+      <button type="button" class="vt-btn vt-btn--primary global-dialog-ok">OK</button>
     </div>
   `;
   overlay.appendChild(box);
@@ -493,7 +484,7 @@ function showGlobalDialog(message, options = {}) {
 }
 
 /**
- * Xác nhận (thay thế confirm()) — modal OK/Hủy chuyên nghiệp.
+ * Xác nhận (thay thế confirm()) — modal OK/Hủy chuyên nghiệp, nền sáng.
  * @param {string} message
  * @param {Object} [options] - { title, onConfirm, onCancel, confirmText, cancelText, type }
  */
@@ -503,36 +494,30 @@ function showGlobalConfirm(message, options = {}) {
           confirmText = 'OK', cancelText = 'Hủy', type = 'warning' } = options;
 
   const overlay = document.createElement('div');
-  overlay.className = 'global-dialog-overlay';
-  overlay.style.cssText = `
-    position: fixed; inset: 0; z-index: 2147483001;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.55); backdrop-filter: blur(2px);
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  `;
+  overlay.className = 'vt-dialog-overlay global-dialog-overlay';
 
   const COLORS = {
-    info:    { accent: '#4da6ff', icon: 'ℹ️' },
-    success: { accent: '#22c55e', icon: '✅' },
-    error:   { accent: '#ef4444', icon: '⚠️' },
-    warning: { accent: '#f59e0b', icon: '⚠️' },
+    info:    { icon: 'ℹ️' },
+    success: { icon: '✅' },
+    error:   { icon: '⚠️' },
+    warning: { icon: '⚠️' },
   };
   const c = COLORS[type] || COLORS.warning;
+  const dialogType = COLORS[type] ? type : 'warning';
+  // Chỉ hành động nguy hiểm mới dùng đỏ; còn lại 1 nút chính xanh dương.
+  const confirmVariant = dialogType === 'error' ? 'vt-btn--danger' : 'vt-btn--primary';
 
   const box = document.createElement('div');
-  box.style.cssText = `
-    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
-    padding: 24px 28px; max-width: 460px; width: calc(100vw - 48px);
-    box-shadow: 0 12px 48px rgba(0,0,0,0.45); color: #e2e8f0; text-align: left;
-  `;
+  box.className = 'vt-dialog vt-dialog--confirm';
+  box.dataset.type = dialogType;
   box.innerHTML = `
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px; font-size:17px; font-weight:700; color:#fff;">
-      <span style="font-size:22px;">${c.icon}</span> ${title}
+    <div class="vt-dialog__header">
+      <span class="vt-dialog__icon">${c.icon}</span><span>${title}</span>
     </div>
-    <div style="font-size:14px; line-height:1.65; color:#cbd5e1; white-space:pre-line;">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
-    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
-      <button class="global-dialog-cancel" style="padding:9px 20px; border:1px solid #475569; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; background:transparent; color:#cbd5e1;">${cancelText}</button>
-      <button class="global-dialog-confirm" style="padding:9px 22px; border:none; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; background:${c.accent}; color:#fff;">${confirmText}</button>
+    <div class="vt-dialog__body">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+    <div class="vt-dialog__actions">
+      <button type="button" class="vt-btn vt-btn--secondary global-dialog-cancel">${cancelText}</button>
+      <button type="button" class="vt-btn ${confirmVariant} global-dialog-confirm">${confirmText}</button>
     </div>
   `;
   overlay.appendChild(box);
@@ -1207,6 +1192,7 @@ function setupSidebar() {
     '.okn-warning-overlay',
     '.custom-modal',
     '.modal',
+    '.vt-dialog-overlay',
     '[id$="-modal"]',
     '#global-result-modal'
   ].join(', ');
@@ -1299,7 +1285,7 @@ function setupSidebar() {
 
     const contentSelector =
       '.exam-modal-content, .settings-modal-box, .calib-modal-box, ' +
-      '.cc-modal-box, .okn-warning-box, .modal-content, .custom-modal-content';
+      '.cc-modal-box, .okn-warning-box, .vt-dialog, .modal-content, .custom-modal-content';
     if (typeof modal.matches === 'function' && modal.matches(contentSelector)) {
       return modal;
     }
@@ -1309,7 +1295,7 @@ function setupSidebar() {
 
     const isOverlayRoot = typeof modal.matches === 'function' && modal.matches(
       '.exam-modal, .settings-modal-overlay, .calib-modal-overlay, ' +
-      '.cc-modal-overlay, .okn-warning-overlay, .custom-modal, .modal'
+      '.cc-modal-overlay, .okn-warning-overlay, .custom-modal, .modal, .vt-dialog-overlay'
     );
     if (!isOverlayRoot && !isFullscreenOverlay(modal)) return modal;
 

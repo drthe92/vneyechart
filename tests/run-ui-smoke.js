@@ -1638,6 +1638,81 @@ async function dismissCalibrationGate(page) {
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
 
+    // ================================================================
+    // Đợt 1 — Bất biến z-index: CC Calib mở TỪ CỔNG LOBBY phải nằm trên
+    // Lobby và trên global dialog, hiển thị + click được (không bị che).
+    // ================================================================
+    const ccGate = await page.evaluate(async () => {
+      window.ensureTherapeuticWorkspace?.();
+      // Lobby M1 vẫn đang mở từ check phía trên.
+      if (!document.getElementById('therapeutic-lobby')) {
+        window.startTherapyModule('M1');
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      localStorage.setItem('currentPatientId', 'SMOKE_LOCAL');
+      localStorage.setItem('currentPatientName', 'Smoke');
+      // Ép trạng thái "chưa hiệu chuẩn" để mở đúng cổng cảnh báo của Lobby.
+      window.__smokePrevGetCalPx = window.getCalibrationPxPerMm;
+      window.getCalibrationPxPerMm = () => 0;
+      const cal = window.__calibrator;
+      window.__smokePrevPxPerMm = cal ? cal.pxPerMm : null;
+      window.__smokePrevPpi = cal ? cal.ppi : null;
+      if (cal) { cal.pxPerMm = 0; cal.ppi = 0; }
+      const btn = document.getElementById('btn-start-fullscreen');
+      if (btn) btn.click();
+      await new Promise((r) => setTimeout(r, 500));
+      const dlg = document.querySelector('.global-dialog-overlay .vt-dialog');
+      const lobby = document.getElementById('therapeutic-lobby');
+      return {
+        dlg: !!dlg,
+        dlgZ: dlg ? getComputedStyle(dlg.parentElement).zIndex : null,
+        lobbyZ: lobby ? getComputedStyle(lobby).zIndex : null,
+      };
+    });
+    check('Đợt 1 CC-gate: Lobby mở cổng cảnh báo bằng dialog sáng (Lobby 100 < dialog 200)',
+      ccGate.dlg && ccGate.dlgZ === '200' && ccGate.lobbyZ === '100',
+      `dialog=${ccGate.dlg}, dialogZ=${ccGate.dlgZ}, lobbyZ=${ccGate.lobbyZ}`);
+    // Bấm "Hiệu chỉnh ngay" → mở modal CC từ chính cổng Lobby.
+    const ccConfirm = page.locator('.global-dialog-confirm:visible');
+    if (await ccConfirm.count()) {
+      await ccConfirm.first().click();
+      await page.waitForTimeout(500);
+    }
+    const ccOnLobby = await page.evaluate(() => {
+      const overlay = document.querySelector('.cc-modal-overlay');
+      const box = overlay ? overlay.querySelector('.cc-modal-box') : null;
+      const r = box ? box.getBoundingClientRect() : null;
+      const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(60, r.height / 2)) : null;
+      return {
+        overlay: !!overlay,
+        z: overlay ? getComputedStyle(overlay).zIndex : null,
+        hitInside: !!hit && !!hit.closest('.cc-modal-overlay'),
+        saveBtn: !!(overlay && overlay.querySelector('.cc-btn-confirm')),
+      };
+    });
+    check('Đợt 1 CC-trên-Lobby: modal hiệu chuẩn hiển thị, nằm trên Lobby (z 250) và click được nút trong modal',
+      ccOnLobby.overlay && ccOnLobby.z === '250' && ccOnLobby.hitInside && ccOnLobby.saveBtn,
+      `overlay=${ccOnLobby.overlay}, z=${ccOnLobby.z}, hitInside=${ccOnLobby.hitInside}, saveBtn=${ccOnLobby.saveBtn}`);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-cc-lobby-1920.png') });
+    // Đóng modal bằng nút bên trong (chứng minh click được), rồi khôi phục hiệu chuẩn.
+    const ccCloseBtn = page.locator('.cc-modal-close:visible');
+    if (await ccCloseBtn.count()) {
+      await ccCloseBtn.first().click();
+      await page.waitForTimeout(300);
+    }
+    await page.evaluate(() => {
+      const cal = window.__calibrator;
+      if (typeof window.__smokePrevGetCalPx === 'function') {
+        window.getCalibrationPxPerMm = window.__smokePrevGetCalPx;
+      }
+      if (cal && window.__smokePrevPxPerMm > 0) cal.pxPerMm = window.__smokePrevPxPerMm;
+      if (cal && window.__smokePrevPpi > 0) cal.ppi = window.__smokePrevPpi;
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(400);
+
     // Khởi động M1 với fullscreen bị chặn (mô phỏng iOS/non-fullscreen)
     await page.evaluate(() => {
       localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
@@ -6297,6 +6372,173 @@ async function dismissCalibrationGate(page) {
       `min=${ishMobile.minW.toFixed(1)}×${ishMobile.minH.toFixed(1)}, overlap=${ishMobile.overlap}`);
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
+
+    // ================================================================
+    // Đợt 1 — Header 3 nhóm, dialog nền sáng, modal Kết thúc khám 3 bậc
+    // + ảnh nghiệm thu 1920×1080 và 390×844.
+    // ================================================================
+    const measureHeader = () => page.evaluate(() => {
+      const hdr = document.getElementById('sidebar-header');
+      const rectOf = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      // Nhóm giữa không bọc div (vì #sidebar-title phải là con trực tiếp để
+      // các module chèn nút bằng insertBefore) → tính bao hình từ các nút giữa.
+      const centerEls = ['#exam-session-container', '#clinic-settings-btn', '#history-viewer-btn']
+        .map((sel) => document.querySelector(sel))
+        .filter((el) => el && el.offsetWidth > 0);
+      const center = centerEls.length
+        ? {
+          left: Math.min(...centerEls.map((el) => el.getBoundingClientRect().left)),
+          right: Math.max(...centerEls.map((el) => el.getBoundingClientRect().right)),
+          top: Math.min(...centerEls.map((el) => el.getBoundingClientRect().top)),
+          height: Math.max(...centerEls.map((el) => el.getBoundingClientRect().height)),
+        }
+        : null;
+      const buttons = [...hdr.querySelectorAll('button')]
+        .filter((b) => b.offsetWidth > 0 && b.offsetHeight > 0)
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return { id: b.id, w: r.width, h: r.height };
+        });
+      const groups = [...hdr.querySelectorAll('.sidebar-header__group')].map((g) => {
+        const r = g.getBoundingClientRect();
+        return { cls: g.className, left: r.left, right: r.right, top: r.top, height: r.height };
+      });
+      return {
+        overflowX: hdr.scrollWidth - hdr.clientWidth,
+        docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        groups,
+        buttons,
+        system: rectOf('[data-test="header-group-system"]'),
+        session: center,
+        remote: rectOf('[data-test="header-group-remote"]'),
+      };
+    });
+
+    await page.evaluate(() => document.getElementById('sidebar').classList.remove('sidebar-hidden'));
+
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(600);
+    const header1920 = await measureHeader();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-header-1920.png') });
+    const h1920Order = header1920.system && header1920.session && header1920.remote &&
+      header1920.system.right <= header1920.session.left + 2 &&
+      header1920.session.right <= header1920.remote.left + 2;
+    const h1920Size = header1920.buttons.length >= 8 &&
+      header1920.buttons.every((b) => b.w >= 44 && b.h >= 44);
+    check('Đợt 1 Header 1920×1080: đủ 3 nhóm trái–giữa–phải, mọi nút ≥44×44, không tràn',
+      header1920.groups.length === 2 && !!header1920.session && h1920Order && h1920Size &&
+      header1920.overflowX <= 2 && header1920.docOverflowX <= 2,
+      `groups=${header1920.groups.length}+center, order=${h1920Order}, buttons=${header1920.buttons.length}, min=${Math.min(...header1920.buttons.map(b => Math.min(b.w, b.h))).toFixed(0)}px, overflow=${header1920.overflowX}/${header1920.docOverflowX}`);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    const header390 = await measureHeader();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-header-390.png') });
+    const h390Rows = header390.system && header390.session && header390.remote &&
+      header390.system.top > header390.session.top + 4 &&
+      header390.remote.top < header390.system.top;
+    const h390Size = header390.buttons.length >= 8 &&
+      header390.buttons.every((b) => b.w >= 44 && b.h >= 44);
+    check('Đợt 1 Header 390×844: 2 hàng (phiên khám + Remote / công cụ hệ thống), không tràn, nút ≥44×44',
+      header390.groups.length === 2 && !!header390.session && h390Rows && h390Size &&
+      header390.overflowX <= 2 && header390.docOverflowX <= 2,
+      `rows=${h390Rows}, buttons=${header390.buttons.length}, min=${Math.min(...header390.buttons.map(b => Math.min(b.w, b.h))).toFixed(0)}px, overflow=${header390.overflowX}/${header390.docOverflowX}, systemTop=${Math.round(header390.system.top)}, sessionTop=${Math.round(header390.session.top)}, remoteTop=${Math.round(header390.remote.top)}`);
+
+    // ----- Dialog nền sáng + focus + phím tắt -----
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    const dialogInfo = await page.evaluate(() => {
+      window.showGlobalConfirm('Bạn có chắc muốn kết thúc phiên khám hiện tại?',
+        { title: 'Xác nhận kết thúc', type: 'warning', confirmText: 'Đồng ý', cancelText: 'Hủy' });
+      return null;
+    });
+    await page.waitForTimeout(350);
+    const dlgVisual = await page.evaluate(() => {
+      const overlay = document.querySelector('.vt-dialog-overlay.global-dialog-overlay');
+      const box = overlay ? overlay.querySelector('.vt-dialog') : null;
+      const cancel = overlay ? overlay.querySelector('.global-dialog-cancel') : null;
+      const st = box ? getComputedStyle(box) : null;
+      return {
+        overlay: !!overlay,
+        z: overlay ? getComputedStyle(overlay).zIndex : null,
+        light: !!st && /rgb\(255,\s*255,\s*255\)/.test(st.backgroundImage) &&
+          /rgb\(248,\s*250,\s*252\)/.test(st.backgroundImage),
+        darkText: !!st && /rgb\(15,\s*23,\s*42\)/.test(st.color),
+        cancelVisible: !!cancel && cancel.offsetWidth > 0 &&
+          !!(cancel.getClientRects().length) && getComputedStyle(cancel).visibility !== 'hidden',
+        focusClass: document.activeElement ? document.activeElement.className : '',
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-dialog-1920.png') });
+    check('Đợt 1 Dialog sáng: nền trắng, chữ tối, z 200, giữ .global-dialog-cancel:visible + focus nút xác nhận',
+      dlgVisual.overlay && dlgVisual.z === '200' && dlgVisual.light && dlgVisual.darkText &&
+      dlgVisual.cancelVisible && /global-dialog-confirm/.test(dlgVisual.focusClass),
+      `z=${dlgVisual.z}, light=${dlgVisual.light}, darkText=${dlgVisual.darkText}, cancel=${dlgVisual.cancelVisible}, focus="${dlgVisual.focusClass}"`);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-dialog-390.png') });
+    const dlgMobileCancel = page.locator('.global-dialog-cancel:visible');
+    const dlgMobileOk = await dlgMobileCancel.count();
+    if (dlgMobileOk) {
+      await dlgMobileCancel.first().click();
+      await page.waitForTimeout(250);
+    }
+    const dlgClosed = await page.evaluate(() => !document.querySelector('.vt-dialog-overlay'));
+    check('Đợt 1 Dialog 390×844: .global-dialog-cancel:visible bấm được và đóng dialog',
+      dlgMobileOk === 1 && dlgClosed, `cancel=${dlgMobileOk}, closed=${dlgClosed}`);
+
+    // ----- Modal Kết thúc khám: 3 bậc nút -----
+    await page.evaluate(() => document.getElementById('end-exam-btn')?.click());
+    await page.waitForTimeout(400);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(120);
+    const endInfo = await page.evaluate(() => {
+      const modal = document.getElementById('end-exam-modal');
+      const visible = !!modal && getComputedStyle(modal).display !== 'none';
+      const get = (sel) => {
+        const b = modal ? modal.querySelector(sel) : null;
+        if (!b) return null;
+        const st = getComputedStyle(b);
+        return {
+          cls: b.className,
+          bg: st.backgroundColor,
+          h: b.getBoundingClientRect().height,
+        };
+      };
+      return {
+        visible,
+        primary: get('#print-report-btn'),
+        secondaryPdf: get('#btn-export-pdf'),
+        secondaryView: get('#view-results-btn'),
+        ghost: get('.cancel-btn'),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-end-exam-390.png') });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'design-d1-end-exam-1920.png') });
+    const endOk = endInfo.visible &&
+      /vt-btn--primary/.test(endInfo.primary.cls) && endInfo.primary.bg === 'rgb(37, 99, 235)' &&
+      /vt-btn--secondary/.test(endInfo.secondaryPdf.cls) && /rgb\(25[0-5], 25[0-5], 25[0-5]\)/.test(endInfo.secondaryPdf.bg) &&
+      /vt-btn--secondary/.test(endInfo.secondaryView.cls) && /rgb\(2(5[0-5]|4[0-9]), 2(5[0-5]|4[0-9]), 2(5[0-5]|4[0-9])\)/.test(endInfo.secondaryView.bg) &&
+      /vt-btn--ghost/.test(endInfo.ghost.cls) && /rgba\(0, 0, 0, 0\)/.test(endInfo.ghost.bg) &&
+      endInfo.primary.h >= 44 && endInfo.ghost.h >= 44;
+    check('Đợt 1 Modal Kết thúc khám: 3 bậc Primary (In Hồ Sơ) / Secondary (Xuất PDF, Chỉ xem) / Ghost (Hủy), nút ≥44px',
+      endOk,
+      `primary=${endInfo.primary?.bg}, secondary=${endInfo.secondaryPdf?.bg}/${endInfo.secondaryView?.bg}, ghost=${endInfo.ghost?.bg}, h=${endInfo.primary?.h}/${endInfo.ghost?.h}`);
+    await page.evaluate(() => document.querySelector('#end-exam-modal .cancel-btn')?.click());
+    await page.waitForTimeout(300);
+
+    // Trả về trạng thái nền để artifact ui-smoke cuối không dính sidebar mở.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.evaluate(() => document.getElementById('sidebar').classList.add('sidebar-hidden'));
+    await page.waitForTimeout(400);
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
