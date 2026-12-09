@@ -38,6 +38,74 @@
   /* Radius */
   --radius-sm: 4px;
   --radius-md: 8px;
+
+  /* ============================================================
+     VT DESIGN TOKENS — Đợt 0 (nền móng, chưa áp lên module nào)
+     Giá trị cũ phía trên giữ nguyên để không đổi giao diện hiện tại.
+     Chỉ THÊM token mới; ui_kit.css dùng các token --vt-* này.
+     ============================================================ */
+
+  /* Màu ngữ nghĩa */
+  --vt-primary: var(--exam-primary, #2563eb);
+  --vt-primary-hover: #1d4ed8;
+  --vt-primary-soft: #eff6ff;
+  --vt-success: var(--exam-success, #059669);
+  --vt-success-hover: #047857;
+  --vt-success-soft: #ecfdf5;
+  --vt-teal: var(--exam-teal, #0d9488);
+  --vt-teal-hover: #0f766e;
+  --vt-teal-soft: #f0fdfa;
+  --vt-warning: var(--exam-warning, #d97706);
+  --vt-warning-text: #92400e;
+  --vt-warning-bg: #fffbeb;
+  --vt-warning-border: #f59e0b;
+  --vt-danger: var(--exam-danger, #dc2626);
+  --vt-danger-hover: #b91c1c;
+  --vt-danger-bg: #fef2f2;
+  --vt-danger-border: #ef4444;
+  --vt-info-text: #1e3a8a;
+  --vt-info-bg: #eff6ff;
+  --vt-info-border: #93c5fd;
+
+  /* Bề mặt & chữ (nền sáng phòng khám) */
+  --vt-surface: #ffffff;
+  --vt-surface-muted: #f8fafc;
+  --vt-border: #e2e8f0;
+  --vt-border-strong: #cbd5e1;
+  --vt-text: #0f172a;
+  --vt-text-soft: #475569;
+  --vt-text-muted: #64748b;
+
+  /* Bề mặt tối (Sidebar, Lobby huấn luyện, Dashboard) */
+  --vt-dark-bg: #0d1b2a;
+  --vt-dark-surface: #1e293b;
+  --vt-dark-border: #334155;
+  --vt-dark-text: #f1f5f9;
+  --vt-dark-muted: #94a3b8;
+
+  /* Chữ, khoảng cách & bo góc riêng của ui_kit (không ghi đè token cũ) */
+  --vt-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --vt-font-hud: clamp(1.35rem, 2.5vw, 2.2rem);
+  --vt-font-title: 1.125rem;
+  --vt-font-label: 0.875rem;
+  --vt-gap-xs: 6px;
+  --vt-gap-sm: 8px;
+  --vt-gap-md: 12px;
+  --vt-gap-lg: 20px;
+  --vt-radius-sm: 6px;
+  --vt-radius-md: 10px;
+  --vt-radius-lg: 14px;
+
+  /* Thang z-index chuẩn (7 tầng) — chỉ khai báo, chưa thay z-index hiện có */
+  --z-stage: 1;          /* vùng đo quang học */
+  --z-hud: 20;           /* HUD, toolbar, sidebar trong bài test */
+  --z-shell-chrome: 40;  /* #distance-indicator, .pwa-offline-badge */
+  --z-sidebar: 60;       /* #sidebar menu toàn màn hình */
+  --z-menu-toggle: 70;   /* #menu-toggle-btn */
+  --z-workspace-fs: 100; /* fullscreen game / lobby huấn luyện */
+  --z-modal: 200;        /* modal: Exam, Settings, Calib, Confirm, Result */
+  --z-modal-top: 250;    /* modal mở chồng từ modal khác */
+  --z-toast: 300;        /* #global-toast-container */
 }
 
 /* ---------- Reset ---------- */
@@ -274,14 +342,6 @@ button {
   flex-shrink: 0;
   opacity: 0.85;
   transition: opacity 0.2s;
-}
-
-/* Keyboard-focus highlight for arrow-key navigation */
-.menu-item.menu-focus {
-  border-left-color: var(--sidebar-accent);
-  background: var(--sidebar-hover);
-  color: var(--sidebar-text-active);
-  box-shadow: 0 0 0 2px var(--sidebar-accent);
 }
 
 /* Keyboard-focus highlight for therapeutic lobby module cards */
@@ -2000,8 +2060,6 @@ button {
     max-width: 90%;
   }
 }
-  }
-}
 
 /* ============================================================
    OKN — OPTOKINETIC NYSTAGMUS TEST
@@ -2303,186 +2361,6 @@ button {
     margin-top: 10px;
     width: auto;
   }
-}
-  }
-}
-
-/* ============================================================
-   RED DESATURATION TEST
-   ============================================================ */
-
-.red-desat-container {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  position: relative;
-  background: #808080;  /* neutral gray */
-  overflow: hidden;
-}
-
-.red-desat-canvas {
-  display: block;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: transparent;
-  border-radius: 12px;
-}
-
-/* ========== Control Panel ========== */
-.red-desat-controls {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 24px;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid #e0e0e0;
-  border-radius: 14px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-  backdrop-filter: blur(4px);
-  min-width: 340px;
-  max-width: calc(100vw - 32px);
-  box-sizing: border-box;
-  align-items: center;
-}
-
-.red-desat-slider-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-}
-
-.red-desat-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #444;
-  white-space: nowrap;
-}
-
-.red-desat-slider-row input[type="range"] {
-  flex: 1;
-  accent-color: #c0392b;
-  height: 6px;
-}
-
-.red-desat-value {
-  font-size: 1rem;
-  font-weight: 700;
-  color: #c0392b;
-  min-width: 48px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.red-desat-btn-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-}
-
-.red-desat-btn {
-  flex: 1;
-  padding: 8px 16px;
-  border: 1px solid #d0d5dd;
-  border-radius: 8px;
-  background: #f9fafb;
-  color: #555;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s;
-  font-family: inherit;
-}
-
-.red-desat-btn:hover {
-  background: #eef3fc;
-  border-color: #4a90d9;
-  color: #4a90d9;
-}
-
-/* ========== Result Panel ========== */
-.red-desat-result-panel {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  padding: 14px 18px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(4px);
-  min-width: 140px;
-}
-
-.red-desat-result-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #c0392b;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid #eee;
-  padding-bottom: 6px;
-}
-
-.red-desat-result-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 3px 0;
-  font-size: 0.8rem;
-  color: #666;
-}
-
-.red-desat-result-row strong {
-  color: #222;
-  font-weight: 600;
-}
-
-.red-desat-result-divider {
-  height: 1px;
-  background: #eee;
-  margin: 5px 0;
-}
-
-.red-desat-btn-up, .red-desat-btn-down {
-  padding: 6px 12px;
-  font-size: 1.2rem;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #28a745;
-  color: white;
-  cursor: pointer;
-  margin: 0 4px;
-  border: none;
-}
-
-.red-desat-btn-up:hover, .red-desat-btn-down:hover {
-  background: #218838;
-}
-
-/* Điện thoại: hàng trượt bão hoà bọc xuống dòng thứ 2 (slider full width) */
-@media (max-width: 480px) {
-  .red-desat-slider-row {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .red-desat-slider-row input[type="range"] {
-    flex: 1 1 140px;
-    min-width: 120px;
-  }
-}
 
 /* Dashboard modal: cho phép select/input co lại trên màn hình hẹp
    (tránh min-content của option làm tràn modal) */
@@ -2514,64 +2392,6 @@ button {
 
 .pelli-btn:hover {
   background: #0056b3;
-}
-
-/* ========== Clinical Info ========== */
-.red-desat-clinical-info {
-  position: absolute;
-  bottom: 100px;
-  right: 20px;
-  max-width: 280px;
-  padding: 12px 16px;
-  background: rgba(255, 248, 240, 0.92);
-  border: 1px solid #f0d8b0;
-  border-radius: 10px;
-  font-size: 0.72rem;
-  color: #664d03;
-  line-height: 1.5;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.red-desat-clinical-info strong {
-  color: #8a4d00;
-}
-
-/* ========== Red Desat Keyboard Hints ========== */
-.red-desat-hint {
-  position: absolute;
-  bottom: 100px;
-  left: 20px;
-  font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.4);
-  line-height: 1.6;
-}
-
-.red-desat-hint kbd {
-  display: inline-block;
-  padding: 1px 5px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-  font-family: monospace;
-  font-size: 0.7rem;
-}
-
-/* ========== Responsive ========== */
-@media (max-width: 768px) {
-  .red-desat-controls {
-    min-width: auto;
-    width: calc(100% - 40px);
-    padding: 12px 16px;
-    bottom: 12px;
-  }
-
-  .red-desat-result-panel {
-    top: 12px;
-    right: 12px;
-    padding: 10px 14px;
-}
-  }
 }
 
 /* ============================================================
@@ -2809,10 +2629,6 @@ button {
   }
 }
 
-  .red-desat-clinical-info {
-    display: none;
-  }
-}
   .near-vision-info {
     position: static;
     margin-top: 12px;
@@ -2826,25 +2642,6 @@ button {
     margin-top: 10px;
     width: auto;
   }
-}
-}
-}
-
-/* ============================================================
- WORKSPACE TOGGLE — Diagnostic / Therapeutic Switching
- ============================================================ */
-
-.workspace-view {
-display: none;
-width: 100%;
-height: 100%;
-}
-
-.workspace-view.active {
-display: flex;
-align-items: center;
-justify-content: center;
-}
 
 /* ============================================================
    WORKSPACE TOGGLE — Diagnostic / Therapeutic Switching

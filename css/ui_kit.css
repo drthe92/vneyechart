@@ -1,0 +1,488 @@
+/* ============================================================
+   UI KIT — Ngôn ngữ thiết kế chung (Đợt 0: nền móng)
+
+   File này CHỈ định nghĩa class .vt-* và dùng token --vt-* / --z-*
+   khai báo trong css/style.css. Ở Đợt 0 chưa áp class .vt-* lên
+   module nào nên không thay đổi giao diện hiện tại.
+
+   Quy ước:
+   - Màu: primary #2563eb, save #059669, danger #dc2626.
+   - Mọi nút chạm ≥ 44×44 px.
+   - Khuôn A (.vt-shell--vertical): HUD → Stage → Panel.
+   - Khuôn B (.vt-shell--split): Stage + Sidepanel (tự xếp dọc ≤900px).
+   ============================================================ */
+
+/* ---------- 1. Khung màn hình test ---------- */
+.vt-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--vt-text, #0f172a);
+  font-family: var(--vt-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
+  background: var(--vt-surface, #ffffff);
+}
+
+/* Khuôn A — dọc 3 tầng: HUD / Stage / Panel */
+.vt-shell--vertical {
+  flex-direction: column;
+}
+
+/* Khuôn B — 2 cột: Stage trái + Sidepanel phải */
+.vt-shell--split {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.vt-shell--split > .vt-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---------- 2. HUD (dải thông số trên cùng) ---------- */
+.vt-hud {
+  position: relative;
+  z-index: var(--z-hud, 20);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-md, 12px);
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--vt-surface, #ffffff);
+  border-bottom: 1px solid var(--vt-border, #e2e8f0);
+  color: var(--vt-text, #0f172a);
+  font-size: var(--vt-font-label, 0.875rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.vt-hud__title {
+  font-size: var(--vt-font-title, 1.125rem);
+  font-weight: 700;
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-hud__metric {
+  font-size: var(--vt-font-hud, clamp(1.35rem, 2.5vw, 2.2rem));
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vt-hud__spacer {
+  flex: 1 1 auto;
+}
+
+/* ---------- 3. Stage (vùng đo quang học) ---------- */
+.vt-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--vt-surface, #ffffff);
+}
+
+/* ---------- 4. Sidepanel (Khuôn B) ---------- */
+.vt-sidepanel {
+  flex: 0 0 320px;
+  width: 320px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-md, 12px);
+  padding: 16px;
+  background: var(--vt-surface-muted, #f8fafc);
+  border-left: 1px solid var(--vt-border, #e2e8f0);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: var(--z-hud, 20);
+}
+
+/* ---------- 5. Hệ nút 4 vai trò ---------- */
+.vt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-sm, 8px);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--vt-radius-md, 10px);
+  font-family: var(--vt-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
+  font-size: var(--vt-font-label, 0.875rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vt-btn:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.vt-btn:disabled,
+.vt-btn[aria-disabled="true"],
+.vt-btn.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Hành động chính: Bắt đầu / Tiếp tục / Xác nhận */
+.vt-btn--primary {
+  background: var(--vt-primary, #2563eb);
+  border-color: var(--vt-primary, #2563eb);
+  color: #ffffff;
+}
+
+.vt-btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-primary-hover, #1d4ed8);
+  border-color: var(--vt-primary-hover, #1d4ed8);
+}
+
+/* Lưu vào hồ sơ EMR — duy nhất 1 màu xanh lá */
+.vt-btn--save {
+  background: var(--vt-success, #059669);
+  border-color: var(--vt-success, #059669);
+  color: #ffffff;
+}
+
+.vt-btn--save:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-success-hover, #047857);
+  border-color: var(--vt-success-hover, #047857);
+}
+
+/* Trạng thái đã lưu: teal + dấu ✓ do helper gắn nhãn */
+.vt-btn--save.is-saved {
+  background: var(--vt-teal, #0d9488);
+  border-color: var(--vt-teal, #0d9488);
+  color: #ffffff;
+}
+
+/* Thao tác phụ: Đổi chữ / Hoàn tác / Ẩn HUD / Xuất file / Làm lại */
+.vt-btn--secondary {
+  background: var(--vt-surface, #ffffff);
+  border-color: var(--vt-border-strong, #cbd5e1);
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-btn--secondary:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-surface-muted, #f8fafc);
+  border-color: var(--vt-text-muted, #64748b);
+}
+
+/* Phụ không viền */
+.vt-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--vt-text-soft, #475569);
+}
+
+.vt-btn--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-surface-muted, #f8fafc);
+}
+
+/* Nguy hiểm: Kết thúc phiên / Xóa toàn bộ / Dừng khẩn cấp */
+.vt-btn--danger {
+  background: var(--vt-danger, #dc2626);
+  border-color: var(--vt-danger, #dc2626);
+  color: #ffffff;
+}
+
+.vt-btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-danger-hover, #b91c1c);
+  border-color: var(--vt-danger-hover, #b91c1c);
+}
+
+.vt-btn--danger-ghost {
+  background: transparent;
+  border-color: var(--vt-danger-border, #ef4444);
+  color: var(--vt-danger, #dc2626);
+}
+
+.vt-btn--danger-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--vt-danger-bg, #fef2f2);
+}
+
+/* ---------- 6. Segmented control: OD | OS | OU ---------- */
+.vt-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  background: var(--vt-surface-muted, #f8fafc);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+}
+
+.vt-segmented > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  min-width: 44px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: calc(var(--vt-radius-md, 10px) - 3px);
+  background: transparent;
+  color: var(--vt-text-soft, #475569);
+  font-family: inherit;
+  font-size: var(--vt-font-label, 0.875rem);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vt-segmented > button:hover:not(:disabled) {
+  background: var(--vt-primary-soft, #eff6ff);
+  color: var(--vt-primary, #2563eb);
+}
+
+.vt-segmented > button[aria-pressed="true"],
+.vt-segmented > button.is-active {
+  background: var(--vt-primary, #2563eb);
+  color: #ffffff;
+}
+
+.vt-segmented > button:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+/* ---------- 7. Banner 4 tông ---------- */
+.vt-banner {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-sm, 8px);
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--vt-radius-md, 10px);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.vt-banner--warning {
+  background: var(--vt-warning-bg, #fffbeb);
+  border-color: var(--vt-warning-border, #f59e0b);
+  color: var(--vt-warning-text, #92400e);
+}
+
+.vt-banner--danger {
+  background: var(--vt-danger-bg, #fef2f2);
+  border-color: var(--vt-danger-border, #ef4444);
+  color: var(--vt-danger-hover, #b91c1c);
+}
+
+.vt-banner--info {
+  background: var(--vt-info-bg, #eff6ff);
+  border-color: var(--vt-info-border, #93c5fd);
+  color: var(--vt-info-text, #1e3a8a);
+}
+
+.vt-banner--success {
+  background: var(--vt-success-soft, #ecfdf5);
+  border-color: #10b981;
+  color: var(--vt-success-hover, #047857);
+}
+
+.vt-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--vt-gap-sm, 8px);
+  margin-left: auto;
+}
+
+/* Banner chưa mở phiên khám (do ui_helpers.renderNoSessionBanner sinh ra) */
+.vt-no-session-banner {
+  align-items: center;
+}
+
+.vt-no-session-banner .vt-banner__text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* ---------- 8. Trang kết quả chuẩn ---------- */
+.vt-result-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-lg, 20px);
+  width: 100%;
+  height: 100%;
+  padding: clamp(16px, 3vw, 32px);
+  overflow-y: auto;
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text, #0f172a);
+  font-family: var(--vt-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
+}
+
+.vt-result-page__header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-md, 12px);
+}
+
+.vt-result-page__title {
+  margin: 0;
+  font-size: clamp(1.15rem, 2vw, 1.35rem);
+  font-weight: 700;
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-result-page__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text-soft, #475569);
+}
+
+.vt-result-page__badge--normal {
+  background: var(--vt-success-soft, #ecfdf5);
+  color: var(--vt-success-hover, #047857);
+}
+
+.vt-result-page__badge--abnormal {
+  background: var(--vt-danger-bg, #fef2f2);
+  color: var(--vt-danger-hover, #b91c1c);
+}
+
+.vt-result-page__badge--invalid {
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text-muted, #64748b);
+}
+
+.vt-result-page__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--vt-gap-md, 12px);
+}
+
+.vt-result-page__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--vt-surface-muted, #f8fafc);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+}
+
+.vt-result-page__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.vt-result-page__value {
+  font-size: 1.125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-result-page__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-sm, 8px);
+  margin-top: auto;
+}
+
+.vt-result-page__disclaimer {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* ---------- 9. Responsive chuẩn ---------- */
+@media (max-width: 900px) {
+  /* Khuôn B tự xếp dọc, không bóp nghẹt vùng đo */
+  .vt-shell--split {
+    flex-direction: column;
+  }
+
+  .vt-shell--split > .vt-stage {
+    flex: 1 1 auto;
+    min-height: 45vh;
+  }
+
+  .vt-sidepanel {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    max-height: 55vh;
+    border-left: 0;
+    border-top: 1px solid var(--vt-border, #e2e8f0);
+  }
+
+  /* Chừa đáy cho #menu-toggle-btn */
+  .vt-shell--vertical,
+  .vt-shell--split {
+    padding-bottom: 84px;
+  }
+
+  .vt-hud {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .vt-hud {
+    gap: var(--vt-gap-xs, 6px);
+    min-height: 44px;
+    font-size: 0.8125rem;
+  }
+
+  .vt-hud__metric {
+    font-size: 1.35rem;
+  }
+
+  .vt-sidepanel {
+    max-height: 60vh;
+    padding: 12px;
+  }
+
+  .vt-result-page {
+    padding: 12px 12px 84px;
+  }
+
+  .vt-result-page__metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .vt-result-page__actions {
+    justify-content: stretch;
+  }
+
+  .vt-result-page__actions > .vt-btn {
+    flex: 1 1 100%;
+  }
+
+  .vt-banner__actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .vt-banner__actions > .vt-btn {
+    flex: 1 1 auto;
+  }
+}
