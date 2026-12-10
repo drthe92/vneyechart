@@ -13,6 +13,16 @@
 
 import { getOptotypeSize } from '../js/calibration.js';
 import { TUMBLING_E } from './optotype_paths.js';
+import {
+  renderVaIntro,
+  renderVaPrep,
+  renderVaHud,
+  renderTouchPad,
+  bindTouchPad,
+  renderAutoVaResultPage,
+  focusVtAction,
+  setSaveButtonState,
+} from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -96,7 +106,7 @@ function eyeCoverSvg(coverSide) {
   const coverX = coverSide === 'left' ? 30 : 70;
   const openEyeX = coverSide === 'left' ? 68 : 32;
   return `
-    <svg viewBox="0 0 100 100" style="width:45vmin; max-width:400px; margin-bottom:20px;" xmlns="http://www.w3.org/2000/svg">
+    <svg class="vt-intro__eye" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
       <circle cx="50" cy="50" r="46" fill="#FFD9A0" stroke="#C9A26A" stroke-width="3"/>
       <circle cx="${openEyeX}" cy="42" r="9" fill="#FFFFFF" stroke="#8A6A3A" stroke-width="2"/>
       <circle cx="${openEyeX}" cy="42" r="4" fill="#333333"/>
@@ -128,12 +138,17 @@ const autoNearVaModule = {
   _results: { OD: null, OS: null },
   _currentEye: 'OD',
   _boundKeydown: null,
+  _padVisible: true,
+  _payload: null,
+  _saved: false,
 
   render(_idx) {
     this._resetStaircase();
     this._state = 'intro';
     this._results = { OD: null, OS: null };
     this._currentEye = 'OD';
+    this._saved = false;
+    this._payload = null;
     this._bindKeydown();
     this._renderIntro();
   },
@@ -152,17 +167,15 @@ const autoNearVaModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
-    board.innerHTML = `
-      <div class="bcva-intro" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        <h1 style="margin:0 0 8px; font-size:1.6em; color:#111;">🔬 Auto Near VA (40cm)</h1>
-        <p style="max-width:720px; margin:4px 0; color:#333; line-height:1.55;">
-          Test tự động đo thị lực nhìn gần cơ bản.
-        </p>
-        <button id="bcva-start-btn" style="margin-top:24px; padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaIntro({
+      title: '🔬 Auto Near VA (40cm)',
+      description: 'Test tự động đo thị lực nhìn gần cơ bản.',
+      startId: 'bcva-start-btn',
+      startLabel: '▶ Bắt đầu',
+      startTestId: 'auto-va-near-start',
+      testId: 'auto-va-near-intro',
+      extraClass: 'bcva-intro',
+    });
     const btn = board.querySelector('#bcva-start-btn');
     if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
   },
@@ -176,16 +189,16 @@ const autoNearVaModule = {
     const coverSide = eye === 'OD' ? 'left' : 'right';
     const message = eye === 'OD' ? 'Vui lòng che mắt trái. Chuẩn bị đo mắt phải.' : 'Vui lòng che mắt phải. Chuẩn bị đo mắt trái.';
 
-    board.innerHTML = `
-      <div class="bcva-prep" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        ${eyeCoverSvg(coverSide)}
-        <h1 style="margin:0 0 16px; font-size:5vmin; color:#111;">👁️ ${eyeLabel}</h1>
-        <p style="max-width:640px; margin:0 0 24px; font-size:3.5vmin; color:#333; line-height:1.6;">${message}</p>
-        <button id="bcva-prep-start-btn" style="padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu đo
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaPrep({
+      eyeLabel,
+      message,
+      illustrationHtml: eyeCoverSvg(coverSide),
+      startId: 'bcva-prep-start-btn',
+      startLabel: '▶ Bắt đầu đo',
+      startTestId: 'auto-va-near-prep-start',
+      testId: 'auto-va-near-prep',
+      extraClass: 'bcva-prep',
+    });
     const btn = board.querySelector('#bcva-prep-start-btn');
     if (btn) btn.addEventListener('click', () => this._startTest());
 
@@ -229,17 +242,83 @@ const autoNearVaModule = {
       }
     };
 
-    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    // Có phiên khám → lưu ngay như luồng cũ; chưa có phiên → giữ số đo và
+    // hiện banner mở phiên + nút "Lưu kết quả" (không toast lưu giả P0-1).
+    this._payload = payload;
+    this._saved = false;
+    if (window.__currentExam) {
+      document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+      this._saved = true;
+    }
 
+    this._renderResultPage();
+  },
+
+  /** Trang kết quả chuẩn .vt-result-page: Làm lại + trạng thái lưu. */
+  _renderResultPage() {
     const board = document.getElementById('display-board');
     if (!board) return;
-    board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;text-align:center;">
-        <h2 style="color:#111;">✅ Hoàn thành bài test</h2>
-        <p><strong>OD:</strong> ${formatDecimal(this._results.OD)}</p>
-        <p><strong>OS:</strong> ${formatDecimal(this._results.OS)}</p>
-      </div>
-    `;
+
+    board.innerHTML = renderAutoVaResultPage({
+      testId: 'auto-va-near',
+      title: 'Hoàn thành · Auto Near VA',
+      metrics: [
+        { label: 'OD (Thị lực nhìn gần mắt phải)', value: formatDecimal(this._results.OD), test: 'auto-va-near-od' },
+        { label: 'OS (Thị lực nhìn gần mắt trái)', value: formatDecimal(this._results.OS), test: 'auto-va-near-os' },
+      ],
+      saved: this._saved,
+      sessionBannerId: 'auto-va-near-no-session',
+      sessionStartButtonId: 'auto-va-near-start-exam-btn',
+      restartId: 'auto-va-near-restart-btn',
+      saveId: 'auto-va-near-save-btn',
+      disclaimer: 'Kết quả do thuật toán staircase tự động tính — bác sĩ đối chiếu lâm sàng trước khi kết luận.',
+    });
+
+    const saveBtn = board.querySelector('#auto-va-near-save-btn');
+    if (saveBtn) {
+      setSaveButtonState(saveBtn, this._saved ? 'saved' : 'idle');
+      saveBtn.addEventListener('click', () => this._saveResults());
+    }
+    const restartBtn = board.querySelector('#auto-va-near-restart-btn');
+    if (restartBtn) restartBtn.addEventListener('click', () => this.render(0));
+    const startBtn = board.querySelector('#auto-va-near-start-exam-btn');
+    if (startBtn) startBtn.addEventListener('click', () => {
+      const btn = document.getElementById('start-exam-btn');
+      if (btn) btn.click();
+    });
+
+    focusVtAction(board, this._saved ? '#auto-va-near-restart-btn' : '#auto-va-near-save-btn');
+  },
+
+  /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
+  _saveResults() {
+    if (this._saved) return;
+    if (!window.__currentExam) {
+      const wrap = document.querySelector('[data-test="auto-va-near-session-banner"]');
+      if (wrap) wrap.hidden = false;
+      const banner = document.getElementById('auto-va-near-no-session');
+      if (banner) banner.hidden = false;
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Auto Near VA chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: this._payload, bubbles: true }));
+    this._saved = true;
+
+    const saveBtn = document.getElementById('auto-va-near-save-btn');
+    if (saveBtn) setSaveButtonState(saveBtn, 'saved');
+    const badge = document.querySelector('[data-test="auto-va-near-save-state"]');
+    if (badge) {
+      badge.textContent = 'Đã lưu ✓';
+      badge.classList.remove('vt-result-page__badge--invalid');
+      badge.classList.add('vt-result-page__badge--normal');
+    }
+    const wrap = document.querySelector('[data-test="auto-va-near-session-banner"]');
+    if (wrap) wrap.hidden = true;
+    const restartBtn = document.getElementById('auto-va-near-restart-btn');
+    if (restartBtn) restartBtn.focus();
   },
 
   _nextTrial() {
@@ -275,11 +354,38 @@ const autoNearVaModule = {
         ${rotateE(this._orientation)}
       </svg>`;
 
+    const hud = renderVaHud({
+      title: 'Auto Near VA',
+      items: [
+        { label: 'Mắt', value: this._currentEye, test: 'auto-va-near-eye' },
+        { label: 'LogMAR', value: logmarDisplay, test: 'auto-va-near-logmar' },
+      ],
+      testId: 'auto-va-near-hud',
+      actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-near-pad-toggle" aria-controls="auto-va-near-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+    });
+    const padHtml = renderTouchPad({ testId: 'auto-va-near-pad', padId: 'auto-va-near-pad' });
+
     board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;height:100%;">${svg}</div>
-      <div style="position:absolute; right:16px; bottom:16px; font-size:0.85em; color:#666; background:rgba(255,255,255,.85); padding:6px 12px; border-radius:6px; border:1px solid #ddd;">
-        ${this._currentEye} · LogMAR: ${logmarDisplay}
+      <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-near-screen">
+        ${hud}
+        <div class="vt-stage" data-test="auto-va-near-stage">${svg}</div>
+        ${padHtml}
       </div>`;
+
+    const padEl = board.querySelector('#auto-va-near-pad');
+    if (padEl) {
+      padEl.hidden = !this._padVisible;
+      bindTouchPad(padEl, (dir) => this._handleResponse(dir === this._orientation));
+    }
+    const padToggle = board.querySelector('[data-test="auto-va-near-pad-toggle"]');
+    if (padToggle) {
+      padToggle.addEventListener('click', () => {
+        this._padVisible = !this._padVisible;
+        if (padEl) padEl.hidden = !this._padVisible;
+        padToggle.setAttribute('aria-expanded', this._padVisible ? 'true' : 'false');
+        padToggle.textContent = this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad';
+      });
+    }
   },
 
   _handleResponse(correct) {

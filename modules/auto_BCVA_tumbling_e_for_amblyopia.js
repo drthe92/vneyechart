@@ -16,6 +16,16 @@
 
 import { getOptotypeSize } from '../js/calibration.js';
 import { TUMBLING_E } from './optotype_paths.js';
+import {
+  renderVaIntro,
+  renderVaPrep,
+  renderVaHud,
+  renderTouchPad,
+  bindTouchPad,
+  renderAutoVaResultPage,
+  focusVtAction,
+  setSaveButtonState,
+} from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -95,6 +105,9 @@ const autoBcvaCrowdingModule = {
   _results: { OD: { p1: null, p2: null }, OS: { p1: null, p2: null } },
   _currentEye: 'OD',
   _boundKeydown: null,
+  _padVisible: true,
+  _payload: null,
+  _saved: false,
 
   render(_idx) {
     this._resetStaircase();
@@ -102,6 +115,8 @@ const autoBcvaCrowdingModule = {
     this._state = 'intro';
     this._results = { OD: { p1: null, p2: null }, OS: { p1: null, p2: null } };
     this._currentEye = 'OD';
+    this._saved = false;
+    this._payload = null;
     this._bindKeydown();
     this._renderIntro();
   },
@@ -117,17 +132,15 @@ const autoBcvaCrowdingModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
-    board.innerHTML = `
-      <div class="bcva-intro" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        <h1 style="margin:0 0 8px; font-size:1.6em; color:#111;">🔬 Auto BCVA với Crowding — Nhược thị</h1>
-        <p style="max-width:720px; margin:4px 0; color:#333; line-height:1.55;">
-          Test chuyên sâu đánh giá thị lực nhìn xa tối đa (BCVA) và phát hiện <strong>Hiệu ứng đám đông (Crowding Phenomenon)</strong>.
-        </p>
-        <button id="bcva-start-btn" style="margin-top:24px; padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaIntro({
+      title: '🔬 Auto BCVA với Crowding — Nhược thị',
+      description: 'Test chuyên sâu đánh giá thị lực nhìn xa tối đa (BCVA) và phát hiện <strong>Hiệu ứng đám đông (Crowding Phenomenon)</strong>.',
+      startId: 'bcva-start-btn',
+      startLabel: '▶ Bắt đầu',
+      startTestId: 'auto-va-bcva-start',
+      testId: 'auto-va-bcva-intro',
+      extraClass: 'bcva-intro',
+    });
     const btn = board.querySelector('#bcva-start-btn');
     // Giống phím Enter: luôn qua màn hình nhắc che mắt OD trước khi đo.
     if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
@@ -141,15 +154,15 @@ const autoBcvaCrowdingModule = {
     const eyeLabel = eye === 'OD' ? 'Mắt Phải (OD)' : 'Mắt Trái (OS)';
     const message = eye === 'OD' ? 'Vui lòng che mắt Trái. Chuẩn bị đo Mắt Phải (OD).' : 'Vui lòng che mắt Phải. Chuẩn bị đo Mắt Trái (OS).';
 
-    board.innerHTML = `
-      <div class="bcva-prep" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        <h1 style="margin:0 0 16px; font-size:1.6em; color:#111;">👁️ ${eyeLabel}</h1>
-        <p style="max-width:640px; margin:0 0 24px; font-size:1.2em; color:#333; line-height:1.6;">${message}</p>
-        <button id="bcva-prep-start-btn" style="padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu đo
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaPrep({
+      eyeLabel,
+      message,
+      startId: 'bcva-prep-start-btn',
+      startLabel: '▶ Bắt đầu đo',
+      startTestId: 'auto-va-bcva-prep-start',
+      testId: 'auto-va-bcva-prep',
+      extraClass: 'bcva-prep',
+    });
     const btn = board.querySelector('#bcva-prep-start-btn');
     if (btn) btn.addEventListener('click', () => this._startTest());
   },
@@ -269,17 +282,77 @@ const autoBcvaCrowdingModule = {
       }
     };
 
-    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    // Có phiên khám → lưu ngay như luồng cũ; chưa có phiên → giữ số đo và
+    // hiện banner mở phiên + nút "Lưu kết quả" (không toast lưu giả P0-1).
+    this._payload = payload;
+    this._saved = false;
+    if (window.__currentExam) {
+      document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+      this._saved = true;
+    }
 
     const board = document.getElementById('display-board');
     if (!board) return;
-    board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;text-align:center;">
-        <h2 style="color:#111;">✅ Hoàn thành bài test</h2>
-        <p><strong>OD:</strong> ${buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff, odCrowding)}</p>
-        <p><strong>OS:</strong> ${buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff, osCrowding)}</p>
-      </div>
-    `;
+    board.innerHTML = renderAutoVaResultPage({
+      testId: 'auto-va-bcva',
+      title: 'Hoàn thành · Auto BCVA (Crowding)',
+      metrics: [
+        { label: 'OD (Mắt phải)', value: buildConclusion(this._results.OD.p1, this._results.OD.p2, odDiff, odCrowding), test: 'auto-va-bcva-od' },
+        { label: 'OS (Mắt trái)', value: buildConclusion(this._results.OS.p1, this._results.OS.p2, osDiff, osCrowding), test: 'auto-va-bcva-os' },
+      ],
+      saved: this._saved,
+      sessionBannerId: 'auto-va-bcva-no-session',
+      sessionStartButtonId: 'auto-va-bcva-start-exam-btn',
+      restartId: 'auto-va-bcva-restart-btn',
+      saveId: 'auto-va-bcva-save-btn',
+      disclaimer: 'Crowding dương tính khi Phase 2 giảm ≥ 0.20 LogMAR so với Phase 1 — bác sĩ đối chiếu lâm sàng.',
+    });
+
+    const saveBtn = board.querySelector('#auto-va-bcva-save-btn');
+    if (saveBtn) {
+      setSaveButtonState(saveBtn, this._saved ? 'saved' : 'idle');
+      saveBtn.addEventListener('click', () => this._saveResults());
+    }
+    const restartBtn = board.querySelector('#auto-va-bcva-restart-btn');
+    if (restartBtn) restartBtn.addEventListener('click', () => this.render(0));
+    const startBtn = board.querySelector('#auto-va-bcva-start-exam-btn');
+    if (startBtn) startBtn.addEventListener('click', () => {
+      const btn = document.getElementById('start-exam-btn');
+      if (btn) btn.click();
+    });
+
+    focusVtAction(board, this._saved ? '#auto-va-bcva-restart-btn' : '#auto-va-bcva-save-btn');
+  },
+
+  /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
+  _saveResults() {
+    if (this._saved) return;
+    if (!window.__currentExam) {
+      const wrap = document.querySelector('[data-test="auto-va-bcva-session-banner"]');
+      if (wrap) wrap.hidden = false;
+      const banner = document.getElementById('auto-va-bcva-no-session');
+      if (banner) banner.hidden = false;
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Auto BCVA chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: this._payload, bubbles: true }));
+    this._saved = true;
+
+    const saveBtn = document.getElementById('auto-va-bcva-save-btn');
+    if (saveBtn) setSaveButtonState(saveBtn, 'saved');
+    const badge = document.querySelector('[data-test="auto-va-bcva-save-state"]');
+    if (badge) {
+      badge.textContent = 'Đã lưu ✓';
+      badge.classList.remove('vt-result-page__badge--invalid');
+      badge.classList.add('vt-result-page__badge--normal');
+    }
+    const wrap = document.querySelector('[data-test="auto-va-bcva-session-banner"]');
+    if (wrap) wrap.hidden = true;
+    const restartBtn = document.getElementById('auto-va-bcva-restart-btn');
+    if (restartBtn) restartBtn.focus();
   },
 
   _nextTrial() {
@@ -316,11 +389,39 @@ const autoBcvaCrowdingModule = {
         ${rotateE(this._orientation)}
       </svg>`;
 
+    const hud = renderVaHud({
+      title: 'Auto BCVA (Crowding)',
+      items: [
+        { label: 'Mắt', value: this._currentEye, test: 'auto-va-bcva-eye' },
+        { label: 'Phase', value: String(this._phase), test: 'auto-va-bcva-phase' },
+        { label: 'LogMAR', value: logmarDisplay, test: 'auto-va-bcva-logmar' },
+      ],
+      testId: 'auto-va-bcva-hud',
+      actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-bcva-pad-toggle" aria-controls="auto-va-bcva-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+    });
+    const padHtml = renderTouchPad({ testId: 'auto-va-bcva-pad', padId: 'auto-va-bcva-pad' });
+
     board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;height:100%;">${svg}</div>
-      <div style="position:absolute; right:16px; bottom:16px; font-size:0.85em; color:#666; background:rgba(255,255,255,.85); padding:6px 12px; border-radius:6px; border:1px solid #ddd;">
-        ${this._currentEye} · Phase ${this._phase} | LogMAR: ${logmarDisplay}
+      <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-bcva-screen">
+        ${hud}
+        <div class="vt-stage" data-test="auto-va-bcva-stage">${svg}</div>
+        ${padHtml}
       </div>`;
+
+    const padEl = board.querySelector('#auto-va-bcva-pad');
+    if (padEl) {
+      padEl.hidden = !this._padVisible;
+      bindTouchPad(padEl, (dir) => this._handleResponse(dir === this._orientation));
+    }
+    const padToggle = board.querySelector('[data-test="auto-va-bcva-pad-toggle"]');
+    if (padToggle) {
+      padToggle.addEventListener('click', () => {
+        this._padVisible = !this._padVisible;
+        if (padEl) padEl.hidden = !this._padVisible;
+        padToggle.setAttribute('aria-expanded', this._padVisible ? 'true' : 'false');
+        padToggle.textContent = this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad';
+      });
+    }
   },
 
   _handleResponse(correct) {

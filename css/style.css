@@ -66,6 +66,9 @@
   --vt-info-text: #1e3a8a;
   --vt-info-bg: #eff6ff;
   --vt-info-border: #93c5fd;
+  /* Đợt 2: màu chữ trên nền nhấn (nút primary/save/segmented đang chọn)
+     — thêm mới, không sửa token cũ, để CSS Đợt 2 không phải viết hex thô. */
+  --vt-on-primary: #ffffff;
 
   /* Bề mặt & chữ (nền sáng phòng khám) */
   --vt-surface: #ffffff;

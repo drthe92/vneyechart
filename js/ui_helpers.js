@@ -51,6 +51,7 @@ function sanitizeClassList(value) {
  * @param {string} [options.startButtonId]    id cho nút bắt đầu (tùy chọn).
  * @param {string} [options.startButtonTestId] data-test cho nút bắt đầu (tùy chọn).
  * @param {string} [options.extraClass]       class bổ sung cho banner (tùy chọn).
+ * @param {boolean} [options.hidden]          Ẩn banner bằng thuộc tính hidden (tùy chọn).
  * @returns {string} HTML string.
  */
 export function renderNoSessionBanner(options = {}) {
@@ -62,6 +63,7 @@ export function renderNoSessionBanner(options = {}) {
     startButtonId = '',
     startButtonTestId = '',
     extraClass = '',
+    hidden = false,
   } = options;
 
   const classes = ['vt-banner', 'vt-banner--warning', 'vt-no-session-banner'];
@@ -80,7 +82,7 @@ export function renderNoSessionBanner(options = {}) {
     : '';
 
   return (
-    `<div class="${classes.join(' ')}"${idAttr} role="status">` +
+    `<div class="${classes.join(' ')}"${idAttr} role="status"${hidden ? ' hidden' : ''}>` +
     `<span class="vt-banner__text"${textIdAttr}>${escapeHtml(message)}</span>` +
     (actionButton ? `<span class="vt-banner__actions">${actionButton}</span>` : '') +
     '</div>'
@@ -220,11 +222,279 @@ export function setSaveButtonState(button, state = 'idle', options = {}) {
   return button;
 }
 
+// ============================================================
+//  Đợt 2 — khung dùng chung cho nhóm Đo thị lực (Auto VA)
+//  Hàm thuần: chỉ trả chuỗi HTML hoặc gắn listener đơn giản.
+// ============================================================
+
+/**
+ * Khung Intro chuẩn (.vt-intro) — 1 h1 + 1 nút chính .vt-btn--primary.
+ *
+ * @param {Object} options
+ * @param {string} [options.title]
+ * @param {string} [options.description]
+ * @param {string} [options.startId]        id nút Bắt đầu (giữ hook cũ).
+ * @param {string} [options.startLabel]
+ * @param {string} [options.startTestId]    data-test nút Bắt đầu.
+ * @param {string} [options.testId]         data-test cho cả khung.
+ * @param {string} [options.extraClass]
+ * @returns {string}
+ */
+export function renderVaIntro(options = {}) {
+  const {
+    title = '',
+    description = '',
+    startId = '',
+    startLabel = '▶ Bắt đầu',
+    startTestId = '',
+    testId = '',
+    extraClass = '',
+  } = options;
+
+  const classes = ['vt-intro'];
+  const extra = sanitizeClassList(extraClass);
+  if (extra) classes.push(extra);
+
+  const idAttr = startId ? ` id="${escapeHtml(startId)}"` : '';
+  const testAttr = startTestId ? ` data-test="${escapeHtml(startTestId)}"` : '';
+  const rootTest = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+
+  return (
+    `<section class="${classes.join(' ')}"${rootTest}>` +
+    (title ? `<h1 class="vt-intro__title">${escapeHtml(title)}</h1>` : '') +
+    (description ? `<p class="vt-intro__text">${description}</p>` : '') +
+    `<div class="vt-intro__actions">` +
+    `<button type="button" class="vt-btn vt-btn--primary"${idAttr}${testAttr}>${escapeHtml(startLabel)}</button>` +
+    '</div></section>'
+  );
+}
+
+/**
+ * Khung Prep chuẩn (nhắc che mắt) — cùng .vt-intro, có minh hoạ tuỳ chọn.
+ *
+ * @param {Object} options
+ * @param {string} [options.eyeLabel]
+ * @param {string} [options.message]
+ * @param {string} [options.illustrationHtml]  HTML minh hoạ (đã có class .vt-intro__eye).
+ * @param {string} [options.startId]
+ * @param {string} [options.startLabel]
+ * @param {string} [options.startTestId]
+ * @param {string} [options.testId]
+ * @param {string} [options.extraClass]
+ * @returns {string}
+ */
+export function renderVaPrep(options = {}) {
+  const {
+    eyeLabel = '',
+    message = '',
+    illustrationHtml = '',
+    startId = '',
+    startLabel = '▶ Bắt đầu đo',
+    startTestId = '',
+    testId = '',
+    extraClass = '',
+  } = options;
+
+  const classes = ['vt-intro', 'vt-intro--prep'];
+  const extra = sanitizeClassList(extraClass);
+  if (extra) classes.push(extra);
+
+  const idAttr = startId ? ` id="${escapeHtml(startId)}"` : '';
+  const testAttr = startTestId ? ` data-test="${escapeHtml(startTestId)}"` : '';
+  const rootTest = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+
+  return (
+    `<section class="${classes.join(' ')}"${rootTest}>` +
+    (illustrationHtml || '') +
+    (eyeLabel ? `<h1 class="vt-intro__title">👁️ ${escapeHtml(eyeLabel)}</h1>` : '') +
+    (message ? `<p class="vt-intro__text">${escapeHtml(message)}</p>` : '') +
+    `<div class="vt-intro__actions">` +
+    `<button type="button" class="vt-btn vt-btn--primary"${idAttr}${testAttr}>${escapeHtml(startLabel)}</button>` +
+    '</div></section>'
+  );
+}
+
+/**
+ * HUD gọn trên cùng cho nhóm Auto VA (đồng bộ ETDRS/VA).
+ *
+ * @param {Object} options
+ * @param {string} [options.title]     Tên bài (h1 của màn đang đo).
+ * @param {Array<{label:string,value:string,test?:string}>} [options.items]
+ * @param {string} [options.statusLabel] Nhãn trạng thái (chữ, không chỉ màu).
+ * @param {string} [options.testId]
+ * @param {string} [options.actionsHtml] Nút phụ (ẩn/hiện pad).
+ * @returns {string}
+ */
+export function renderVaHud(options = {}) {
+  const { title = '', items = [], statusLabel = '', testId = '', actionsHtml = '' } = options;
+  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+  const chips = items.map((item) => {
+    const itemTest = item && item.test ? ` data-test="${escapeHtml(item.test)}"` : '';
+    return `<span class="vt-hud__chip"${itemTest}>` +
+      `<span class="vt-hud__label">${escapeHtml(item && item.label)}</span>` +
+      `<span class="vt-hud__value">${escapeHtml(item && item.value)}</span>` +
+      '</span>';
+  }).join('');
+
+  return (
+    `<div class="vt-hud vt-hud--auto"${testAttr} role="group" aria-label="Thông số bài đo">` +
+    (title ? `<h1 class="vt-hud__title">${escapeHtml(title)}</h1>` : '') +
+    chips +
+    (statusLabel ? `<span class="vt-hud__meta">${escapeHtml(statusLabel)}</span>` : '') +
+    '<span class="vt-hud__spacer"></span>' +
+    (actionsHtml || '') +
+    '</div>'
+  );
+}
+
+/**
+ * Pad cảm ứng 4 hướng (≥ 52×52 px) đặt ở đáy khung đo.
+ *
+ * @param {Object} options
+ * @param {string} [options.testId]
+ * @param {string} [options.padId]
+ * @param {boolean} [options.withBlank]   Thêm nút "Không nhìn thấy".
+ * @param {string} [options.blankId]
+ * @param {string} [options.blankTestId]
+ * @returns {string}
+ */
+export function renderTouchPad(options = {}) {
+  const { testId = '', padId = '', withBlank = false, blankId = '', blankTestId = '' } = options;
+  const idAttr = padId ? ` id="${escapeHtml(padId)}"` : '';
+  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+  const dirs = [
+    { dir: 'up', label: 'E hướng lên', glyph: '↑' },
+    { dir: 'left', label: 'E hướng trái', glyph: '←' },
+    { dir: 'right', label: 'E hướng phải', glyph: '→' },
+    { dir: 'down', label: 'E hướng xuống', glyph: '↓' },
+  ];
+  const buttons = dirs.map((d) => (
+    `<button type="button" class="vt-touch-pad__btn" data-dir="${d.dir}" ` +
+    `aria-label="${escapeHtml(d.label)}">${d.glyph}</button>`
+  )).join('');
+  const blank = withBlank
+    ? `<button type="button" class="vt-touch-pad__btn vt-touch-pad__btn--wide"` +
+      (blankId ? ` id="${escapeHtml(blankId)}"` : '') +
+      (blankTestId ? ` data-test="${escapeHtml(blankTestId)}"` : '') +
+      ` title="Không nhìn thấy / đoán không được (Space, 0 hoặc Backspace)">Không nhìn thấy</button>`
+    : '';
+
+  return (
+    `<div class="vt-touch-pad"${idAttr}${testAttr} role="group" aria-label="Chọn hướng chữ E">` +
+    buttons + blank +
+    '</div>'
+  );
+}
+
+/**
+ * Gắn 1 listener click cho pad (event delegation).
+ * @param {HTMLElement|null} root
+ * @param {(dir:string)=>void} onDirection
+ */
+export function bindTouchPad(root, onDirection) {
+  if (!root || typeof onDirection !== 'function') return;
+  root.addEventListener('click', (ev) => {
+    const btn = ev.target && typeof ev.target.closest === 'function'
+      ? ev.target.closest('[data-dir]')
+      : null;
+    if (!btn || !root.contains(btn)) return;
+    ev.preventDefault();
+    // Chỉ blur khi bấm bằng chuột/chạm: bàn phím phải giữ focus (C4).
+    if (ev.detail > 0 && typeof btn.blur === 'function') btn.blur();
+    onDirection(btn.dataset.dir);
+  });
+}
+
+/**
+ * Trang kết quả chuẩn cho nhóm Auto VA: Làm lại + trạng thái lưu/banner mở phiên.
+ *
+ * @param {Object} options
+ * @param {string} options.testId            Tiền tố data-test.
+ * @param {string} options.title
+ * @param {Array<{label:string,value:string,test?:string}>} [options.metrics]
+ * @param {boolean} [options.saved]          Đã lưu thật (có phiên khám).
+ * @param {string} [options.sessionBannerId]
+ * @param {string} [options.sessionStartButtonId]
+ * @param {string} [options.restartId]
+ * @param {string} [options.saveId]
+ * @param {string} [options.disclaimer]
+ * @returns {string}
+ */
+export function renderAutoVaResultPage(options = {}) {
+  const {
+    testId = 'auto-va',
+    title = '',
+    metrics = [],
+    saved = false,
+    sessionBannerId = '',
+    sessionStartButtonId = '',
+    restartId = '',
+    saveId = '',
+    disclaimer = '',
+  } = options;
+
+  const metricHtml = metrics.map((m) => {
+    const t = m && m.test ? ` data-test="${escapeHtml(m.test)}"` : '';
+    return `<div class="vt-result-page__metric">` +
+      `<span class="vt-result-page__label">${escapeHtml(m && m.label)}</span>` +
+      `<span class="vt-result-page__value"${t}>${escapeHtml(m && m.value)}</span>` +
+      '</div>';
+  }).join('');
+
+  const restartAttr = restartId ? ` id="${escapeHtml(restartId)}"` : '';
+  const saveAttr = saveId ? ` id="${escapeHtml(saveId)}"` : '';
+  const banner = renderNoSessionBanner({
+    bannerId: sessionBannerId,
+    startButtonId: sessionStartButtonId,
+    hidden: saved,
+  });
+
+  return (
+    `<section class="vt-result-page" data-test="${escapeHtml(testId)}-result">` +
+    '<header class="vt-result-page__header">' +
+    `<h1 class="vt-result-page__title">${escapeHtml(title)}</h1>` +
+    `<span class="vt-result-page__badge ${saved ? 'vt-result-page__badge--normal' : 'vt-result-page__badge--invalid'}" ` +
+    `data-test="${escapeHtml(testId)}-save-state">${saved ? 'Đã lưu ✓' : 'Chưa lưu'}</span>` +
+    '</header>' +
+    `<div class="vt-result-page__metrics">${metricHtml}</div>` +
+    `<div class="vt-result-page__banner" data-test="${escapeHtml(testId)}-session-banner"${saved ? ' hidden' : ''}>${banner}</div>` +
+    '<div class="vt-result-page__actions">' +
+    `<button type="button" class="vt-btn vt-btn--secondary"${restartAttr} data-test="${escapeHtml(testId)}-restart">↻ Làm lại</button>` +
+    `<button type="button" class="vt-btn vt-btn--save"${saveAttr} data-test="${escapeHtml(testId)}-save">` +
+    '<span data-vt-save-label>Lưu kết quả</span></button>' +
+    '</div>' +
+    (disclaimer ? `<p class="vt-result-page__disclaimer">${escapeHtml(disclaimer)}</p>` : '') +
+    '</section>'
+  );
+}
+
+/**
+ * Đưa focus vào hành động chính của khung vừa render (C4).
+ * @param {ParentNode|null} root
+ * @param {string} [selector]
+ * @returns {HTMLElement|null}
+ */
+export function focusVtAction(root, selector = '.vt-btn--save, .vt-btn--primary') {
+  if (!root || typeof root.querySelector !== 'function') return null;
+  const target = root.querySelector(selector);
+  if (target && typeof target.focus === 'function') {
+    try { target.focus(); } catch (_err) { /* ignore */ }
+  }
+  return target || null;
+}
+
 // Cho phép dùng từ script không-module (các module ES nên import trực tiếp).
 if (typeof window !== 'undefined') {
   window.VTUI = {
     renderNoSessionBanner,
     confirmDestructiveAction,
     setSaveButtonState,
+    renderVaIntro,
+    renderVaPrep,
+    renderVaHud,
+    renderTouchPad,
+    bindTouchPad,
+    renderAutoVaResultPage,
+    focusVtAction,
   };
 }

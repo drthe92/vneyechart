@@ -16,6 +16,11 @@
 
 import { getOptotypeSize } from '../js/calibration.js';
 import { loadOptotype, DR_THE_VIEWBOX } from './drthe_optotype_loader.js';
+import {
+  renderNoSessionBanner,
+  confirmDestructiveAction,
+  setSaveButtonState,
+} from '../js/ui_helpers.js';
 
 const LOGMAR_LEVELS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3];
 const LETTERS_PER_ROW = 5;
@@ -173,6 +178,21 @@ const etdrsChart = {
     // Re-gắn listener resize nếu cleanup() trước đó đã gỡ (rời bài rồi quay lại).
     this._ensureResizeListener();
 
+    // D2: lần đầu vào bài chưa có hàng nào → dựng khung + dòng trạng thái
+    // trong lúc tải SVG, không để #display-board trắng.
+    if (this._currentIndex === null) {
+      const boardFirst = document.getElementById('display-board');
+      if (boardFirst) {
+        boardFirst.innerHTML = this._layout(
+          '<p class="etdrs-loading" role="status">Đang chuẩn bị bảng thí lực ETDRS…</p>',
+          LETTERS_PER_ROW,
+          logmar,
+          index,
+          calibrated,
+        );
+      }
+    }
+
     await this._ensurePaths(this._letters);
     if (token !== this._renderToken) return;
 
@@ -205,103 +225,19 @@ const etdrsChart = {
     // bác sĩ click trực tiếp chữ đọc SAI.
     const buildRow = (n) => {
       const row = [];
-      row.push(`<div class="etdrs-row" style="display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:center;align-items:center;gap:${gap}px;width:100%;max-width:100%;overflow:hidden;box-sizing:border-box;">`);
+      row.push(`<div class="etdrs-row" style="gap:${gap}px">`);
       this._letters.slice(0, n).forEach((letter, i) => {
         const path = this._paths[letter] || '';
         const pressed = this._wrong.has(i) ? 'true' : 'false';
-        row.push(`<svg data-letter-index="${i}" class="etdrs-letter" role="button" tabindex="0" aria-label="Chữ Sloan ${letter} — bấm nếu đọc sai" aria-pressed="${pressed}" viewBox="${DR_THE_VIEWBOX}" width="${pxSize}" height="${pxSize}" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;cursor:pointer;">${path}</svg>`);
+        row.push(`<svg data-letter-index="${i}" class="etdrs-letter" role="button" tabindex="0" aria-label="Chữ Sloan ${letter} — bấm nếu đọc sai" aria-pressed="${pressed}" viewBox="${DR_THE_VIEWBOX}" width="${pxSize}" height="${pxSize}" xmlns="http://www.w3.org/2000/svg">${path}</svg>`);
       });
       row.push('</div>');
       return row.join('');
     };
 
-    // HUD: LogMAR + hệ thập phân + chỉ báo hiệu chuẩn + dòng hiện tại.
-    const hud = () => `
-      <div id="etdrs-hud" data-test="etdrs-hud" style="flex-shrink:0;display:flex;gap:22px;align-items:baseline;justify-content:center;flex-wrap:wrap;background:rgba(255,255,255,0.96);border:1px solid #e2e8f0;border-radius:12px;padding:8px 18px;box-shadow:0 4px 14px rgba(0,0,0,0.06);font-family:'Segoe UI',system-ui,sans-serif;max-width:96%;">
-        <div style="display:flex;align-items:baseline;gap:8px;">
-          <span class="etdrs-hud-label" style="font-size:0.8rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">LogMAR</span>
-          <strong id="etdrs-logmar" style="font-size:2.6rem;line-height:1;color:#0f172a;font-variant-numeric:tabular-nums;">${logmar.toFixed(2)}</strong>
-        </div>
-        <div class="etdrs-hud-sep" style="width:1px;height:36px;background:#e2e8f0;"></div>
-        <div style="display:flex;align-items:baseline;gap:8px;">
-          <span class="etdrs-hud-label" style="font-size:0.8rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Hệ thập phân</span>
-          <strong id="etdrs-decimal" style="font-size:2.6rem;line-height:1;color:#15803d;font-variant-numeric:tabular-nums;">${Math.pow(10, -logmar).toFixed(2)}</strong>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:2px;align-items:flex-start;">
-          <span id="etdrs-row-indicator" style="font-size:0.78rem;color:#475569;font-weight:700;">Dòng ${index + 1}/${LOGMAR_LEVELS.length}</span>
-          ${calibrated ? '' : '<span id="etdrs-calib-badge" data-test="etdrs-calib-badge" style="font-size:0.68rem;font-weight:500;color:#64748b;opacity:0.6;">Chưa hiệu chuẩn</span>'}
-        </div>
-      </div>`;
+    const errorPanel = this._errorHtml();
 
-    const errorPanel = `
-      <div id="etdrs-chart-error" style="max-width:620px;padding:18px 22px;border:2px solid #ef4444;border-radius:12px;background:#fef2f2;color:#991b1b;font-family:'Segoe UI',system-ui,sans-serif;text-align:center;">
-        <strong style="font-size:1.05rem;">Không tải được hình optotype ETDRS (SVG).</strong>
-        <p style="margin:8px 0 0 0;font-size:0.9rem;line-height:1.5;">Vui lòng kiểm tra kết nối mạng/asset <code>generated/drthe_optotype/sloan</code> rồi tải lại trang. Không chấm điểm khi hình chưa hiển thị đầy đủ.</p>
-      </div>`;
-
-    const scorePanel = (total) => `
-      <div id="etdrs-score-panel" style="flex-shrink:0;background:rgba(255,255,255,0.97);border:1px solid #cbd5e1;border-radius:12px;padding:8px 12px;box-shadow:0 8px 24px rgba(0,0,0,0.12);display:flex;flex-direction:column;gap:6px;align-items:center;max-width:98%;font-family:'Segoe UI',system-ui,sans-serif;">
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;font-size:0.78rem;color:#334155;font-weight:700;">
-          <label for="etdrs-eye" style="display:flex;gap:4px;align-items:center;">Mắt:
-            <select id="etdrs-eye" style="padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
-              <option value="OD"${this._selectedEye === 'OD' ? ' selected' : ''}>OD — Mắt phải</option>
-              <option value="OS"${this._selectedEye === 'OS' ? ' selected' : ''}>OS — Mắt trái</option>
-              <option value="OU"${this._selectedEye === 'OU' ? ' selected' : ''}>OU — Hai mắt</option>
-            </select>
-          </label>
-          <label for="etdrs-lens" style="display:flex;gap:4px;align-items:center;">Tình trạng kính:
-            <select id="etdrs-lens" style="padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
-              <option value="UCVA"${this._lens === 'UCVA' ? ' selected' : ''}>UCVA (không kính)</option>
-              <option value="BCVA"${this._lens === 'BCVA' ? ' selected' : ''}>BCVA (kính tối ưu)</option>
-              <option value="Kính lỗ"${this._lens === 'Kính lỗ' ? ' selected' : ''}>Kính lỗ (pinhole)</option>
-            </select>
-          </label>
-          <a id="etdrs-doc-link" href="/docs/etdrs_va.html" target="_blank" rel="noopener" style="padding:3px 10px;border-radius:14px;background:rgba(56,189,248,0.15);border:1px solid #38bdf8;color:#0369a1;text-decoration:none;font-size:0.75rem;">📖 Tài liệu</a>
-        </div>
-        <div style="font-size:0.78rem;color:#475569;font-weight:700;text-align:center;">Chấm dòng ngưỡng: bấm chữ đọc SAI, hoặc chọn số chữ đúng</div>
-        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:center;">
-          ${Array.from({ length: total + 1 }, (_, k) => `<button type="button" class="etdrs-score-btn" data-correct="${k}" style="min-width:44px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-weight:700;cursor:pointer;">${k}/${total}</button>`).join('')}
-          <button type="button" class="etdrs-row-nav" data-dir="prev" aria-label="Dòng trước" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer;">◀</button>
-          <button type="button" class="etdrs-row-nav" data-dir="next" aria-label="Dòng sau" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer;">▶</button>
-          <button type="button" id="etdrs-shuffle-btn" aria-label="Đổi chữ" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer;">Đổi chữ</button>
-          <button type="button" id="etdrs-save-btn" disabled style="margin-left:4px;padding:7px 14px;border:none;border-radius:8px;background:#94a3b8;color:#fff;font-weight:700;cursor:not-allowed;">Lưu kết quả</button>
-        </div>
-        <div id="etdrs-score-note" style="font-size:0.72rem;color:#64748b;text-align:center;">LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.</div>
-        <div id="etdrs-warning" style="display:none;font-size:0.75rem;color:#b91c1c;font-weight:700;text-align:center;"></div>
-        <div id="etdrs-no-session" style="display:none;width:100%;padding:8px 10px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb;color:#92400e;font-size:0.78rem;text-align:center;">
-          Chưa mở phiên khám — kết quả chưa được lưu.
-          <button type="button" id="etdrs-start-exam-btn" style="margin-left:6px;padding:4px 10px;border:none;border-radius:6px;background:#b45309;color:#fff;font-weight:700;cursor:pointer;">Bắt đầu khám</button>
-        </div>
-      </div>`;
-
-    const layout = (rowHtml, total, errorHtml = '') => `
-      <style>
-        #etdrs-root { font-family:'Segoe UI',system-ui,sans-serif; }
-        @media (max-width: 768px) {
-          /* Chừa vùng nút menu nổi (90px desktop / 72px mobile) ở góc dưới-trái
-             để bảng điểm ETDRS không bị bấm nhầm vào nút menu. */
-          #etdrs-root { padding-bottom: 80px !important; box-sizing: border-box; }
-        }
-        @media (max-width: 600px) {
-          #etdrs-root { gap:5px !important; }
-          #etdrs-hud { gap:8px !important; padding:5px 8px !important; border-radius:8px !important; }
-          #etdrs-hud .etdrs-hud-label { font-size:0.6rem !important; }
-          #etdrs-hud .etdrs-hud-sep { height:26px !important; }
-          #etdrs-hud strong { font-size:1.6rem !important; }
-          #etdrs-row-indicator { font-size:0.6rem !important; }
-          #etdrs-calib-badge { font-size:0.56rem !important; }
-          #etdrs-score-panel { padding:6px 6px !important; gap:4px !important; }
-          #etdrs-score-panel .etdrs-score-btn { min-width:34px !important; padding:4px 4px !important; font-size:0.72rem !important; }
-          #etdrs-score-panel select { font-size:0.72rem !important; }
-        }
-      </style>
-      <div id="etdrs-root" style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0;gap:8px;align-items:center;">
-        ${hud()}
-        <div id="etdrs-chart-area" style="flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-          ${errorHtml || rowHtml}
-        </div>
-        ${scorePanel(total)}
-      </div>`;
+    const layout = (bodyHtml, total) => this._layout(bodyHtml, total, logmar, index, calibrated);
 
     // Render thử hàng đủ 5 chữ để đo bề rộng + chiều cao khả dụng.
     board.innerHTML = layout(buildRow(this._letters.length), this._letters.length);
@@ -318,31 +254,140 @@ const etdrsChart = {
     this._insufficientRow = (n < LETTERS_PER_ROW) || tooTall;
 
     this._total = n;
-    board.innerHTML = layout(buildRow(n), n, this._loadError ? errorPanel : '');
+    board.innerHTML = layout(this._loadError ? errorPanel : buildRow(n), n);
     this._wireScorePanel(n);
 
     if (this._insufficientRow) {
       const warn = document.getElementById('etdrs-warning');
       if (warn) {
-        warn.style.display = 'block';
+        warn.hidden = false;
         warn.textContent = `Cảnh báo lâm sàng: màn hình không đủ chỗ cho 5 chữ/dòng (hiển thị ${n}/5) — kết quả sẽ ghi “không đủ 5 chữ/dòng”.`;
       }
     }
     this._updateScoreUI();
   },
 
+  /** HUD dải trên cùng — Khuôn A, mọi màu qua token --vt-*. */
+  _hudHtml(logmar, index, calibrated) {
+    const eyeBtn = (eye) => {
+      const pressed = this._selectedEye === eye ? 'true' : 'false';
+      return `<button type="button" data-eye="${eye}" data-test="etdrs-eye-${eye}"`
+        + ` aria-pressed="${pressed}"${this._selectedEye === eye ? ' class="is-active"' : ''}>${eye}</button>`;
+    };
+    return `
+      <div id="etdrs-hud" data-test="etdrs-hud" class="vt-hud etdrs-hud"
+        role="group" aria-label="Thông số ETDRS">
+        <h1 class="vt-hud__title etdrs-hud__title">ETDRS</h1>
+        <div class="vt-hud__group">
+          <span class="vt-hud__label etdrs-hud-label">LogMAR</span>
+          <strong id="etdrs-logmar" class="etdrs-hud__metric">${logmar.toFixed(2)}</strong>
+        </div>
+        <span class="vt-hud__divider etdrs-hud-sep" aria-hidden="true"></span>
+        <div class="vt-hud__group">
+          <span class="vt-hud__label etdrs-hud-label">Hệ thập phân</span>
+          <strong id="etdrs-decimal" class="etdrs-hud__metric">${Math.pow(10, -logmar).toFixed(2)}</strong>
+        </div>
+        <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
+          ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
+        </div>
+        <div class="vt-hud__meta etdrs-hud__meta">
+          <span id="etdrs-row-indicator">Dòng ${index + 1}/${LOGMAR_LEVELS.length}</span>
+          ${calibrated ? '' : '<span id="etdrs-calib-badge" data-test="etdrs-calib-badge" class="vt-hud__badge">Chưa hiệu chuẩn</span>'}
+        </div>
+      </div>`;
+  },
+
+  /** Lỗi tải optotype: chữ + nút hành động (không chỉ đổi màu). */
+  _errorHtml() {
+    return `
+      <div id="etdrs-chart-error" class="vt-banner vt-banner--danger" role="status"
+        data-test="etdrs-chart-error">
+        <span class="vt-banner__text">
+          <strong>Không tải được hình optotype ETDRS (SVG).</strong>
+          Vui lòng kiểm tra kết nối mạng/asset <code>generated/drthe_optotype/sloan</code> rồi thử lại.
+          Không chấm điểm khi hình chưa hiển thị đầy đủ.
+        </span>
+        <span class="vt-banner__actions">
+          <button type="button" class="vt-btn vt-btn--primary" data-test="etdrs-retry-btn">Thử lại</button>
+        </span>
+      </div>`;
+  },
+
+  /** Bảng điểm dưới vùng đo — chọn mắt đã chuyển lên HUD. */
+  _scorePanelHtml(total) {
+    const noSession = !window.__currentExam;
+    const lensOption = (value, label) => `<option value="${value}"${this._lens === value ? ' selected' : ''}>${label}</option>`;
+    return `
+      <div id="etdrs-score-panel" class="etdrs-panel">
+        <div class="etdrs-panel__row">
+          <label class="etdrs-field" for="etdrs-lens">Tình trạng kính:
+            <select id="etdrs-lens" class="vt-select">
+              ${lensOption('UCVA', 'UCVA (không kính)')}
+              ${lensOption('BCVA', 'BCVA (kính tối ưu)')}
+              ${lensOption('Kính lỗ', 'Kính lỗ (pinhole)')}
+            </select>
+          </label>
+          <a id="etdrs-doc-link" href="/docs/etdrs_va.html" target="_blank" rel="noopener"
+            class="vt-btn vt-btn--ghost">📖 Tài liệu</a>
+        </div>
+        <p class="etdrs-panel__hint">Chấm dòng ngưỡng: bấm chữ đọc SAI, hoặc chọn số chữ đúng</p>
+        <div class="etdrs-panel__controls">
+          ${Array.from({ length: total + 1 }, (_, k) => `<button type="button" class="etdrs-score-btn" data-correct="${k}" aria-pressed="false">${k}/${total}</button>`).join('')}
+          <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="prev" aria-label="Dòng trước">◀</button>
+          <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="next" aria-label="Dòng sau">▶</button>
+          <button type="button" id="etdrs-shuffle-btn" class="vt-btn vt-btn--secondary" aria-label="Đổi chữ">Đổi chữ</button>
+          <button type="button" id="etdrs-save-btn" class="vt-btn vt-btn--save" disabled>
+            <span data-vt-save-label>Lưu kết quả</span>
+          </button>
+        </div>
+        <p id="etdrs-score-note" class="etdrs-panel__note">LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.</p>
+        <p id="etdrs-warning" class="vt-banner vt-banner--warning" role="status" hidden></p>
+        ${renderNoSessionBanner({
+          bannerId: 'etdrs-no-session',
+          startButtonId: 'etdrs-start-exam-btn',
+          hidden: !noSession,
+        })}
+      </div>`;
+  },
+
+  /** Khuôn A: HUD → Stage → Panel. Không dùng style inline cho chrome. */
+  _layout(bodyHtml, total, logmar, index, calibrated) {
+    return `
+      <div id="etdrs-root" class="vt-shell vt-shell--vertical">
+        ${this._hudHtml(logmar, index, calibrated)}
+        <div id="etdrs-chart-area" class="vt-stage etdrs-stage">${bodyHtml}</div>
+        ${this._scorePanelHtml(total)}
+      </div>`;
+  },
+
   _wireScorePanel(total) {
     const panel = document.getElementById('etdrs-score-panel');
     if (!panel) return;
 
-    const eyeSel = document.getElementById('etdrs-eye');
-    if (eyeSel) {
-      eyeSel.addEventListener('change', () => {
-        this._selectedEye = eyeSel.value === 'OS' ? 'OS' : (eyeSel.value === 'OU' ? 'OU' : 'OD');
-        this._resetSession();
-        this._letters = pick5();
-        const idx = window.__state ? window.__state.stepIndex : 0;
-        this.render(idx);
+    // Chọn mắt OD | OS | OU: .vt-segmented, có hỏi xác nhận khi còn điểm chưa
+    // lưu (P0-3) — không bao giờ xóa âm thầm điểm đang chấm.
+    const eyeGroup = document.getElementById('etdrs-eye');
+    if (eyeGroup) {
+      eyeGroup.addEventListener('click', async (ev) => {
+        const btn = ev.target && typeof ev.target.closest === 'function'
+          ? ev.target.closest('[data-eye]')
+          : null;
+        if (!btn || !eyeGroup.contains(btn) || this._eyeChangePending) return;
+        const nextEye = btn.dataset.eye;
+        if (!['OD', 'OS', 'OU'].includes(nextEye) || nextEye === this._selectedEye) return;
+        if (this._hasUnsavedScoring()) {
+          this._eyeChangePending = true;
+          const ok = await confirmDestructiveAction({
+            title: 'Đổi mắt đo?',
+            message: `Đang có điểm chấm ETDRS của mắt ${this._selectedEye} chưa lưu. `
+              + `Đổi sang mắt ${nextEye} sẽ xóa điểm của dòng đang chấm. Tiếp tục?`,
+            confirmLabel: 'Đổi mắt',
+            cancelLabel: 'Hủy',
+          });
+          this._eyeChangePending = false;
+          if (!ok) return; // hủy → giữ nguyên mắt + điểm đang chấm
+        }
+        this._setEye(nextEye);
       });
     }
     const lensSel = document.getElementById('etdrs-lens');
@@ -358,6 +403,28 @@ const etdrsChart = {
       startBtn.addEventListener('click', () => {
         const btn = document.getElementById('start-exam-btn');
         if (btn) btn.click();
+      });
+    }
+
+    // Ẩn banner "chưa mở phiên" ngay khi phiên khám bắt đầu.
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => {
+        const banner = document.getElementById('etdrs-no-session');
+        if (banner) banner.hidden = true;
+      };
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
+
+    // Lỗi tải SVG: nút Thử lại (D3) — xóa cache hỏng rồi render lại dòng.
+    const retryBtn = panel.querySelector('[data-test="etdrs-retry-btn"]')
+      || document.querySelector('[data-test="etdrs-retry-btn"]');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        this._letters.forEach((l) => { if (!this._paths[l]) delete this._paths[l]; });
+        this._loadError = false;
+        if (typeof this.render === 'function') {
+          this.render(this._currentIndex === null ? 0 : this._currentIndex);
+        }
       });
     }
 
@@ -407,6 +474,31 @@ const etdrsChart = {
       }
     };
     document.addEventListener('keydown', this._keyHandler);
+  },
+
+  /** Có điểm chấm chưa lưu (dòng hiện tại hoặc lịch sử) → phải hỏi trước khi xóa. */
+  _hasUnsavedScoring() {
+    if (this._saved) return false;
+    return this._correctCount !== null || this._history.size > 0;
+  },
+
+  /** Đổi mắt: cập nhật segmented + reset phiên chấm của mắt trước. */
+  _setEye(eye) {
+    this._selectedEye = ['OD', 'OS', 'OU'].includes(eye) ? eye : 'OD';
+    this._syncEyeButtons();
+    this._resetSession();
+    this._letters = pick5();
+    const idx = window.__state ? window.__state.stepIndex : 0;
+    return this.render(idx);
+  },
+
+  /** Đồng bộ aria-pressed cho cụm OD | OS | OU (cả khi Remote đổi mắt). */
+  _syncEyeButtons() {
+    document.querySelectorAll('#etdrs-eye [data-eye]').forEach((btn) => {
+      const active = btn.dataset.eye === this._selectedEye;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('is-active', active);
+    });
   },
 
   _toggleLetter(el, total) {
@@ -496,22 +588,27 @@ const etdrsChart = {
 
     document.querySelectorAll('.etdrs-score-btn').forEach((btn) => {
       const active = scored && parseInt(btn.dataset.correct, 10) === this._correctCount;
-      btn.style.background = active ? '#1d4ed8' : '#fff';
-      btn.style.color = active ? '#fff' : '#334155';
-      btn.style.borderColor = active ? '#1d4ed8' : '#cbd5e1';
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
     if (saveBtn) {
-      saveBtn.disabled = !scored || this._saved;
-      saveBtn.textContent = this._saved ? 'Đã lưu ✓' : 'Lưu kết quả';
-      saveBtn.style.background = this._saved ? '#0f766e' : (scored ? '#15803d' : '#94a3b8');
-      saveBtn.style.cursor = (scored && !this._saved) ? 'pointer' : 'not-allowed';
+      // Trạng thái lưu nói bằng CHỮ ("Đã lưu ✓"), không chỉ bằng màu (B6).
+      setSaveButtonState(saveBtn, this._saved ? 'saved' : 'idle', {
+        idleLabel: 'Lưu kết quả',
+        savedLabel: 'Đã lưu ✓',
+        disabled: !scored || this._saved,
+      });
     }
+
+    // Banner "chưa mở phiên khám": hiện khi thật sự chưa có phiên và chưa lưu.
+    const banner = document.getElementById('etdrs-no-session');
+    if (banner) banner.hidden = !!window.__currentExam || this._saved;
 
     const note = document.getElementById('etdrs-score-note');
     if (note) {
       if (this._stopReached) {
-        note.innerHTML = `<strong style="color:#b91c1c;">Đã đạt ngưỡng dừng: sai ${this._wrong.size} chữ trên dòng này.</strong> Đây là dòng dừng cuối cùng — bấm “Lưu kết quả” (hoặc phím S).`;
+        note.innerHTML = `<strong class="etdrs-note-strong">Đã đạt ngưỡng dừng: sai ${this._wrong.size} chữ trên dòng này.</strong> Đây là dòng dừng cuối cùng — bấm “Lưu kết quả” (hoặc phím S).`;
       } else {
         note.textContent = 'LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.';
       }
@@ -590,14 +687,10 @@ const etdrsChart = {
       case 'SET_EYE': {
         const eye = ['OD', 'OS', 'OU'].includes(payload.eye) ? payload.eye : null;
         if (!eye) return { ok: false, message: 'Mắt không hợp lệ' };
-        this._selectedEye = eye;
-        const sel = document.getElementById('etdrs-eye');
-        if (sel) sel.value = eye;
-        this._resetSession();
-        this._letters = pick5();
-        const idx = this._currentIndex !== null ? this._currentIndex
-          : (window.__state ? window.__state.stepIndex : 0);
-        this.render(idx);
+        // Remote: thao tác đã là hành động chủ động, 2 bước trên điện thoại
+        // (mở nhóm Mắt → chạm OD/OS/OU) nên áp dụng ngay; hộp xác nhận P0-3
+        // chỉ đặt trên Host để không chặn luồng điều khiển từ xa đang chạy.
+        this._setEye(eye);
         return { ok: true, message: `Đã đổi mắt ${eye}` };
       }
       case 'SET_LENS': {
@@ -638,7 +731,7 @@ const etdrsChart = {
     // "Bắt đầu khám", tuyệt đối không toast thành công giả.
     if (!window.__currentExam) {
       const warn = document.getElementById('etdrs-no-session');
-      if (warn) warn.style.display = 'block';
+      if (warn) warn.hidden = false;
       if (typeof window.showGlobalToast === 'function') {
         window.showGlobalToast('Chưa mở phiên khám — kết quả ETDRS chưa được lưu.', 'warning');
       }
@@ -725,6 +818,10 @@ const etdrsChart = {
       window.removeEventListener('resize', this._resizeHandler);
       clearTimeout(this._resizeTimer);
       this._resizeAttached = false;
+    }
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
     }
   },
 };

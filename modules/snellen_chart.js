@@ -204,7 +204,7 @@ const snellenChart = {
       <div class="va-chart-toolbar snellen-toolbar"
         data-test="va-chart-toolbar" role="toolbar" aria-label="Điều khiển bảng Snellen">
         <button type="button" class="va-toolbar-btn" data-action="prev" title="Phần trước (◀)">◀ Phần trước</button>
-        <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo</button>
+        <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
         <button type="button" class="va-toolbar-btn" data-action="next" title="Phần sau (▶)">Phần sau ▶</button>
       </div>
     `;

@@ -486,3 +486,555 @@
     flex: 1 1 auto;
   }
 }
+
+/* ============================================================
+   ĐỢT 2 — NHÓM ĐO THỊ LỰC
+   HUD phụ kiện, Intro/Prep, pad cảm ứng, trang kết quả Auto VA,
+   và đồng bộ HUD Snellen + bảng hợp nhất với ETDRS.
+   Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px (pad ≥ 52×52).
+   Mobile viết trước (≤600), mở rộng lên màn rộng bằng min-width.
+   ============================================================ */
+
+/* ---------- 10. Phụ kiện HUD dùng chung ---------- */
+.vt-hud__group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--vt-gap-sm, 8px);
+  min-width: 0;
+}
+
+.vt-hud__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.vt-hud__value {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vt-hud__divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 28px;
+  background: var(--vt-border, #e2e8f0);
+}
+
+.vt-hud__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--vt-gap-xs, 6px);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--vt-text-soft, #475569);
+}
+
+.vt-hud__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vt-gap-xs, 6px);
+  padding: 2px var(--vt-gap-sm, 8px);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: 999px;
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text, #0f172a);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vt-hud__badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* HUD nhỏ của nhóm Auto VA: 1 dải gọn trên cùng, cùng ngôn ngữ ETDRS/VA */
+.vt-hud--auto {
+  flex-wrap: nowrap;
+  gap: var(--vt-gap-sm, 8px);
+  justify-content: flex-start;
+  overflow-x: auto;
+}
+
+.vt-hud--auto .vt-hud__title {
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* Nút nhỏ đặt trong HUD (ẩn/hiện pad) — vẫn đủ 44×44 px */
+.vt-hud__btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--vt-gap-sm, 8px);
+  white-space: nowrap;
+}
+
+/* ---------- 11. Select trong chrome (không dùng style inline) ---------- */
+.vt-select {
+  min-height: 40px;
+  padding: 4px var(--vt-gap-sm, 8px);
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text, #0f172a);
+  font-family: var(--vt-font-family);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.vt-select:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+/* ---------- 12. Intro / Prep chuẩn cho nhóm Auto VA ---------- */
+.vt-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-md, 12px);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--vt-gap-lg, 20px);
+  overflow-y: auto;
+  text-align: center;
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-intro__title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.9rem);
+  font-weight: 700;
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-intro__text {
+  margin: 0;
+  max-width: 640px;
+  font-size: clamp(0.95rem, 1.15vw, 1.1rem);
+  line-height: 1.55;
+  color: var(--vt-text-soft, #475569);
+}
+
+.vt-intro__eye {
+  width: 45vmin;
+  max-width: 400px;
+  margin-bottom: var(--vt-gap-lg, 20px);
+}
+
+.vt-intro__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-sm, 8px);
+  margin-top: var(--vt-gap-sm, 8px);
+}
+
+/* ---------- 13. Pad cảm ứng 4 hướng (≥ 52×52 px, không đè chữ E) ---------- */
+.vt-touch-pad {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-sm, 8px);
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px) var(--vt-gap-md, 12px);
+  background: var(--vt-surface, #ffffff);
+  border-top: 1px solid var(--vt-border, #e2e8f0);
+}
+
+.vt-touch-pad[hidden] {
+  display: none;
+}
+
+.vt-touch-pad__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0 var(--vt-gap-sm, 8px);
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text, #0f172a);
+  font-family: var(--vt-font-family);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vt-touch-pad__btn:hover {
+  background: var(--vt-primary-soft, #eff6ff);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary, #2563eb);
+}
+
+.vt-touch-pad__btn:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.vt-touch-pad__btn--wide {
+  min-width: 168px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* ---------- 14. Banner ẩn/hiện bằng thuộc tính hidden ---------- */
+.vt-banner[hidden],
+.vt-result-page__banner[hidden] {
+  display: none;
+}
+
+.vt-result-page__banner {
+  display: block;
+}
+
+/* ---------- 15. ETDRS — Khuôn A (.vt-shell--vertical) ---------- */
+#etdrs-root {
+  align-items: stretch;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+#etdrs-hud {
+  justify-content: center;
+  gap: var(--vt-gap-md, 12px);
+}
+
+.etdrs-hud__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--vt-text, #0f172a);
+  white-space: nowrap;
+}
+
+.etdrs-hud__metric {
+  font-size: clamp(1.6rem, 2.4vw, 2.2rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+.etdrs-hud__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.etdrs-hud .vt-segmented {
+  flex: 0 0 auto;
+}
+
+#etdrs-chart-area {
+  min-height: 0;
+  align-items: safe center;
+  justify-content: safe center;
+}
+
+.etdrs-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.etdrs-letter {
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.etdrs-loading {
+  margin: 0;
+  padding: var(--vt-gap-md, 12px);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--vt-text-soft, #475569);
+}
+
+.etdrs-panel {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--vt-gap-xs, 6px);
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  background: var(--vt-surface, #ffffff);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-lg, 14px);
+}
+
+.etdrs-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-md, 12px);
+  width: 100%;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--vt-text-soft, #475569);
+}
+
+.etdrs-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.etdrs-panel__hint {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--vt-text-soft, #475569);
+  text-align: center;
+}
+
+.etdrs-panel__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-xs, 6px);
+  width: 100%;
+}
+
+.etdrs-score-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-family: var(--vt-font-family);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.etdrs-score-btn:hover {
+  background: var(--vt-surface-muted, #f8fafc);
+}
+
+.etdrs-score-btn.is-active,
+.etdrs-score-btn[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.etdrs-score-btn:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.etdrs-panel__note {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+  text-align: center;
+}
+
+.etdrs-note-strong {
+  color: var(--vt-danger, #dc2626);
+}
+
+.etdrs-panel .vt-banner {
+  width: 100%;
+}
+
+/* Chừa khoảng an toàn cho chip #distance-indicator ở góc trên-phải (mobile).
+   Viết ở ≤900 trước để HUD không bao giờ nằm dưới chip khi header co lại. */
+@media (max-width: 900px) {
+  #etdrs-hud {
+    margin-top: 38px;
+  }
+}
+
+@media (max-width: 600px) {
+  .etdrs-hud__title {
+    font-size: 0.85rem;
+  }
+
+  .etdrs-hud__metric {
+    font-size: 1.6rem;
+  }
+
+  .etdrs-panel {
+    padding: var(--vt-gap-xs, 6px);
+  }
+
+  .etdrs-panel__hint {
+    font-size: 0.72rem;
+  }
+
+  /* 390: ưu tiên vùng đo (optotype đủ cao). Công thức LogMAR + phím tắt
+     vẫn còn trong "📖 Tài liệu" và trên màn ≥601px. */
+  .etdrs-panel__note {
+    display: none;
+  }
+}
+
+/* ---------- 15b. Trang kết quả Auto VA: cột nội dung gọn + vùng an toàn chip ---------- */
+.vt-result-page {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+
+@media (max-width: 900px) {
+  /* Chừa chip "Đo tại: X m" ở góc trên-phải để không đè tiêu đề. */
+  .vt-result-page {
+    padding-top: 52px;
+  }
+}
+
+@media (max-width: 600px) {
+  /* HUD Auto VA xuống 2 hàng thay vì đẩy nút ẩn/hiện pad ra ngoài màn hình. */
+  .vt-hud--auto {
+    flex-wrap: wrap;
+    row-gap: var(--vt-gap-xs, 6px);
+    overflow-x: visible;
+  }
+
+  .vt-hud--auto .vt-hud__title {
+    flex: 1 1 100%;
+  }
+
+  .vt-hud--auto .vt-hud__spacer {
+    display: none;
+  }
+
+  .vt-result-page {
+    gap: var(--vt-gap-md, 12px);
+  }
+
+  .vt-result-page__actions {
+    margin-top: var(--vt-gap-md, 12px);
+  }
+}
+
+/* Mũi tên pad to rõ trên màn cảm ứng */
+.vt-touch-pad__btn {
+  font-size: 1.7rem;
+}
+
+/* ---------- 16. Snellen + bảng hợp nhất: đồng bộ token với ETDRS ---------- */
+.va-chart-hud {
+  background: var(--vt-surface, #ffffff);
+  border-color: var(--vt-border, #e2e8f0);
+  color: var(--vt-text, #0f172a);
+}
+
+.va-hud-label {
+  color: var(--vt-text-muted, #64748b);
+}
+
+.va-hud-value {
+  color: var(--vt-text, #0f172a);
+}
+
+.va-hud-sep {
+  background: var(--vt-border, #e2e8f0);
+}
+
+.va-toolbar-btn {
+  border-color: var(--vt-border-strong, #cbd5e1);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  border-radius: var(--vt-radius-sm, 6px);
+}
+
+.va-toolbar-btn:hover:not(:disabled) {
+  background: var(--vt-primary-soft, #eff6ff);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary, #2563eb);
+}
+
+.va-toolbar-btn.is-active,
+.va-toolbar-btn[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.va-toolbar-btn:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.va-chart-warning {
+  border-color: var(--vt-warning-border, #f59e0b);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  border-radius: var(--vt-radius-sm, 6px);
+}
+
+.va-chart-warning[data-tone="error"] {
+  border-color: var(--vt-danger-border, #ef4444);
+  background: var(--vt-danger-bg, #fef2f2);
+  color: var(--vt-danger-hover, #b91c1c);
+}
+
+/* Kích thước HUD đồng nhất với ETDRS ở màn rộng; ≤768 giữ nguyên bản gọn
+   trong style.css để không phá bố cục 390 đã kiểm. */
+@media (min-width: 769px) {
+  .va-chart-hud {
+    gap: var(--vt-gap-md, 12px);
+    padding: var(--vt-gap-sm, 8px) var(--vt-gap-lg, 20px);
+    border-radius: var(--vt-radius-lg, 14px);
+  }
+
+  .va-hud-group {
+    gap: var(--vt-gap-md, 12px);
+  }
+
+  .va-hud-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+  }
+
+  .va-hud-value {
+    font-size: 0.95rem;
+  }
+
+  .va-hud-primary .va-hud-item:first-child .va-hud-value {
+    font-size: clamp(1.6rem, 2.4vw, 2.2rem);
+    font-weight: 800;
+  }
+}
+
+/* Snellen chỉ có 3 nút (Phần trước / Đảo ký tự / Phần sau) → chia 3 cột để
+   nhãn không bị bẻ đôi ở 390. Bảng hợp nhất vẫn giữ lưới 5 cột của style.css. */
+@media (max-width: 768px) {
+  #display-board.va-chart-active .snellen-toolbar {
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+  }
+}

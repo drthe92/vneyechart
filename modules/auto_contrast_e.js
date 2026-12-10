@@ -14,6 +14,16 @@
 
 import { getOptotypeSize } from '../js/calibration.js';
 import { TUMBLING_E } from './optotype_paths.js';
+import {
+  renderVaIntro,
+  renderVaPrep,
+  renderVaHud,
+  renderTouchPad,
+  bindTouchPad,
+  renderAutoVaResultPage,
+  focusVtAction,
+  setSaveButtonState,
+} from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -78,7 +88,7 @@ function eyeCoverSvg(coverSide) {
   const coverX = coverSide === 'left' ? 30 : 70;
   const openEyeX = coverSide === 'left' ? 68 : 32;
   return `
-    <svg viewBox="0 0 100 100" style="width:45vmin; max-width:400px; margin-bottom:20px;" xmlns="http://www.w3.org/2000/svg">
+    <svg class="vt-intro__eye" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
       <circle cx="50" cy="50" r="46" fill="#FFD9A0" stroke="#C9A26A" stroke-width="3"/>
       <circle cx="${openEyeX}" cy="42" r="9" fill="#FFFFFF" stroke="#8A6A3A" stroke-width="2"/>
       <circle cx="${openEyeX}" cy="42" r="4" fill="#333333"/>
@@ -109,12 +119,17 @@ const autoContrastEModule = {
   _results: { OD: null, OS: null },
   _currentEye: 'OD',
   _boundKeydown: null,
+  _padVisible: true,
+  _payload: null,
+  _saved: false,
 
   render(_idx) {
     this._resetStaircase();
     this._state = 'intro';
     this._results = { OD: null, OS: null };
     this._currentEye = 'OD';
+    this._saved = false;
+    this._payload = null;
     // Module tự xử lý bàn phím (D-Pad/Blank) → tạm khóa UniversalInput để
     // Space không bị hiểu là SHUFFLE (reset staircase) và Backspace không
     // bị hiểu là BACK. ESC được module chủ động phát app:back bên dưới.
@@ -138,17 +153,15 @@ const autoContrastEModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
-    board.innerHTML = `
-      <div class="bcva-intro" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        <h1 style="margin:0 0 8px; font-size:1.6em; color:#111;">🔬 Auto Contrast (Tumbling E)</h1>
-        <p style="max-width:720px; margin:4px 0; color:#333; line-height:1.55;">
-          Test đánh giá độ nhạy tương phản tự động (LogCS).
-        </p>
-        <button id="bcva-start-btn" style="margin-top:24px; padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaIntro({
+      title: '🔬 Auto Contrast (Tumbling E)',
+      description: 'Test đánh giá độ nhạy tương phản tự động (LogCS).',
+      startId: 'bcva-start-btn',
+      startLabel: '▶ Bắt đầu',
+      startTestId: 'auto-va-contrast-start',
+      testId: 'auto-va-contrast-intro',
+      extraClass: 'bcva-intro',
+    });
     const btn = board.querySelector('#bcva-start-btn');
     if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
   },
@@ -162,16 +175,16 @@ const autoContrastEModule = {
     const coverSide = eye === 'OD' ? 'left' : 'right';
     const message = eye === 'OD' ? 'Vui lòng che mắt trái. Chuẩn bị đo mắt phải.' : 'Vui lòng che mắt phải. Chuẩn bị đo mắt trái.';
 
-    board.innerHTML = `
-      <div class="bcva-prep" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        ${eyeCoverSvg(coverSide)}
-        <h1 style="margin:0 0 16px; font-size:5vmin; color:#111;">👁️ ${eyeLabel}</h1>
-        <p style="max-width:640px; margin:0 0 24px; font-size:3.5vmin; color:#333; line-height:1.6;">${message}</p>
-        <button id="bcva-prep-start-btn" style="padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu đo
-        </button>
-      </div>
-    `;
+    board.innerHTML = renderVaPrep({
+      eyeLabel,
+      message,
+      illustrationHtml: eyeCoverSvg(coverSide),
+      startId: 'bcva-prep-start-btn',
+      startLabel: '▶ Bắt đầu đo',
+      startTestId: 'auto-va-contrast-prep-start',
+      testId: 'auto-va-contrast-prep',
+      extraClass: 'bcva-prep',
+    });
     const btn = board.querySelector('#bcva-prep-start-btn');
     if (btn) btn.addEventListener('click', () => this._startTest());
 
@@ -222,17 +235,77 @@ const autoContrastEModule = {
       }
     };
 
-    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    // Có phiên khám → lưu ngay như luồng cũ; chưa có phiên → giữ số đo và
+    // hiện banner mở phiên + nút "Lưu kết quả" (không toast lưu giả P0-1).
+    this._payload = payload;
+    this._saved = false;
+    if (window.__currentExam) {
+      document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+      this._saved = true;
+    }
 
     const board = document.getElementById('display-board');
     if (!board) return;
-    board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;text-align:center;">
-        <h2 style="color:#111;">✅ Hoàn thành bài test</h2>
-        <p><strong>OD:</strong> ${formatLogCS(this._results.OD)}</p>
-        <p><strong>OS:</strong> ${formatLogCS(this._results.OS)}</p>
-      </div>
-    `;
+    board.innerHTML = renderAutoVaResultPage({
+      testId: 'auto-va-contrast',
+      title: 'Hoàn thành · Auto Contrast (LogCS)',
+      metrics: [
+        { label: 'OD (Mắt phải)', value: formatLogCS(this._results.OD), test: 'auto-va-contrast-od' },
+        { label: 'OS (Mắt trái)', value: formatLogCS(this._results.OS), test: 'auto-va-contrast-os' },
+      ],
+      saved: this._saved,
+      sessionBannerId: 'auto-va-contrast-no-session',
+      sessionStartButtonId: 'auto-va-contrast-start-exam-btn',
+      restartId: 'auto-va-contrast-restart-btn',
+      saveId: 'auto-va-contrast-save-btn',
+      disclaimer: 'LogCS càng cao càng tốt; kích thước chữ E cố định, chỉ đổi độ tương phản — bác sĩ đối chiếu lâm sàng.',
+    });
+
+    const saveBtn = board.querySelector('#auto-va-contrast-save-btn');
+    if (saveBtn) {
+      setSaveButtonState(saveBtn, this._saved ? 'saved' : 'idle');
+      saveBtn.addEventListener('click', () => this._saveResults());
+    }
+    const restartBtn = board.querySelector('#auto-va-contrast-restart-btn');
+    if (restartBtn) restartBtn.addEventListener('click', () => this.render(0));
+    const startBtn = board.querySelector('#auto-va-contrast-start-exam-btn');
+    if (startBtn) startBtn.addEventListener('click', () => {
+      const btn = document.getElementById('start-exam-btn');
+      if (btn) btn.click();
+    });
+
+    focusVtAction(board, this._saved ? '#auto-va-contrast-restart-btn' : '#auto-va-contrast-save-btn');
+  },
+
+  /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
+  _saveResults() {
+    if (this._saved) return;
+    if (!window.__currentExam) {
+      const wrap = document.querySelector('[data-test="auto-va-contrast-session-banner"]');
+      if (wrap) wrap.hidden = false;
+      const banner = document.getElementById('auto-va-contrast-no-session');
+      if (banner) banner.hidden = false;
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Auto Contrast chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: this._payload, bubbles: true }));
+    this._saved = true;
+
+    const saveBtn = document.getElementById('auto-va-contrast-save-btn');
+    if (saveBtn) setSaveButtonState(saveBtn, 'saved');
+    const badge = document.querySelector('[data-test="auto-va-contrast-save-state"]');
+    if (badge) {
+      badge.textContent = 'Đã lưu ✓';
+      badge.classList.remove('vt-result-page__badge--invalid');
+      badge.classList.add('vt-result-page__badge--normal');
+    }
+    const wrap = document.querySelector('[data-test="auto-va-contrast-session-banner"]');
+    if (wrap) wrap.hidden = true;
+    const restartBtn = document.getElementById('auto-va-contrast-restart-btn');
+    if (restartBtn) restartBtn.focus();
   },
 
   _nextTrial() {
@@ -270,50 +343,51 @@ const autoContrastEModule = {
         ${rotateE(this._orientation, fillHex)}
       </svg>`;
 
+    const hud = renderVaHud({
+      title: 'Auto Contrast E',
+      items: [
+        { label: 'Mắt', value: this._currentEye, test: 'auto-va-contrast-eye' },
+        { label: 'LogCS', value: this._currentLogCS.toFixed(2), test: 'auto-va-contrast-logcs' },
+      ],
+      testId: 'auto-va-contrast-hud',
+      actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-contrast-pad-toggle" aria-controls="ac-e-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+    });
+    const padHtml = renderTouchPad({
+      testId: 'auto-va-contrast-pad',
+      padId: 'ac-e-pad',
+      withBlank: true,
+      blankId: 'ac-e-blank',
+      blankTestId: 'ac-e-blank',
+    });
+
     board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;height:100%;">${svg}</div>
-      <div style="position:absolute; right:16px; bottom:16px; font-size:0.85em; color:#666; background:rgba(255,255,255,.85); padding:6px 12px; border-radius:6px; border:1px solid #ddd;">
-        ${this._currentEye} · LogCS: ${this._currentLogCS.toFixed(2)}
-      </div>
-      <div id="ac-e-pad" role="group" aria-label="Chọn hướng chữ E hoặc Không nhìn thấy"
-           style="position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; z-index:5;">
-        <div style="display:flex; gap:8px;">
-          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="up" title="E hướng Lên (ArrowUp)" style="${this._padBtnStyle()}">⬆️ Lên</button>
-          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="left" title="E hướng Trái (ArrowLeft)" style="${this._padBtnStyle()}">⬅️ Trái</button>
-          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="right" title="E hướng Phải (ArrowRight)" style="${this._padBtnStyle()}">➡️ Phải</button>
-          <button type="button" tabindex="-1" class="ac-e-dir" data-dir="down" title="E hướng Xuống (ArrowDown)" style="${this._padBtnStyle()}">⬇️ Xuống</button>
-        </div>
-        <button type="button" tabindex="-1" id="ac-e-blank" title="Không nhìn thấy / đoán không được (Space, 0 hoặc Backspace)"
-                style="min-height:40px; min-width:170px; padding:7px 18px; border:1px solid #cfcfcf; border-radius:8px; background:rgba(255,255,255,0.82); color:#555; font-size:0.9rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
-          Không nhìn thấy (Blank)
-        </button>
+      <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-contrast-screen">
+        ${hud}
+        <div class="vt-stage" data-test="auto-va-contrast-stage">${svg}</div>
+        ${padHtml}
       </div>`;
 
-    // Nút bấm màn hình cho chuột bay GS10 / màn hình cảm ứng.
-    // tabindex="-1": không cướp focus bàn phím; click vẫn hoạt động.
-    board.querySelectorAll('.ac-e-dir').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (typeof btn.blur === 'function') btn.blur();
-        this._handleResponse(this._orientation === btn.dataset.dir);
-      });
-    });
-    const blankBtn = board.querySelector('#ac-e-blank');
+    const padEl = document.getElementById('ac-e-pad');
+    if (padEl) {
+      padEl.hidden = !this._padVisible;
+      bindTouchPad(padEl, (dir) => this._handleResponse(this._orientation === dir));
+    }
+    const blankBtn = document.getElementById('ac-e-blank');
     if (blankBtn) {
       blankBtn.addEventListener('click', () => {
-        if (typeof blankBtn.blur === 'function') blankBtn.blur();
         // "Không nhìn thấy" = trả lời sai tại mức tương phản hiện tại.
         this._handleResponse(false);
       });
     }
-
-    // Trả focus về body để phím Space không kích hoạt lại nút vừa bấm.
-    const ae = document.activeElement;
-    if (ae && typeof ae.blur === 'function' && board.contains(ae)) ae.blur();
-  },
-
-  /** Style dùng chung cho 4 nút hướng — dịu, không gây lóa trên nền trắng. */
-  _padBtnStyle() {
-    return 'min-width:74px; min-height:44px; padding:8px 14px; border:1px solid #cfcfcf; border-radius:8px; background:rgba(255,255,255,0.82); color:#444; font-size:0.95rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;';
+    const padToggle = board.querySelector('[data-test="auto-va-contrast-pad-toggle"]');
+    if (padToggle) {
+      padToggle.addEventListener('click', () => {
+        this._padVisible = !this._padVisible;
+        if (padEl) padEl.hidden = !this._padVisible;
+        padToggle.setAttribute('aria-expanded', this._padVisible ? 'true' : 'false');
+        padToggle.textContent = this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad';
+      });
+    }
   },
 
   _handleResponse(correct) {

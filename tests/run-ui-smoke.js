@@ -514,7 +514,10 @@ async function dismissCalibrationGate(page) {
     await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
     await page.waitForTimeout(400);
     const noSession = await page.evaluate(() => ({
-      warningVisible: (document.getElementById('etdrs-no-session')?.style.display || '') !== 'none',
+      warningVisible: (() => {
+        const el = document.getElementById('etdrs-no-session');
+        return !!el && !el.hidden && el.getBoundingClientRect().height > 0;
+      })(),
       startBtn: !!document.getElementById('etdrs-start-exam-btn'),
       savedLabel: document.getElementById('etdrs-save-btn')?.textContent.trim(),
       successToast: /Đã lưu kết quả ETDRS/i.test(document.body.innerText),
@@ -533,13 +536,58 @@ async function dismissCalibrationGate(page) {
         }
       });
     });
-    await page.selectOption('#etdrs-eye', 'OS');
-    await page.waitForTimeout(500);
+    // --- P0-3: chọn mắt bằng .vt-segmented; đổi mắt khi còn điểm chưa lưu
+    //     phải hỏi xác nhận (Hủy → giữ nguyên mắt + điểm; Đồng ý → đổi).
+    const clickEye = (eye) => page.evaluate((e) => {
+      const btn = document.querySelector(`#etdrs-eye [data-eye="${e}"]`);
+      if (btn) btn.click();
+    }, eye);
+    // Chấm chắc chắn 1 dòng (không phụ thuộc số chữ hiển thị trên màn hẹp).
+    await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._setCorrectCount(1, m._total || 5);
+    });
+    await clickEye('OS');
+    await page.waitForTimeout(400);
+    const eyeConfirm = page.locator('.global-dialog-confirm:visible');
+    const hasConfirm = await eyeConfirm.count();
+    let keepEye = null;
+    if (hasConfirm) {
+      await page.locator('.global-dialog-cancel:visible').first().click();
+      await page.waitForTimeout(400);
+      keepEye = await page.evaluate(() => ({
+        eye: window.__getTestModule('far-vision-etdrs')._selectedEye,
+        pressed: document.querySelector('#etdrs-eye [data-eye="OS"]')?.getAttribute('aria-pressed'),
+        score: document.querySelectorAll('.etdrs-score-btn[aria-pressed="true"]').length,
+      }));
+    }
+    check('P0-3 ETDRS: đổi mắt khi có điểm chưa lưu → hỏi xác nhận; Hủy giữ nguyên mắt + điểm',
+      hasConfirm === 1 && keepEye && keepEye.eye === 'OD' &&
+      keepEye.pressed === 'false' && keepEye.score === 1,
+      `dialog=${hasConfirm}, eye=${keepEye?.eye}, pressedOS=${keepEye?.pressed}, score=${keepEye?.score}`);
+
+    await clickEye('OS');
+    await page.waitForTimeout(300);
+    const confirmAgain = page.locator('.global-dialog-confirm:visible');
+    if (await confirmAgain.count()) {
+      await confirmAgain.first().click();
+      await page.waitForTimeout(600);
+    }
+    const eyeAfter = await page.evaluate(() => ({
+      eye: window.__getTestModule('far-vision-etdrs')._selectedEye,
+      pressed: document.querySelector('#etdrs-eye [data-eye="OS"]')?.getAttribute('aria-pressed'),
+      overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }));
+    check('P0-3 ETDRS: xác nhận đổi mắt → segmented OS active, không tràn ngang',
+      eyeAfter.eye === 'OS' && eyeAfter.pressed === 'true' && eyeAfter.overflowX <= 2,
+      `eye=${eyeAfter.eye}, pressedOS=${eyeAfter.pressed}, overflowX=${eyeAfter.overflowX}`);
+
     await page.evaluate(() => document.querySelector('.etdrs-score-btn[data-correct="4"]')?.click());
     await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
     await page.waitForTimeout(300);
-    // Đổi mắt → randomize lại chữ, mở khóa lưu cho mắt OD
-    await page.selectOption('#etdrs-eye', 'OD');
+    // Đổi mắt → randomize lại chữ, mở khóa lưu cho mắt OD (đã lưu OS nên
+    // không còn điểm chưa lưu → không hỏi lại).
+    await clickEye('OD');
     await page.waitForTimeout(500);
     await page.evaluate(() => document.querySelector('.etdrs-score-btn[data-correct="5"]')?.click());
     await page.evaluate(() => document.getElementById('etdrs-save-btn').click());
@@ -629,8 +677,7 @@ async function dismissCalibrationGate(page) {
       const mod = window.__getTestModule('far-vision-etdrs');
       const saveZero = async (eye) => {
         mod._selectedEye = eye;
-        const sel = document.getElementById('etdrs-eye');
-        if (sel) sel.value = eye;
+        mod._syncEyeButtons();
         mod._resetSession();
         // 10 hàng trước đều 5/5 = 50 chữ; hàng LogMAR 0.00 thêm 5 chữ = 55.
         for (let i = 0; i < 10; i++) mod._history.set(i, { correct: 5, total: 5, logmar: 1.0 - i * 0.1 });
@@ -2168,7 +2215,7 @@ async function dismissCalibrationGate(page) {
     // P0#1 — Lobby Huấn luyện: KHÔNG được fallback về ETDRS của workspace Khám.
     const etdrsGuardBefore = await page.evaluate(() => ({
       stepIndex: window.__state?.stepIndex,
-      eye: document.getElementById('etdrs-eye')?.value ?? null,
+      eye: window.__getTestModule('far-vision-etdrs')?._selectedEye ?? null,
     }));
     await page.evaluate(() => window.startTherapyModule('M1'));
     await page.waitForTimeout(900);
@@ -2178,7 +2225,7 @@ async function dismissCalibrationGate(page) {
       const a = h._resolveActiveModule();
       const setEye = h._executeCommandNow({ type: 'SET_EYE', payload: { eye: 'OS' }, seq: 1 });
       const setLens = h._executeCommandNow({ type: 'SET_LENS', payload: { lens: 'BCVA' }, seq: 2 });
-      const after = { stepIndex: window.__state?.stepIndex, eye: document.getElementById('etdrs-eye')?.value ?? null };
+      const after = { stepIndex: window.__state?.stepIndex, eye: window.__getTestModule('far-vision-etdrs')?._selectedEye ?? null };
       h.publishMirror(undefined, { force: true });
       return {
         cur: !!cur, workspace: a.workspace, testId: a.testId, module: !!a.module,
@@ -2659,7 +2706,7 @@ async function dismissCalibrationGate(page) {
 
     await remote.click('#eye-seg [data-eye="OS"]');
     await page.waitForTimeout(1400);
-    const eyeState = await page.evaluate(() => document.getElementById('etdrs-eye')?.value);
+    const eyeState = await page.evaluate(() => window.__getTestModule('far-vision-etdrs')._selectedEye);
     await remote.click('#quick-score [data-correct="4"]');
     await page.waitForTimeout(1000);
     // Chờ điện thoại nhận mirror có correctCount → nút Lưu bật (mirror có thể
@@ -6534,6 +6581,464 @@ async function dismissCalibrationGate(page) {
       `primary=${endInfo.primary?.bg}, secondary=${endInfo.secondaryPdf?.bg}/${endInfo.secondaryView?.bg}, ghost=${endInfo.ghost?.bg}, h=${endInfo.primary?.h}/${endInfo.ghost?.h}`);
     await page.evaluate(() => document.querySelector('#end-exam-modal .cancel-btn')?.click());
     await page.waitForTimeout(300);
+
+    // ================================================================
+    // ĐỢT 2 — NHÓM ĐO THỊ LỰC: ETDRS / Snellen / VA hợp nhất / Auto VA
+    // Checklist DESIGN-W2-UI-CHECKLIST: C1, C5, D1, D4, E1, E2, E4, E5, F5.
+    // ================================================================
+    const d2Artifact = (name) => path.join(ARTIFACTS, `design-d2-${name}.png`);
+    const d2Overlap = (a, b) => !!(a && b &&
+      !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+
+    // ----- (1) ETDRS: HUD Khuôn A + segmented OD|OS|OU + chip an toàn -----
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+    });
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: d2Artifact('etdrs-1920') });
+    const etdrsD2Desk = await page.evaluate(() => {
+      const hud = document.getElementById('etdrs-hud');
+      const eye = document.getElementById('etdrs-eye');
+      return {
+        shell: document.getElementById('etdrs-root')?.className || '',
+        hudCls: hud ? hud.className : '',
+        eyeSegmented: eye ? eye.className : '',
+        eyeBtns: document.querySelectorAll('#etdrs-eye button[data-eye]').length,
+        inlineStyleChrome: Array.from(document.querySelectorAll('#etdrs-root .vt-hud, #etdrs-score-panel'))
+          .some((el) => el.getAttribute('style')),
+        ids: ['etdrs-hud', 'etdrs-logmar', 'etdrs-decimal', 'etdrs-row-indicator', 'etdrs-score-panel',
+          'etdrs-lens', 'etdrs-shuffle-btn', 'etdrs-save-btn', 'etdrs-score-note', 'etdrs-warning',
+          'etdrs-no-session', 'etdrs-start-exam-btn', 'etdrs-doc-link'].every((id) => !!document.getElementById(id)),
+        remote: typeof window.__getTestModule('far-vision-etdrs').getMirrorState === 'function',
+      };
+    });
+    check('Đợt 2 ETDRS: Khuôn A + .vt-hud + .vt-segmented OD|OS|OU, giữ đủ #etdrs-* id + Remote mirror, không style inline chrome',
+      /vt-shell--vertical/.test(etdrsD2Desk.shell) && /vt-hud/.test(etdrsD2Desk.hudCls) &&
+      /vt-segmented/.test(etdrsD2Desk.eyeSegmented) && etdrsD2Desk.eyeBtns === 3 &&
+      etdrsD2Desk.ids && etdrsD2Desk.remote && !etdrsD2Desk.inlineStyleChrome,
+      `shell=${etdrsD2Desk.shell}, hud=${etdrsD2Desk.hudCls}, eye=${etdrsD2Desk.eyeSegmented}/${etdrsD2Desk.eyeBtns}, ids=${etdrsD2Desk.ids}, remote=${etdrsD2Desk.remote}, inline=${etdrsD2Desk.inlineStyleChrome}`);
+
+    // C1 — Tab đi hết HUD/thanh công cụ ETDRS. Chấm 1 dòng để nút Lưu
+    // không ở trạng thái disabled (nút disabled không nhận Tab).
+    await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._setCorrectCount(1, m._total || 5);
+    });
+    await page.focus('#etdrs-eye [data-eye="OD"]');
+    const etdrsTabStops = [];
+    for (let i = 0; i < 22; i++) {
+      await page.keyboard.press('Tab');
+      etdrsTabStops.push(await page.evaluate(() => {
+        const a = document.activeElement;
+        if (!a) return '';
+        return a.id || a.getAttribute('data-test') || a.getAttribute('data-eye') || a.getAttribute('data-correct') || a.tagName;
+      }));
+    }
+    const etdrsTabHas = (needle) => etdrsTabStops.some((s) => s && String(s).includes(needle));
+    check('Đợt 2 ETDRS C1: Tab đi hết segmented OS/OU, chọn kính, nút chấm, đổi chữ và Lưu',
+      etdrsTabHas('etdrs-eye-OS') && etdrsTabHas('etdrs-eye-OU') && etdrsTabHas('etdrs-lens') &&
+      etdrsTabHas('etdrs-shuffle-btn') && etdrsTabHas('etdrs-save-btn') &&
+      etdrsTabStops.filter((s) => /^\d+$/.test(String(s))).length >= 1,
+      `stops=${etdrsTabStops.join(' > ')}`);
+
+    // E5 — 390×844: HUD không bị chip #distance-indicator đè, không tràn ngang.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+    // Ảnh nghiệm thu: trả ETDRS về trạng thái sạch (không dính dấu chấm của
+    // các check bàn phím phía trên) trước khi chụp.
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      window.__state.stepIndex = 0;
+      m._resetSession();
+      await m.render(0);
+    });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: d2Artifact('etdrs-390') });
+    const etdrsD2Mob = await page.evaluate(() => {
+      const hud = document.getElementById('etdrs-hud');
+      const chip = document.getElementById('distance-indicator');
+      const panel = document.getElementById('etdrs-score-panel');
+      const menu = document.getElementById('menu-toggle-btn');
+      return {
+        hud: hud ? hud.getBoundingClientRect().toJSON() : null,
+        chip: chip && getComputedStyle(chip).display !== 'none' ? chip.getBoundingClientRect().toJSON() : null,
+        hudOverflow: hud ? hud.scrollWidth - hud.clientWidth : 999,
+        font: parseFloat(getComputedStyle(document.getElementById('etdrs-logmar')).fontSize),
+        panel: panel ? panel.getBoundingClientRect().toJSON() : null,
+        menu: menu ? menu.getBoundingClientRect().toJSON() : null,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    check('Đợt 2 ETDRS E5/E1 390×844: HUD không bị chip khoảng cách đè, không tràn, chữ LogMAR ≥ 24px',
+      !!etdrsD2Mob.hud && !!etdrsD2Mob.chip &&
+      !d2Overlap(etdrsD2Mob.hud, etdrsD2Mob.chip) &&
+      etdrsD2Mob.hudOverflow <= 2 && etdrsD2Mob.font >= 24 && etdrsD2Mob.docOverflow <= 2 &&
+      !d2Overlap(etdrsD2Mob.panel, etdrsD2Mob.menu),
+      `hud=${JSON.stringify(etdrsD2Mob.hud && [Math.round(etdrsD2Mob.hud.top), Math.round(etdrsD2Mob.hud.bottom)])}, ` +
+      `chip=${JSON.stringify(etdrsD2Mob.chip && [Math.round(etdrsD2Mob.chip.top), Math.round(etdrsD2Mob.chip.bottom)])}, ` +
+      `overlapHUD=${d2Overlap(etdrsD2Mob.hud, etdrsD2Mob.chip)}, overflowHUD=${etdrsD2Mob.hudOverflow}, font=${etdrsD2Mob.font}px, doc=${etdrsD2Mob.docOverflow}`);
+
+    // D1 — chưa mở phiên: banner .vt-no-session-banner + nút Bắt đầu khám.
+    await page.evaluate(() => { window.__currentExam = null; });
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      await m.render(window.__state.stepIndex);
+    });
+    await page.waitForTimeout(500);
+    const etdrsSessionBanner = await page.evaluate(() => {
+      const b = document.getElementById('etdrs-no-session');
+      return {
+        cls: b ? b.className : '',
+        visible: !!b && !b.hidden && b.getBoundingClientRect().height > 0,
+        startExam: !!document.getElementById('etdrs-start-exam-btn'),
+      };
+    });
+    check('Đợt 2 ETDRS D1: chưa mở phiên hiện .vt-no-session-banner (renderNoSessionBanner) + nút Bắt đầu khám',
+      /vt-no-session-banner/.test(etdrsSessionBanner.cls) && etdrsSessionBanner.visible && etdrsSessionBanner.startExam,
+      `cls="${etdrsSessionBanner.cls}", visible=${etdrsSessionBanner.visible}, start=${etdrsSessionBanner.startExam}`);
+    await page.screenshot({ path: d2Artifact('etdrs-390-no-session') });
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+    });
+
+    // ----- (2) Snellen + bảng hợp nhất: cùng token, nhãn "Đảo ký tự" -----
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+    });
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: d2Artifact('snellen-1920') });
+    const snellenTone = await page.evaluate(() => {
+      const hud = document.querySelector('[data-test="va-chart-hud"]');
+      const shuffle = document.querySelector('.snellen-toolbar [data-action="shuffle"]');
+      return {
+        hudBorder: hud ? getComputedStyle(hud).borderTopColor : '',
+        hudLabel: (() => {
+          const l = document.querySelector('.va-hud-label');
+          return l ? getComputedStyle(l).color : '';
+        })(),
+        shuffleText: shuffle ? shuffle.textContent.trim() : '',
+      };
+    });
+    await openTest('far-vision-unified');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: d2Artifact('va-unified-1920') });
+    const unifiedTone = await page.evaluate(() => {
+      const active = document.querySelector('.va-toolbar-btn.is-active');
+      const shuffle = document.querySelector('[data-action="shuffle"]');
+      return {
+        activeBg: active ? getComputedStyle(active).backgroundColor : '',
+        activeFg: active ? getComputedStyle(active).color : '',
+        shuffleText: shuffle ? shuffle.textContent.trim() : '',
+        toolbarLabel: document.querySelector('[data-test="va-chart-toolbar"]')?.getAttribute('aria-label') || '',
+      };
+    });
+    check('Đợt 2 Snellen + VA hợp nhất: HUD dùng token --vt-* (viền #e2e8f0, nhãn #64748b), nhãn nút "Đảo ký tự", active #2563eb',
+      /rgb\(226, 232, 240\)/.test(snellenTone.hudBorder) && /rgb\(100, 116, 139\)/.test(snellenTone.hudLabel) &&
+      /Đảo ký tự/.test(snellenTone.shuffleText) && /Đảo ký tự/.test(unifiedTone.shuffleText) &&
+      /rgb\(37, 99, 235\)/.test(unifiedTone.activeBg) && /rgb\(255, 255, 255\)/.test(unifiedTone.activeFg),
+      `snellen hud=${snellenTone.hudBorder}/label=${snellenTone.hudLabel} đảo="${snellenTone.shuffleText}", ` +
+      `unified đảo="${unifiedTone.shuffleText}" active=${unifiedTone.activeBg}/${unifiedTone.activeFg}`);
+
+    // E1 — Snellen + hợp nhất ở 390 (HUD/toolbar vẫn đúng khung).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: d2Artifact('snellen-390') });
+    await openTest('far-vision-unified');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: d2Artifact('va-unified-390') });
+    const va390D2 = await page.evaluate(() => {
+      const hud = document.querySelector('[data-test="va-chart-hud"]');
+      const chip = document.getElementById('distance-indicator');
+      const tb = document.querySelector('[data-test="va-chart-toolbar"]');
+      return {
+        hud: hud ? hud.getBoundingClientRect().toJSON() : null,
+        chip: chip && getComputedStyle(chip).display !== 'none' ? chip.getBoundingClientRect().toJSON() : null,
+        tb: tb ? tb.getBoundingClientRect().toJSON() : null,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    check('Đợt 2 VA hợp nhất 390×844: HUD không bị chip đè, toolbar trong khung, không tràn ngang',
+      !!va390D2.hud && (!va390D2.chip || !d2Overlap(va390D2.hud, va390D2.chip)) &&
+      !!va390D2.tb && va390D2.tb.left >= -1 && va390D2.tb.right <= 391 && va390D2.docOverflow <= 2,
+      `hud=${!!va390D2.hud}, chipOverlap=${d2Overlap(va390D2.hud, va390D2.chip)}, toolbar=${JSON.stringify(va390D2.tb && [Math.round(va390D2.tb.left), Math.round(va390D2.tb.right)])}, doc=${va390D2.docOverflow}`);
+
+    // E2 — spot-check 320px: toolbar ETDRS / Snellen / hợp nhất không tràn ngang.
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.waitForTimeout(400);
+    const overflow320 = {};
+    for (const tid of ['far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified']) {
+      await openTest(tid);
+      await page.waitForTimeout(600);
+      overflow320[tid] = await page.evaluate(() => {
+        const bar = document.querySelector('[data-test="va-chart-toolbar"], #etdrs-score-panel');
+        return {
+          doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          bar: bar ? bar.scrollWidth - bar.clientWidth : -1,
+          barRight: bar ? Math.round(bar.getBoundingClientRect().right) : -1,
+        };
+      });
+    }
+    check('Đợt 2 E2 320px: thanh công cụ ETDRS / Snellen / VA hợp nhất không tràn ngang',
+      Object.values(overflow320).every((r) => r.doc <= 2 && r.bar <= 2 && r.barRight <= 321),
+      Object.entries(overflow320).map(([k, v]) => `${k.split('-').pop()}:doc=${v.doc}/bar=${v.bar}/right=${v.barRight}`).join(' | '));
+
+    // ----- (3) Auto VA: Intro/Prep chuẩn, HUD trên cùng, pad cảm ứng, kết quả -----
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    const autoIds = ['far-vision-auto-distance-va', 'near-vision-auto-near-va',
+      'far-vision-auto-bcva-crowding', 'retina-auto-contrast-e'];
+    const autoIntros = [];
+    for (const tid of autoIds) {
+      await openTest(tid);
+      await page.waitForTimeout(500);
+      autoIntros.push(await page.evaluate(() => ({
+        intro: !!document.querySelector('.vt-intro'),
+        h1: document.querySelectorAll('#display-board h1').length,
+        primary: (() => {
+          const b = document.querySelector('.vt-intro .vt-btn--primary');
+          return b ? getComputedStyle(b).backgroundColor : '';
+        })(),
+        startId: !!document.getElementById('bcva-start-btn'),
+      })));
+    }
+    await page.screenshot({ path: d2Artifact('auto-intro-1920') });
+    check('Đợt 2 Auto VA: 4 module dùng chung khung .vt-intro, 1 h1, nút chính .vt-btn--primary #2563eb',
+      autoIntros.length === 4 && autoIntros.every((r) => r.intro && r.h1 === 1 && r.startId &&
+        /rgb\(37, 99, 235\)/.test(r.primary)),
+      autoIntros.map((r, i) => `${autoIds[i].split('-').pop()}:intro=${r.intro}/h1=${r.h1}/btn=${r.primary}`).join(' | '));
+
+    // Pad + HUD ở màn đo (Auto Distance VA) — 1920 và 390.
+    await openTest('far-vision-auto-distance-va');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.__getTestModule('far-vision-auto-distance-va')._startTest());
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: d2Artifact('auto-hud-pad-1920') });
+    const autoPadDesk = await page.evaluate(() => {
+      const pad = document.getElementById('auto-va-distance-pad');
+      const stage = document.querySelector('[data-test="auto-va-distance-stage"]');
+      const btns = pad ? Array.from(pad.querySelectorAll('button')).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { w: r.width, h: r.height, label: b.getAttribute('aria-label') || b.textContent.trim() };
+      }) : [];
+      return {
+        hud: !!document.querySelector('[data-test="auto-va-distance-hud"]'),
+        hudTop: (() => {
+          const h = document.querySelector('[data-test="auto-va-distance-hud"]');
+          return h ? Math.round(h.getBoundingClientRect().top) : -1;
+        })(),
+        pad: !!pad,
+        padTop: pad ? Math.round(pad.getBoundingClientRect().top) : -1,
+        stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : -1,
+        btns,
+        toggle: !!document.querySelector('[data-test="auto-va-distance-pad-toggle"]'),
+      };
+    });
+    check('Đợt 2 Auto VA E4: HUD trên cùng + pad 4 mũi tên ≥52×52, aria-label, pad nằm dưới chữ E (không đè)',
+      autoPadDesk.hud && autoPadDesk.pad && autoPadDesk.toggle &&
+      autoPadDesk.btns.length === 4 &&
+      autoPadDesk.btns.every((b) => b.w >= 52 && b.h >= 52 && b.label.length > 0) &&
+      autoPadDesk.padTop >= autoPadDesk.stageBottom - 1,
+      `hud=${autoPadDesk.hud}@${autoPadDesk.hudTop}, padTop=${autoPadDesk.padTop} >= stageBottom=${autoPadDesk.stageBottom}, ` +
+      autoPadDesk.btns.map((b) => `${b.w}×${b.h}`).join('/'));
+
+    // Ẩn/hiện pad + Tab tới được từng nút (C1).
+    await page.click('[data-test="auto-va-distance-pad-toggle"]');
+    await page.waitForTimeout(200);
+    const padHidden = await page.evaluate(() => document.getElementById('auto-va-distance-pad')?.hidden === true);
+    await page.click('[data-test="auto-va-distance-pad-toggle"]');
+    await page.waitForTimeout(200);
+    const padShown = await page.evaluate(() => document.getElementById('auto-va-distance-pad')?.hidden === false);
+    await page.focus('[data-test="auto-va-distance-pad-toggle"]');
+    const padTabStops = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      padTabStops.push(await page.evaluate(() => {
+        const a = document.activeElement;
+        return a ? (a.getAttribute('data-dir') || a.tagName) : '';
+      }));
+    }
+    check('Đợt 2 Auto VA C1: nút ẩn/hiện pad hoạt động, Tab đi qua đủ 4 nút mũi tên',
+      padHidden && padShown &&
+      ['up', 'left', 'right', 'down'].every((d) => padTabStops.includes(d)),
+      `hidden=${padHidden}, shown=${padShown}, tab=${padTabStops.join('>')}`);
+
+    // 390×844: pad + HUD trong khung, không che E.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: d2Artifact('auto-hud-pad-390') });
+    const autoPadMob = await page.evaluate(() => {
+      const pad = document.getElementById('auto-va-distance-pad');
+      const stage = document.querySelector('[data-test="auto-va-distance-stage"]');
+      const hud = document.querySelector('[data-test="auto-va-distance-hud"]');
+      const chip = document.getElementById('distance-indicator');
+      const btns = pad ? Array.from(pad.querySelectorAll('button')).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { w: r.width, h: r.height };
+      }) : [];
+      const rr = (el) => (el ? el.getBoundingClientRect().toJSON() : null);
+      return {
+        pad: rr(pad), stage: rr(stage), hud: rr(hud), chip: rr(chip && chip.offsetParent !== null ? chip : null),
+        btns,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        screenH: window.innerHeight,
+      };
+    });
+    check('Đợt 2 Auto VA E4 390×844: pad ≥52×52 nằm trong viewport, không đè chữ E, HUD không bị chip đè',
+      autoPadMob.btns.length === 4 && autoPadMob.btns.every((b) => b.w >= 52 && b.h >= 52) &&
+      autoPadMob.pad.bottom <= autoPadMob.screenH + 1 &&
+      autoPadMob.pad.top >= autoPadMob.stage.bottom - 1 &&
+      (!autoPadMob.chip || !d2Overlap(autoPadMob.hud, autoPadMob.chip)) &&
+      autoPadMob.docOverflow <= 2,
+      `pad=${JSON.stringify(autoPadMob.pad && [Math.round(autoPadMob.pad.top), Math.round(autoPadMob.pad.bottom)])}, ` +
+      `stageBottom=${Math.round(autoPadMob.stage.bottom)}, sizes=${autoPadMob.btns.map((b) => `${b.w}×${b.h}`).join('/')}, doc=${autoPadMob.docOverflow}`);
+
+    // Auto Contrast E: pad có thêm nút "Không nhìn thấy" (390).
+    await openTest('retina-auto-contrast-e');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.__getTestModule('retina-auto-contrast-e')._startTest());
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: d2Artifact('auto-contrast-390') });
+    const contrastPad = await page.evaluate(() => {
+      const pad = document.getElementById('ac-e-pad');
+      const blank = document.getElementById('ac-e-blank');
+      const stage = document.querySelector('[data-test="auto-va-contrast-stage"]');
+      return {
+        buttons: pad ? pad.querySelectorAll('button').length : 0,
+        blank: !!blank && blank.getBoundingClientRect().height >= 52,
+        padTop: pad ? Math.round(pad.getBoundingClientRect().top) : -1,
+        stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : -1,
+        hud: !!document.querySelector('[data-test="auto-va-contrast-hud"]'),
+      };
+    });
+    check('Đợt 2 Auto Contrast E 390×844: pad 4 hướng + nút "Không nhìn thấy" ≥52px, dưới vùng chữ E',
+      contrastPad.hud && contrastPad.buttons === 5 && contrastPad.blank &&
+      contrastPad.padTop >= contrastPad.stageBottom - 1,
+      `hud=${contrastPad.hud}, buttons=${contrastPad.buttons}, blank=${contrastPad.blank}, padTop=${contrastPad.padTop}>=${contrastPad.stageBottom}`);
+
+    // ----- (4) Màn kết quả Auto VA: chưa phiên → banner + Lưu; có phiên → Đã lưu ✓ -----
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__autoCaptures = [];
+      if (!window.__autoCapBound) {
+        window.__autoCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.test_type === 'Auto Distance VA') {
+            window.__autoCaptures.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+      const m = window.__getTestModule('far-vision-auto-distance-va');
+      m._results = { OD: 0.30, OS: 0.40 };
+      m._finishTest();
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: d2Artifact('auto-result-1920') });
+    const autoResultNoSession = await page.evaluate(() => ({
+      page: !!document.querySelector('.vt-result-page'),
+      title: (document.querySelector('.vt-result-page__title')?.textContent || '').trim(),
+      rows: document.querySelectorAll('.vt-result-page__metric').length,
+      badge: (document.querySelector('[data-test="auto-va-distance-save-state"]')?.textContent || '').trim(),
+      bannerVisible: document.querySelector('[data-test="auto-va-distance-session-banner"]')?.hidden === false,
+      bannerCls: document.getElementById('auto-va-distance-no-session')?.className || '',
+      focus: document.activeElement?.id,
+      caps: (window.__autoCaptures || []).length,
+      h1: document.querySelectorAll('#display-board h1').length,
+    }));
+    await page.evaluate(() => document.getElementById('auto-va-distance-save-btn')?.click());
+    await page.waitForTimeout(300);
+    const autoSaveBlocked = await page.evaluate(() => ({
+      caps: (window.__autoCaptures || []).length,
+      bannerVisible: document.querySelector('[data-test="auto-va-distance-session-banner"]')?.hidden === false,
+      badge: (document.querySelector('[data-test="auto-va-distance-save-state"]')?.textContent || '').trim(),
+    }));
+    check('Đợt 2 Auto VA D4/B6: màn kết quả .vt-result-page đủ số đo + Làm lại + banner mở phiên; chưa phiên bấm Lưu không lưu giả',
+      autoResultNoSession.page && /Hoàn thành/.test(autoResultNoSession.title) &&
+      autoResultNoSession.rows === 2 && autoResultNoSession.badge === 'Chưa lưu' &&
+      /vt-no-session-banner/.test(autoResultNoSession.bannerCls) && autoResultNoSession.bannerVisible &&
+      autoResultNoSession.focus === 'auto-va-distance-save-btn' &&
+      autoResultNoSession.caps === 0 && autoResultNoSession.h1 === 1 &&
+      autoSaveBlocked.caps === 0 && autoSaveBlocked.bannerVisible && autoSaveBlocked.badge === 'Chưa lưu',
+      `page=${autoResultNoSession.page}/${autoResultNoSession.rows} số, badge="${autoResultNoSession.badge}", ` +
+      `banner=${autoResultNoSession.bannerVisible}, focus=${autoResultNoSession.focus}, caps=${autoResultNoSession.caps}→${autoSaveBlocked.caps}`);
+
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+    });
+    await page.evaluate(() => document.getElementById('auto-va-distance-save-btn')?.click());
+    await page.waitForTimeout(400);
+    const autoSaved = await page.evaluate(() => ({
+      caps: (window.__autoCaptures || []).length,
+      badge: (document.querySelector('[data-test="auto-va-distance-save-state"]')?.textContent || '').trim(),
+      saveLabel: (document.getElementById('auto-va-distance-save-btn')?.textContent || '').trim(),
+      saveDisabled: !!document.getElementById('auto-va-distance-save-btn')?.disabled,
+      bannerHidden: document.querySelector('[data-test="auto-va-distance-session-banner"]')?.hidden === true,
+      focus: document.activeElement?.id,
+    }));
+    await page.evaluate(() => document.getElementById('auto-va-distance-save-btn')?.click());
+    await page.waitForTimeout(300);
+    const autoDouble = await page.evaluate(() => (window.__autoCaptures || []).length);
+    check('Đợt 2 Auto VA D4/B6: có phiên → "Đã lưu ✓" bằng CHỮ, khóa double-save, focus về Làm lại',
+      autoSaved.caps === 1 && autoSaved.badge === 'Đã lưu ✓' && /Đã lưu ✓/.test(autoSaved.saveLabel) &&
+      autoSaved.saveDisabled && autoSaved.bannerHidden && autoSaved.focus === 'auto-va-distance-restart-btn' &&
+      autoDouble === 1,
+      `caps=${autoSaved.caps}→${autoDouble}, badge="${autoSaved.badge}", save="${autoSaved.saveLabel}"/${autoSaved.saveDisabled}, ` +
+      `bannerHidden=${autoSaved.bannerHidden}, focus=${autoSaved.focus}`);
+
+    // Làm lại → quay về .vt-intro (không màn trắng).
+    await page.evaluate(() => document.getElementById('auto-va-distance-restart-btn')?.click());
+    await page.waitForTimeout(400);
+    const autoRestart = await page.evaluate(() => ({
+      intro: !!document.querySelector('.vt-intro'),
+      start: !!document.getElementById('bcva-start-btn'),
+    }));
+    check('Đợt 2 Auto VA D4: "Làm lại" quay về khung Intro chuẩn (không màn trắng)',
+      autoRestart.intro && autoRestart.start,
+      `intro=${autoRestart.intro}, start=${autoRestart.start}`);
+
+    // Ảnh màn kết quả 390×844 (dùng lại module Auto Distance VA).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      const m = window.__getTestModule('far-vision-auto-distance-va');
+      m._results = { OD: 0.30, OS: 0.40 };
+      m._finishTest();
+    });
+    await page.waitForTimeout(400);
+    // Toast là thông báo tạm thời (3s) — chờ tự tắt để ảnh artifact chỉ còn
+    // màn kết quả, không chồng 2 toast lên nút Làm lại/Lưu.
+    await page.waitForTimeout(3400);
+    await page.evaluate(() => document.querySelectorAll('.toast-notification').forEach((el) => el.remove()));
+    await page.screenshot({ path: d2Artifact('auto-result-390') });
+    const autoResultMob = await page.evaluate(() => {
+      const pageEl = document.querySelector('.vt-result-page');
+      const btns = Array.from(document.querySelectorAll('.vt-result-page__actions .vt-btn'))
+        .map((b) => b.getBoundingClientRect());
+      return {
+        page: !!pageEl,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minBtn: btns.length ? Math.min(...btns.map((r) => Math.min(r.width, r.height))) : 0,
+        actionsBottom: btns.length ? Math.max(...btns.map((r) => r.bottom)) : 0,
+      };
+    });
+    check('Đợt 2 Auto VA E1 390×844: màn kết quả không tràn ngang, nút Làm lại/Lưu ≥44px',
+      autoResultMob.page && autoResultMob.docOverflow <= 2 && autoResultMob.minBtn >= 44,
+      `page=${autoResultMob.page}, doc=${autoResultMob.docOverflow}, minBtn=${autoResultMob.minBtn.toFixed(0)}px`);
+
+    // Ảnh Intro Auto VA ở 390 (E1).
+    await page.evaluate(() => window.__getTestModule('far-vision-auto-distance-va').render(0));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: d2Artifact('auto-intro-390') });
 
     // Trả về trạng thái nền để artifact ui-smoke cuối không dính sidebar mở.
     await page.setViewportSize({ width: 1600, height: 900 });

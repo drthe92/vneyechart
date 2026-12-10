@@ -800,7 +800,7 @@ function createVaChart(config) {
           ${barsButton ? `<div class="va-toolbar-group">${barsButton}</div>` : ''}
           <span class="va-toolbar-sep" aria-hidden="true"></span>
           <button type="button" class="va-toolbar-btn" data-action="prev" title="Mức trước (◀)">◀</button>
-          <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo</button>
+          <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
           <button type="button" class="va-toolbar-btn" data-action="next" title="Mức sau (▶)">▶</button>
         </div>
       `;
