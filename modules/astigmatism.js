@@ -41,8 +41,10 @@ const LINE_WIDTH_RATIO = 0.018;
  * @param {number} dpr       Device pixel ratio
  * @param {number} rotation  Góc xoay (độ)
  * @param {boolean} isDuochrome  Có sử dụng nền Duochrome hay không
+ * @param {number|null} highlightHour  Giờ của vạch đậm nhất (null = chưa chọn)
+ * @param {boolean} showMaddox  Chỉ vẽ khối V Maddox khi bác sĩ đã chọn trục
  */
-function drawDial(ctx, width, height, dpr, rotation, isDuochrome, highlightHour = null) {
+function drawDial(ctx, width, height, dpr, rotation, isDuochrome, highlightHour = null, showMaddox = false) {
   const cx = (width * dpr) / 2;
   const cy = (height * dpr) / 2;
   // Bán kính hữu dụng chừa lề
@@ -134,7 +136,10 @@ function drawDial(ctx, width, height, dpr, rotation, isDuochrome, highlightHour 
   }
 
   // ---- Maddox Indicator (XOAY theo trục loạn thị) ----
-  drawMaddoxIndicator(ctx, cx, cy, radius, rotation, lineWidth);
+  // Mặc định sạch: chưa chọn trục thì không vẽ khối V (tránh hiểu nhầm 0°).
+  if (showMaddox) {
+    drawMaddoxIndicator(ctx, cx, cy, radius, rotation, lineWidth);
+  }
 }
 
 /**
@@ -242,7 +247,7 @@ const astigmatism = {
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
-    drawDial(ctx, logicalW, logicalH, dpr, rotation, this._isDuochrome, this._selectedHour);
+    drawDial(ctx, logicalW, logicalH, dpr, rotation, this._isDuochrome, this._selectedHour, this._selectedAxis !== null);
 
     this._renderInfo(board, rotation);
   },
@@ -265,6 +270,12 @@ const astigmatism = {
           e.stopImmediatePropagation();
           this._isDuochrome = !this._isDuochrome;
           this.render(this._currentIndex);
+          return;
+        }
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this._resetAll();
           return;
         }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -314,6 +325,15 @@ const astigmatism = {
     return h % 1 === 0 ? `${whole}h` : `${whole}h30`;
   },
 
+  /** Đặt lại đồng hồ về trạng thái ban đầu: không trục, không V, nền trắng. */
+  _resetAll() {
+    this._selectedAxis = null;
+    this._selectedHour = null;
+    this._currentIndex = 0;
+    this._isDuochrome = false;
+    this.render(0);
+  },
+
   _renderInfo(board, rotation) {
     const info = document.createElement('div');
     info.className = 'astig-info';
@@ -321,19 +341,26 @@ const astigmatism = {
 
     const hasSelection = this._selectedAxis !== null && this._selectedHour !== null;
     let selectionText = 'Nhấp trực tiếp vào vạch đậm nhất trên mặt đồng hồ (bước 0,5 giờ) hoặc dùng ← → để tinh chỉnh.';
+    // Chưa chọn trục: ẩn dòng "Maddox V: 0°" để không gợi ý sai là đã có trục.
+    let maddoxLine = 'Nhấn [D] để bật/tắt nền Đỏ-Xanh · [R] đặt lại · [ESC] thoát';
     if (hasSelection) {
       const h2 = this._selectedHour + 6;
       selectionText = `Vạch đậm nhất: <strong>${this._formatHour(this._selectedHour)}–${this._formatHour(h2)}</strong> · Trục trụ âm (Rule of 30): <strong>${this._selectedAxis}°</strong>`;
+      maddoxLine = `Maddox V: ${rotation}° · Nhấn [D] để bật/tắt nền Đỏ-Xanh · [R] đặt lại · [ESC] thoát`;
     }
 
     info.innerHTML = `
       <span style="background:rgba(255,255,255,0.92);padding:8px 12px;border-radius:8px;border:1px solid #ddd;color:#333;font-size:0.9rem;line-height:1.35;">
         ${selectionText}<br>
-        <span style="font-size:0.8rem;color:#666;">Maddox V: ${rotation}° · Nhấn [D] để bật/tắt nền Đỏ-Xanh · [ESC] thoát</span>
+        <span style="font-size:0.8rem;color:#666;">${maddoxLine}</span>
       </span>
       <button id="astig-save-btn" type="button" ${hasSelection ? '' : 'disabled'} style="padding:9px 16px;border:none;border-radius:8px;background:${hasSelection ? '#15803d' : '#94a3b8'};color:#fff;font-size:0.88rem;font-weight:700;cursor:${hasSelection ? 'pointer' : 'not-allowed'};">💾 Lưu vào bệnh án</button>
+      <button id="astig-reset-btn" type="button" title="Đặt lại đồng hồ về trạng thái ban đầu (phím R)" style="padding:9px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;color:#334155;font-size:0.88rem;font-weight:700;cursor:pointer;">↺ Đặt lại</button>
     `;
     board.appendChild(info);
+
+    const resetBtn = info.querySelector('#astig-reset-btn');
+    if (resetBtn) resetBtn.addEventListener('click', () => this._resetAll());
 
     const saveBtn = info.querySelector('#astig-save-btn');
     if (saveBtn && hasSelection) {
@@ -357,6 +384,12 @@ const astigmatism = {
   },
 
   cleanup() {
+    // Rời bài là dọn sạch trạng thái: vào lại không còn trục/giờ/nền cũ.
+    this._selectedAxis = null;
+    this._selectedHour = null;
+    this._currentIndex = 0;
+    this._isDuochrome = false;
+
     const canvas = this._canvas;
     if (canvas && this._clickHandler) canvas.removeEventListener('click', this._clickHandler);
     this._clickAttached = false;
@@ -376,4 +409,4 @@ const astigmatism = {
 };
 
 export default astigmatism;
-export { ROTATION_STEPS, astigmatism };
+export { ROTATION_STEPS, astigmatism, drawDial };

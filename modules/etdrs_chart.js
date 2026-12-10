@@ -63,6 +63,8 @@ const etdrsChart = {
   _selectedEye: 'OD',
   _lens: 'UCVA',
   _insufficientRow: false,
+  _insufficientWidth: false,
+  _tooTall: false,
   _demo: false,
   _loadError: false,
 
@@ -251,29 +253,56 @@ const etdrsChart = {
     }
     // Màn hẹp: kiểm tra cả chiều cao — optotype không được cao hơn vùng vẽ.
     const tooTall = availH > 0 && pxSize > (availH - 4);
-    this._insufficientRow = (n < LETTERS_PER_ROW) || tooTall;
+    // Tách 2 cờ để cảnh báo không nói câu vô lý "hiển thị 5/5 — không đủ
+    // 5 chữ/dòng" khi đủ 5 chữ ngang nhưng tràn chiều cao.
+    const insufficientWidth = n < LETTERS_PER_ROW;
+    this._insufficientWidth = insufficientWidth;
+    this._tooTall = tooTall;
+    this._insufficientRow = insufficientWidth || tooTall;
 
     this._total = n;
     board.innerHTML = layout(this._loadError ? errorPanel : buildRow(n), n);
     this._wireScorePanel(n);
 
     if (this._insufficientRow) {
-      const warn = document.getElementById('etdrs-warning');
-      if (warn) {
-        warn.hidden = false;
-        warn.textContent = `Cảnh báo lâm sàng: màn hình không đủ chỗ cho 5 chữ/dòng (hiển thị ${n}/5) — kết quả sẽ ghi “không đủ 5 chữ/dòng”.`;
-      }
+      this._applyDisplayWarning(n);
     }
     this._updateScoreUI();
   },
 
-  /** HUD dải trên cùng — Khuôn A, mọi màu qua token --vt-*. */
+  /** Nội dung pill cảnh báo — 3 trường hợp, không nói "5/5 thiếu chữ" vô lý. */
+  _warningMessage(n) {
+    if (this._insufficientWidth && this._tooTall) {
+      return `⚠️ Chỉ hiển thị ${n}/${LETTERS_PER_ROW} chữ — chiều cao vượt khung hiển thị`;
+    }
+    if (this._tooTall) return '⚠️ Chiều cao vượt khung hiển thị';
+    return `⚠️ Chỉ hiển thị ${n}/${LETTERS_PER_ROW} chữ — EMR ghi “không đủ 5 chữ/dòng”`;
+  },
+
+  /** Ghi cảnh báo vào pill .vt-hud__warning trong #etdrs-hud. */
+  _applyDisplayWarning(n) {
+    const warn = document.getElementById('etdrs-warning');
+    if (!warn) return;
+    if (!this._insufficientRow) {
+      warn.hidden = true;
+      warn.textContent = '';
+      return;
+    }
+    warn.hidden = false;
+    warn.textContent = this._warningMessage(n);
+  },
+
+  /** Giá trị field EMR 'Lưu ý hiển thị' tương ứng trường hợp tràn ngang/dọc. */
+  _displayNote() {
+    if (this._insufficientWidth && this._tooTall) {
+      return 'không đủ 5 chữ/dòng; chiều cao vượt khung hiển thị';
+    }
+    if (this._tooTall) return 'chiều cao vượt khung hiển thị';
+    return 'không đủ 5 chữ/dòng';
+  },
+
+  /** HUD dải trên cùng — Khuôn A, mọi màu qua token --vt-*; chỉ hiển thị thông số. */
   _hudHtml(logmar, index, calibrated) {
-    const eyeBtn = (eye) => {
-      const pressed = this._selectedEye === eye ? 'true' : 'false';
-      return `<button type="button" data-eye="${eye}" data-test="etdrs-eye-${eye}"`
-        + ` aria-pressed="${pressed}"${this._selectedEye === eye ? ' class="is-active"' : ''}>${eye}</button>`;
-    };
     return `
       <div id="etdrs-hud" data-test="etdrs-hud" class="vt-hud etdrs-hud"
         role="group" aria-label="Thông số ETDRS">
@@ -287,13 +316,11 @@ const etdrsChart = {
           <span class="vt-hud__label etdrs-hud-label">Hệ thập phân</span>
           <strong id="etdrs-decimal" class="etdrs-hud__metric">${Math.pow(10, -logmar).toFixed(2)}</strong>
         </div>
-        <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
-          ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
-        </div>
         <div class="vt-hud__meta etdrs-hud__meta">
           <span id="etdrs-row-indicator">Dòng ${index + 1}/${LOGMAR_LEVELS.length}</span>
           ${calibrated ? '' : '<span id="etdrs-calib-badge" data-test="etdrs-calib-badge" class="vt-hud__badge">Chưa hiệu chuẩn</span>'}
         </div>
+        <p id="etdrs-warning" class="vt-hud__warning" role="status" data-test="etdrs-warning" hidden></p>
       </div>`;
   },
 
@@ -313,13 +340,21 @@ const etdrsChart = {
       </div>`;
   },
 
-  /** Bảng điểm dưới vùng đo — chọn mắt đã chuyển lên HUD. */
+  /** Bảng điểm dưới vùng đo — chọn mắt + chọn kính + chấm điểm. */
   _scorePanelHtml(total) {
     const noSession = !window.__currentExam;
     const lensOption = (value, label) => `<option value="${value}"${this._lens === value ? ' selected' : ''}>${label}</option>`;
+    const eyeBtn = (eye) => {
+      const pressed = this._selectedEye === eye ? 'true' : 'false';
+      return `<button type="button" data-eye="${eye}" data-test="etdrs-eye-${eye}"`
+        + ` aria-pressed="${pressed}"${this._selectedEye === eye ? ' class="is-active"' : ''}>${eye}</button>`;
+    };
     return `
       <div id="etdrs-score-panel" class="etdrs-panel">
         <div class="etdrs-panel__row">
+          <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
+            ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
+          </div>
           <label class="etdrs-field" for="etdrs-lens">Tình trạng kính:
             <select id="etdrs-lens" class="vt-select">
               ${lensOption('UCVA', 'UCVA (không kính)')}
@@ -341,7 +376,6 @@ const etdrsChart = {
           </button>
         </div>
         <p id="etdrs-score-note" class="etdrs-panel__note">LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.</p>
-        <p id="etdrs-warning" class="vt-banner vt-banner--warning" role="status" hidden></p>
         ${renderNoSessionBanner({
           bannerId: 'etdrs-no-session',
           startButtonId: 'etdrs-start-exam-btn',
@@ -750,7 +784,7 @@ const etdrsChart = {
       'Dòng dừng': `LogMAR ${r.rowLogmar.toFixed(2)}`,
       'Khoảng cách (m)': this._appliedDistanceM ?? window.__calibrator?.distanceM ?? 'N/A',
     };
-    if (this._insufficientRow) clinical_metrics['Lưu ý hiển thị'] = 'không đủ 5 chữ/dòng';
+    if (this._insufficientRow) clinical_metrics['Lưu ý hiển thị'] = this._displayNote();
 
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
@@ -806,6 +840,8 @@ const etdrsChart = {
     this._renderToken++;
     this._resetSession();
     this._insufficientRow = false;
+    this._insufficientWidth = false;
+    this._tooTall = false;
     this._loadError = false;
     this._appliedDistanceM = null;
     // Remote: phát trạng thái rỗng ngay khi rời bài (xóa hàng/chữ cũ).

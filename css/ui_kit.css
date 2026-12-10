@@ -558,6 +558,28 @@
   color: var(--vt-text-muted, #64748b);
 }
 
+/* Pill cảnh báo gọn nằm trong HUD (ETDRS Mục 2, dùng chung cho các HUD sau).
+   [hidden] phải thắng display của class để ẩn được khi không có cảnh báo. */
+.vt-hud__warning {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: 999px;
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.vt-hud__warning[hidden] {
+  display: none;
+}
+
 /* HUD nhỏ của nhóm Auto VA: 1 dải gọn trên cùng, cùng ngôn ngữ ETDRS/VA */
 .vt-hud--auto {
   flex-wrap: nowrap;

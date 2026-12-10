@@ -374,6 +374,26 @@ button {
   transition: opacity 0.2s;
 }
 
+/* Divider nhóm menu full-width (Mục 5 — cụm 5 bài Đo tự động ở cuối menu) */
+.menu-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  margin: 6px 0 2px;
+  font-size: var(--menu-group-font);
+  font-weight: 600;
+  color: var(--sidebar-accent);
+  letter-spacing: 0.02em;
+}
+
+.menu-divider::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(176, 196, 222, 0.28);
+}
+
 /* Keyboard-focus highlight for therapeutic lobby module cards */
 .module-card.menu-focus {
   border-color: var(--sidebar-accent) !important;

@@ -2939,26 +2939,83 @@ async function dismissCalibrationGate(page) {
       const ids = ['far-vision-numbers', 'far-vision-lea', 'far-vision-landolt',
         'far-vision-tumbling-e', 'far-vision-hotv', 'far-vision-auckland', 'near-vision-lea'];
       const labelOf = (id) => (document.querySelector(`[data-test="${id}"] .menu-item-label`)?.textContent || '').trim();
+      const items = Array.from(document.querySelectorAll('.menu-item'));
+      const divider = document.querySelector('[data-test="menu-divider-auto"]');
       return {
-        count: document.querySelectorAll('.menu-item').length,
-        vaItems: Array.from(document.querySelectorAll('.menu-item'))
+        count: items.length,
+        vaItems: items
           .filter((el) => el.dataset.group === 'far-vision' || el.dataset.group === 'near-vision')
           .map((el) => el.dataset.test),
+        autoItems: items.filter((el) => el.dataset.group === 'auto').map((el) => el.dataset.test),
+        lastFive: items.slice(-5).map((el) => el.dataset.test),
+        divider: !!divider,
+        dividerText: (divider?.textContent || '').trim(),
+        dividerIsMenuItem: !!divider && divider.classList.contains('menu-item'),
         aliasesOk: ids.every((id) => !!window.__getTestModule(id)),
+        autoAliasesOk: ['far-vision-auto-distance-va', 'near-vision-auto-near-va',
+          'far-vision-auto-bcva-crowding', 'retina-auto-contrast-e',
+          'binocular-auto-stereo-random-dot'].every((id) => !!window.__getTestModule(id)),
         farLabel: labelOf('far-vision-unified'),
         snellenLabel: labelOf('far-vision-snellen'),
         nearLabel: labelOf('near-vision-logmar'),
       };
     });
-    // Tách Snellen thành module riêng → thêm 1 mục menu (Snellen) bên cạnh
-    // "Bảng thị lực xa" 6 bộ còn lại: 8 mục Xa/Gần, tổng 28 menu (đã thêm HRR-Style).
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 8 mục Xa/Gần, 28 menu, alias cũ hoạt động',
-      vaMenu.count === 28 && vaMenu.vaItems.length === 8 && vaMenu.aliasesOk &&
+    // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu vẫn 28 (không thêm/bớt bài);
+    // nhóm thủ công Xa/Gần còn 3 + 2 = 5 mục.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 5 mục Xa/Gần thủ công, 28 menu, alias cũ hoạt động',
+      vaMenu.count === 28 && vaMenu.vaItems.length === 5 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
       `menu=${vaMenu.count}, va=${vaMenu.vaItems.join(',')}, aliases=${vaMenu.aliasesOk}, ` +
       `labels=${vaMenu.snellenLabel}/${vaMenu.farLabel}/${vaMenu.nearLabel}`);
+
+    const autoExpected = ['far-vision-auto-distance-va', 'near-vision-auto-near-va',
+      'far-vision-auto-bcva-crowding', 'retina-auto-contrast-e',
+      'binocular-auto-stereo-random-dot'];
+    // TEST_DISTANCE_GROUPS vẫn ánh xạ theo testId (không phụ thuộc data-group
+    // DOM): Auto Near VA → Gần 0.4 m, Auto Distance VA → Xa 4 m.
+    const autoDistance = await page.evaluate(() => {
+      window.__applyDistanceGroup('near-vision-auto-near-va');
+      const near = window.__calibrator.distanceM;
+      window.__applyDistanceGroup('far-vision-auto-distance-va');
+      const far = window.__calibrator.distanceM;
+      window.__applyDistanceGroup('binocular-auto-stereo-random-dot');
+      const stereo = window.__calibrator.distanceM;
+      window.__applyDistanceGroup('far-vision-etdrs');
+      return { near, far, stereo };
+    });
+    check('Menu Mục 5: 5 bài Auto ở CUỐI menu đúng thứ tự Distance→Near→BCVA→Contrast→Stereo, divider full-width, khoảng cách theo testId không đổi',
+      vaMenu.autoItems.length === 5 &&
+      JSON.stringify(vaMenu.autoItems) === JSON.stringify(autoExpected) &&
+      JSON.stringify(vaMenu.lastFive) === JSON.stringify(autoExpected) &&
+      vaMenu.divider && !vaMenu.dividerIsMenuItem && /Đo tự động \(Auto\)/.test(vaMenu.dividerText) &&
+      vaMenu.autoAliasesOk &&
+      Math.abs(autoDistance.near - 0.4) < 1e-6 &&
+      Math.abs(autoDistance.far - 4) < 1e-6 &&
+      Math.abs(autoDistance.stereo - 0.4) < 1e-6,
+      `auto=${vaMenu.autoItems.join(',')}, last5=${vaMenu.lastFive.join(',')}, ` +
+      `divider="${vaMenu.dividerText}"/${vaMenu.divider}, isItem=${vaMenu.dividerIsMenuItem}, ` +
+      `dist near/far/stereo=${autoDistance.near}/${autoDistance.far}/${autoDistance.stereo}`);
+
+    // Ảnh nghiệm thu: cụm Đo tự động nằm cuối menu.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const sb = document.getElementById('sidebar');
+      if (sb) sb.classList.remove('sidebar-hidden');
+      const last = document.querySelector('[data-test="binocular-auto-stereo-random-dot"]');
+      if (last && last.scrollIntoView) last.scrollIntoView({ block: 'end' });
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'menu-auto-bottom-1920.png') });
+    await page.evaluate(() => {
+      const sb = document.getElementById('sidebar');
+      if (sb) sb.classList.add('sidebar-hidden');
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
 
     await openTest('far-vision-unified');
     await page.waitForTimeout(500);
@@ -6681,7 +6738,123 @@ async function dismissCalibrationGate(page) {
       `chip=${JSON.stringify(etdrsD2Mob.chip && [Math.round(etdrsD2Mob.chip.top), Math.round(etdrsD2Mob.chip.bottom)])}, ` +
       `overlapHUD=${d2Overlap(etdrsD2Mob.hud, etdrsD2Mob.chip)}, overflowHUD=${etdrsD2Mob.hudOverflow}, font=${etdrsD2Mob.font}px, doc=${etdrsD2Mob.docOverflow}`);
 
-    // D1 — chưa mở phiên: banner .vt-no-session-banner + nút Bắt đầu khám.
+    // ----- (1b) Mục 2 (Bước 2): HUD chỉ thông số, chọn mắt xuống panel,
+    // cảnh báo là pill gọn trong HUD và không nói câu vô lý "5/5 thiếu chữ".
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 0;
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._resetSession();
+      await m.render(0);
+    });
+    await page.waitForTimeout(600);
+    const etdrsHudOnly = await page.evaluate(() => {
+      const hud = document.getElementById('etdrs-hud');
+      const eye = document.getElementById('etdrs-eye');
+      const lens = document.getElementById('etdrs-lens');
+      const warn = document.getElementById('etdrs-warning');
+      const m = window.__getTestModule('far-vision-etdrs');
+      return {
+        hudControls: document.querySelectorAll('#etdrs-hud button, #etdrs-hud select, #etdrs-hud input').length,
+        eyeInPanel: !!document.querySelector('#etdrs-score-panel #etdrs-eye'),
+        eyeBeforeLens: !!(eye && lens && (eye.compareDocumentPosition(lens) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        eyeBtns: document.querySelectorAll('#etdrs-eye button[data-eye]').length,
+        warnInHud: !!warn && !!hud && warn.parentElement === hud,
+        warnCls: warn ? warn.className : '',
+        warnHidden: warn ? warn.hidden : null,
+        hudOverflow: hud ? hud.scrollWidth - hud.clientWidth : 999,
+        flags: { width: m._insufficientWidth, tall: m._tooTall, row: m._insufficientRow, n: m._total },
+      };
+    });
+    await page.screenshot({
+      path: path.join(ARTIFACTS, 'etdrs-hud-top-1920.png'),
+      clip: { x: 0, y: 0, width: 1920, height: 300 },
+    });
+    check('BƯỚC 2 Mục 2: #etdrs-hud 0 control tương tác, #etdrs-eye 3 nút nằm trong #etdrs-score-panel trước #etdrs-lens, cảnh báo là pill trong HUD',
+      etdrsHudOnly.hudControls === 0 && etdrsHudOnly.eyeInPanel && etdrsHudOnly.eyeBeforeLens &&
+      etdrsHudOnly.eyeBtns === 3 && etdrsHudOnly.warnInHud &&
+      /vt-hud__warning/.test(etdrsHudOnly.warnCls) && etdrsHudOnly.hudOverflow <= 2,
+      `hudControls=${etdrsHudOnly.hudControls}, eyeInPanel=${etdrsHudOnly.eyeInPanel}, ` +
+      `eyeBeforeLens=${etdrsHudOnly.eyeBeforeLens}, eyeBtns=${etdrsHudOnly.eyeBtns}, ` +
+      `warnInHud=${etdrsHudOnly.warnInHud}/"${etdrsHudOnly.warnCls}"/hidden=${etdrsHudOnly.warnHidden}, ` +
+      `overflow=${etdrsHudOnly.hudOverflow}`);
+
+    // 390×844: pill cảnh báo gọn, không tràn ngang, không đè chip khoảng cách.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._resetSession();
+      await m.render(0);
+    });
+    await page.waitForTimeout(700);
+    await page.screenshot({
+      path: path.join(ARTIFACTS, 'etdrs-hud-top-390.png'),
+      clip: { x: 0, y: 0, width: 390, height: 360 },
+    });
+    const etdrsHudMob2 = await page.evaluate(() => {
+      const hud = document.getElementById('etdrs-hud');
+      const warn = document.getElementById('etdrs-warning');
+      const chip = document.getElementById('distance-indicator');
+      const m = window.__getTestModule('far-vision-etdrs');
+      return {
+        warnVisible: !!warn && !warn.hidden,
+        warnText: warn ? (warn.textContent || '').trim() : '',
+        warnOverflow: warn ? warn.scrollWidth - warn.clientWidth : 999,
+        hudOverflow: hud ? hud.scrollWidth - hud.clientWidth : 999,
+        warnRect: warn && !warn.hidden ? warn.getBoundingClientRect().toJSON() : null,
+        chipRect: chip && getComputedStyle(chip).display !== 'none' ? chip.getBoundingClientRect().toJSON() : null,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        flags: { width: m._insufficientWidth, tall: m._tooTall, row: m._insufficientRow },
+      };
+    });
+    check('BƯỚC 2 Mục 2 390×844: pill cảnh báo hiện gọn trong HUD, không tràn ngang/không đè chip khoảng cách',
+      etdrsHudMob2.warnOverflow <= 1 && etdrsHudMob2.hudOverflow <= 2 && etdrsHudMob2.docOverflow <= 2 &&
+      !d2Overlap(etdrsHudMob2.warnRect, etdrsHudMob2.chipRect) &&
+      etdrsHudMob2.warnVisible && etdrsHudMob2.flags.row === true,
+      `warnVisible=${etdrsHudMob2.warnVisible}, text="${etdrsHudMob2.warnText}", ` +
+      `warnOverflow=${etdrsHudMob2.warnOverflow}, hudOverflow=${etdrsHudMob2.hudOverflow}, ` +
+      `doc=${etdrsHudMob2.docOverflow}, flags=${JSON.stringify(etdrsHudMob2.flags)}`);
+
+    // Case buộc: đủ 5 chữ ngang nhưng tràn dọc → pill KHÔNG được chứa "5/5",
+    // EMR ghi lý do tràn chiều cao (kiểm qua chính helper đang dùng lúc lưu).
+    const etdrsTallWarn = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      const saved = { w: m._insufficientWidth, t: m._tooTall, r: m._insufficientRow };
+      const el = document.getElementById('etdrs-warning');
+      m._insufficientWidth = false;
+      m._tooTall = true;
+      m._insufficientRow = true;
+      m._applyDisplayWarning(5);
+      const tall = { text: (el?.textContent || '').trim(), hidden: el?.hidden, note: m._displayNote() };
+      m._insufficientWidth = true;
+      m._tooTall = false;
+      m._applyDisplayWarning(3);
+      const width = { text: (el?.textContent || '').trim(), note: m._displayNote() };
+      m._insufficientWidth = true;
+      m._tooTall = true;
+      m._applyDisplayWarning(3);
+      const both = { text: (el?.textContent || '').trim(), note: m._displayNote() };
+      m._insufficientWidth = saved.w;
+      m._tooTall = saved.t;
+      m._insufficientRow = saved.r;
+      m._applyDisplayWarning(m._total || 5);
+      return { tall, width, both };
+    });
+    check('BƯỚC 2 Mục 2: tràn dọc khi đủ 5 chữ → pill nói chiều cao (KHÔNG có "5/5"), EMR ghi "chiều cao vượt khung hiển thị"; thiếu ngang giữ "không đủ 5 chữ/dòng"',
+      !/5\/5/.test(etdrsTallWarn.tall.text) && /Chiều cao vượt khung/.test(etdrsTallWarn.tall.text) &&
+      etdrsTallWarn.tall.hidden === false &&
+      etdrsTallWarn.tall.note === 'chiều cao vượt khung hiển thị' &&
+      /3\/5/.test(etdrsTallWarn.width.text) && !/chiều cao/i.test(etdrsTallWarn.width.text) &&
+      etdrsTallWarn.width.note === 'không đủ 5 chữ/dòng' &&
+      /3\/5/.test(etdrsTallWarn.both.text) && /chiều cao/i.test(etdrsTallWarn.both.text) &&
+      /không đủ 5 chữ\/dòng/.test(etdrsTallWarn.both.note) && /chiều cao/i.test(etdrsTallWarn.both.note),
+      `tall="${etdrsTallWarn.tall.text}"/${etdrsTallWarn.tall.note}, ` +
+      `width="${etdrsTallWarn.width.text}"/${etdrsTallWarn.width.note}, ` +
+      `both="${etdrsTallWarn.both.text}"/${etdrsTallWarn.both.note}`);
+
+
     await page.evaluate(() => { window.__currentExam = null; });
     await page.evaluate(async () => {
       const m = window.__getTestModule('far-vision-etdrs');
@@ -7304,6 +7477,145 @@ async function dismissCalibrationGate(page) {
     check('BƯỚC 1 Mục 4: đóng modal → lăn chuột trên ETDRS đổi dòng bình thường (không rò listener)',
       winRect && stepClosedAfter > stepClosedBefore,
       `step ${stepClosedBefore} → ${stepClosedAfter}, pointer=${winRect}`);
+
+    // ================================================================
+    // BƯỚC 2 Mục 1 — Mặt đồng hồ loạn thị: mở bài sạch (không V, không
+    // highlight, nền trắng), phím R + nút ↺ Đặt lại, rời bài dọn state.
+    // ================================================================
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await openTest('astigmatism');
+    await page.waitForTimeout(700);
+    const readAstig = () => page.evaluate(() => {
+      const m = window.__getTestModule('astigmatism');
+      const canvas = m._canvas;
+      let blue = 0; // pixel highlight xanh rgba(0,86,179,0.55) pha trên trắng
+      let bgWhite = false;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < img.length; i += 4) {
+          const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+          if (b - r > 30 && b > 150 && g > 60) blue++;
+        }
+        const p = ctx.getImageData(2, 2, 1, 1).data;
+        bgWhite = p[0] > 250 && p[1] > 250 && p[2] > 250;
+      }
+      const saveBtn = document.getElementById('astig-save-btn');
+      const resetBtn = document.getElementById('astig-reset-btn');
+      return {
+        axis: m._selectedAxis, hour: m._selectedHour, index: m._currentIndex,
+        duochrome: m._isDuochrome, blue, bgWhite,
+        saveDisabled: saveBtn ? saveBtn.disabled : null,
+        hasReset: !!resetBtn,
+        infoText: (document.querySelector('.astig-info')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    const astigOpen = await readAstig();
+    check('BƯỚC 2 Mục 1: mở astigmatism sạch — _selectedAxis null, không khối V/highlight xanh, nền trắng, ẩn dòng Maddox V, có ↺ Đặt lại + [R]',
+      astigOpen.axis === null && astigOpen.hour === null && astigOpen.blue === 0 &&
+      astigOpen.bgWhite && astigOpen.duochrome === false && astigOpen.saveDisabled === true &&
+      astigOpen.hasReset && /\[R\] đặt lại/.test(astigOpen.infoText) &&
+      !/Maddox V:/.test(astigOpen.infoText),
+      `axis=${astigOpen.axis}, hour=${astigOpen.hour}, bluePx=${astigOpen.blue}, white=${astigOpen.bgWhite}, ` +
+      `saveDisabled=${astigOpen.saveDisabled}, reset=${astigOpen.hasReset}, info="${astigOpen.infoText.slice(0, 90)}"`);
+
+    // drawDial chỉ vẽ khối V khi được yêu cầu (showMaddox) — chặn hồi quy
+    // "mở bài đã thấy V ở 0°".
+    const astigDraw = await page.evaluate(async () => {
+      const { drawDial } = await import('/modules/astigmatism.js');
+      const countDark = (show) => {
+        const c = document.createElement('canvas');
+        c.width = 400; c.height = 400;
+        const ctx = c.getContext('2d');
+        drawDial(ctx, 400, 400, 1, 0, false, null, show);
+        const d = ctx.getImageData(0, 0, 400, 400).data;
+        let dark = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i] < 90 && d[i + 1] < 90 && d[i + 2] < 90) dark++;
+        }
+        return dark;
+      };
+      return { off: countDark(false), on: countDark(true) };
+    });
+    check('BƯỚC 2 Mục 1: drawDial(false) không vẽ khối V — số điểm đen tăng rõ khi showMaddox=true',
+      astigDraw.on > astigDraw.off * 1.03,
+      `dark off=${astigDraw.off}, on=${astigDraw.on}`);
+
+    // D bật Duochrome → R phải tắt về nền trắng + xóa trục.
+    await page.keyboard.press('d');
+    await page.waitForTimeout(300);
+    const astigDuo = await readAstig();
+    await page.keyboard.press('r');
+    await page.waitForTimeout(300);
+    const astigKeyReset = await readAstig();
+    check('BƯỚC 2 Mục 1: phím R đặt lại — tắt Duochrome về nền trắng, _selectedAxis về null',
+      astigDuo.duochrome === true && astigDuo.bgWhite === false &&
+      astigKeyReset.duochrome === false && astigKeyReset.bgWhite === true &&
+      astigKeyReset.axis === null && astigKeyReset.hour === null,
+      `duo=${astigDuo.duochrome}/white=${astigDuo.bgWhite} → reset=${astigKeyReset.duochrome}/white=${astigKeyReset.bgWhite}/axis=${astigKeyReset.axis}`);
+
+    // Click chọn trục 90° (3 giờ) → V + highlight cùng hiện, nút Lưu bật.
+    await page.evaluate(() => {
+      const m = window.__getTestModule('astigmatism');
+      const c = m._canvas;
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        clientX: r.left + r.width / 2 + r.width * 0.3,
+        clientY: r.top + r.height / 2,
+      }));
+    });
+    await page.waitForTimeout(400);
+    const astigSelected = await readAstig();
+    check('BƯỚC 2 Mục 1: click chọn trục → khối V + highlight xanh cùng hiện, Maddox V hiện trong info, nút Lưu bật',
+      astigSelected.axis === 90 && astigSelected.hour === 3 && astigSelected.blue > 0 &&
+      astigSelected.saveDisabled === false && astigSelected.hasReset &&
+      /Maddox V: 90°/.test(astigSelected.infoText),
+      `axis=${astigSelected.axis}, hour=${astigSelected.hour}, bluePx=${astigSelected.blue}, ` +
+      `saveDisabled=${astigSelected.saveDisabled}, info="${astigSelected.infoText.slice(0, 90)}"`);
+
+    // Bật lại Duochrome rồi bấm nút ↺ Đặt lại → sạch + nền trắng.
+    await page.keyboard.press('d');
+    await page.waitForTimeout(250);
+    const astigBeforeBtnReset = await readAstig();
+    await page.evaluate(() => document.getElementById('astig-reset-btn')?.click());
+    await page.waitForTimeout(400);
+    const astigBtnReset = await readAstig();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'astig-reset-1920.png') });
+    check('BƯỚC 2 Mục 1: nút ↺ Đặt lại xóa trục/highlight + tắt Duochrome về nền trắng, nút Lưu về disabled',
+      astigBeforeBtnReset.duochrome === true && astigBeforeBtnReset.axis === 90 &&
+      astigBtnReset.axis === null && astigBtnReset.hour === null &&
+      astigBtnReset.blue === 0 && astigBtnReset.bgWhite === true &&
+      astigBtnReset.duochrome === false && astigBtnReset.saveDisabled === true,
+      `before=${astigBeforeBtnReset.duochrome}/axis=${astigBeforeBtnReset.axis} → after axis=${astigBtnReset.axis}, ` +
+      `blue=${astigBtnReset.blue}, white=${astigBtnReset.bgWhite}, saveDisabled=${astigBtnReset.saveDisabled}`);
+
+    // Rời bài sang bài khác rồi quay lại: cleanup() phải dọn state.
+    await page.evaluate(() => {
+      const m = window.__getTestModule('astigmatism');
+      const c = m._canvas;
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        clientX: r.left + r.width / 2 + r.width * 0.3,
+        clientY: r.top + r.height / 2,
+      }));
+    });
+    await page.waitForTimeout(300);
+    const astigBeforeLeave = await readAstig();
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(600);
+    await openTest('astigmatism');
+    await page.waitForTimeout(700);
+    const astigReopen = await readAstig();
+    check('BƯỚC 2 Mục 1: rời bài rồi quay lại — cleanup() dọn sạch trục/giờ/Duochrome (không V, không highlight, nền trắng)',
+      astigBeforeLeave.axis === 90 && astigBeforeLeave.blue > 0 &&
+      astigReopen.axis === null && astigReopen.hour === null &&
+      astigReopen.blue === 0 && astigReopen.bgWhite === true && astigReopen.duochrome === false &&
+      astigReopen.saveDisabled === true,
+      `before=${astigBeforeLeave.axis}/${astigBeforeLeave.blue}px → reopen axis=${astigReopen.axis}, ` +
+      `blue=${astigReopen.blue}, white=${astigReopen.bgWhite}, duo=${astigReopen.duochrome}`);
 
     // Trả lại trạng thái nền cho artifact ui-smoke cuối.
     await page.setViewportSize({ width: 1600, height: 900 });

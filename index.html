@@ -99,22 +99,6 @@
             </svg>
             <span class="menu-item-label">Bảng thị lực xa</span>
           </a>
-          <a href="#" class="menu-item" data-test="far-vision-auto-bcva-crowding" data-group="far-vision" title="Auto BCVA (Nhược thị)">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <!-- Tumbling E icon -->
-              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
-              <!-- Dấu + nhỏ để phân biệt (Crowding / Nhược thị) -->
-              <path d="M19 13v6 M16 16h6"/>
-            </svg>
-            <span class="menu-item-label">Auto BCVA (Nhược thị)</span>
-          </a>
-          <a href="#" class="menu-item" data-test="far-vision-auto-distance-va" data-group="far-vision" title="Auto Distance VA">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <!-- Tumbling E icon -->
-              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
-            </svg>
-            <span class="menu-item-label">Auto Distance VA</span>
-          </a>
 
           <!-- Group: Near Vision (near-vision) -->
           <a href="#" class="menu-item" data-test="near-vision-logmar" data-group="near-vision" title="Bảng thị lực gần">
@@ -130,13 +114,6 @@
               <text x="13" y="18" font-size="10" fill="currentColor">pt</text>
             </svg>
             <span class="menu-item-label">N-points 40 cm</span>
-          </a>
-          <a href="#" class="menu-item" data-test="near-vision-auto-near-va" data-group="near-vision" title="Auto Near VA">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <!-- Tumbling E icon -->
-              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
-            </svg>
-            <span class="menu-item-label">Auto Near VA</span>
           </a>
 
           <!-- Group: Binocular Tests (binocular) -->
@@ -164,16 +141,6 @@
               <path d="M2 12c2-2 4-3 5-3s3 1 5 3 3 3 5 3 3-1 5-3"></path>
             </svg>
             <span class="menu-item-label">Stereo Random-Dot</span>
-          </a>
-          <a href="#" class="menu-item" data-test="binocular-auto-stereo-random-dot" data-group="binocular" title="Auto Stereo Random Dot">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="7" cy="12" r="3"></circle>
-              <circle cx="17" cy="12" r="3"></circle>
-              <line x1="10" y1="12" x2="14" y2="12"></line>
-              <text x="8" y="9" font-size="6" fill="currentColor">R</text>
-              <text x="13" y="16" font-size="6" fill="currentColor">C</text>
-            </svg>
-            <span class="menu-item-label">Auto Stereo Random Dot</span>
           </a>
           <a href="#" class="menu-item" data-test="accommodation" data-group="binocular" title="Điều tiết">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -245,13 +212,6 @@
             </svg>
             <span class="menu-item-label">Pelli‑Robson</span>
           </a>
-          <a href="#" class="menu-item" data-test="retina-auto-contrast-e" data-group="neuro" title="Auto Contrast E">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <!-- Tumbling E icon -->
-              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
-            </svg>
-            <span class="menu-item-label">Auto Contrast E</span>
-          </a>
           <a href="#" class="menu-item" data-test="neuro-red-desat" data-group="neuro" title="Bão hoà màu đỏ">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" fill="#ff4444" stroke="#ff4444"/>
@@ -310,6 +270,50 @@
               <path d="M8 15 Q12 19 16 15"/>
             </svg>
             <span class="menu-item-label">Độ nhạy tương phản</span>
+          </a>
+
+          <!-- Group: Auto (auto) — 5 bài đo tự động, gom ở cuối menu.
+               Thứ tự do bác sĩ chốt 10/12: Distance → Near → BCVA → Contrast → Stereo. -->
+          <div class="menu-divider" role="separator" data-test="menu-divider-auto">Đo tự động (Auto)</div>
+          <a href="#" class="menu-item" data-test="far-vision-auto-distance-va" data-group="auto" title="Auto Distance VA">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Tumbling E icon -->
+              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
+            </svg>
+            <span class="menu-item-label">Auto Distance VA</span>
+          </a>
+          <a href="#" class="menu-item" data-test="near-vision-auto-near-va" data-group="auto" title="Auto Near VA">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Tumbling E icon -->
+              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
+            </svg>
+            <span class="menu-item-label">Auto Near VA</span>
+          </a>
+          <a href="#" class="menu-item" data-test="far-vision-auto-bcva-crowding" data-group="auto" title="Auto BCVA (Nhược thị)">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Tumbling E icon -->
+              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
+              <!-- Dấu + nhỏ để phân biệt (Crowding / Nhược thị) -->
+              <path d="M19 13v6 M16 16h6"/>
+            </svg>
+            <span class="menu-item-label">Auto BCVA (Nhược thị)</span>
+          </a>
+          <a href="#" class="menu-item" data-test="retina-auto-contrast-e" data-group="auto" title="Auto Contrast E">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <!-- Tumbling E icon -->
+              <path d="M3 6h10v3H3z M3 10.5h7v3H3z M3 15h10v3H3z"/>
+            </svg>
+            <span class="menu-item-label">Auto Contrast E</span>
+          </a>
+          <a href="#" class="menu-item" data-test="binocular-auto-stereo-random-dot" data-group="auto" title="Auto Stereo Random Dot">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="7" cy="12" r="3"></circle>
+              <circle cx="17" cy="12" r="3"></circle>
+              <line x1="10" y1="12" x2="14" y2="12"></line>
+              <text x="8" y="9" font-size="6" fill="currentColor">R</text>
+              <text x="13" y="16" font-size="6" fill="currentColor">C</text>
+            </svg>
+            <span class="menu-item-label">Auto Stereo Random Dot</span>
           </a>
         </div>
       </nav>
