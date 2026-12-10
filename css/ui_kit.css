@@ -1052,6 +1052,15 @@
   color: var(--vt-danger-hover, #b91c1c);
 }
 
+/* Bước 3 — pill cảnh báo màn hẹp cho bảng Snellen & bảng VA hợp nhất:
+   dùng chung .vt-hud__warning (Bước 2), thu gọn để không chiếm chiều cao. */
+.va-chart-warning.vt-hud__warning {
+  flex: 0 1 auto;
+  max-width: min(96vw, 760px);
+  padding: 4px 12px;
+  text-align: left;
+}
+
 /* Kích thước HUD đồng nhất với ETDRS ở màn rộng; ≤768 giữ nguyên bản gọn
    trong style.css để không phá bố cục 390 đã kiểm. */
 @media (min-width: 769px) {

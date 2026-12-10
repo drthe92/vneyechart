@@ -507,18 +507,66 @@ function createVaChart(config) {
     },
 
     /**
-     * Không bao giờ tự rút số ký tự/hàng (đặc biệt xuống 1 ký tự không
-     * crowding bars). Luôn giữ đúng perRow; nếu tràn thì cảnh báo và để
-     * người đo cuộn/dùng màn lớn hơn.
+     * Bề rộng khả dụng THỰC dành cho glyph của hàng ROW: stage trừ padding
+     * stage/row và bề rộng nhãn hai bên nếu có (hiện .va-chart-row chưa có
+     * nhãn, nhưng trừ động để đúng nếu sau này thêm).
      */
-    _fitCount(count) {
-      return count;
+    _availWidth() {
+      const px = (v) => parseFloat(v) || 0;
+      const stage = document.querySelector('[data-test="va-chart-stage"]');
+      let w = 0;
+      if (stage) {
+        const cs = getComputedStyle(stage);
+        w = stage.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
+        const row = stage.querySelector('.va-chart-row');
+        if (row) {
+          const rcs = getComputedStyle(row);
+          w -= px(rcs.paddingLeft) + px(rcs.paddingRight);
+          // Nhãn 2 bên (nếu có) nằm trong hàng → trừ đúng bề rộng thực.
+          row.querySelectorAll('[data-row-label]').forEach((el) => {
+            w -= el.getBoundingClientRect().width;
+          });
+        }
+      } else {
+        const board = document.getElementById('display-board');
+        if (!board) return 0;
+        const cs = getComputedStyle(board);
+        w = board.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight) - 4;
+      }
+      return Math.max(1, w);
+    },
+
+    /**
+     * Rút n từ perRow xuống tối thiểu 1 cho đến khi hàng vừa availW.
+     * Tính theo bề rộng glyph THỰC (pxSize × viewBox.w / viewBox.h) nên đúng
+     * cả khi tỉ lệ khung của bộ ký tự khác 1 (vd Auckland flower).
+     */
+    _fitCount(keys, pxSize, logmar, availW) {
+      const spec = OPTO[this._optotype];
+      const maxN = Math.min(keys.length, spec.perRow);
+      if (!(availW > 0)) return maxN;
+      const gap = pxSize * this._gapFactor(logmar);
+      const renderW = keys.map((k) => {
+        const vb = viewBoxSize(glyphMeta(isFar, this._optotype, k).viewBox);
+        return pxSize * (vb.w / vb.h);
+      });
+      const widthOf = (n) => {
+        let w = 0;
+        for (let i = 0; i < n; i++) w += renderW[i];
+        if (n > 1) w += (n - 1) * gap;
+        return w;
+      };
+      let n = maxN;
+      while (n > 1 && widthOf(n) > availW + 0.5) n--;
+      return n;
     },
 
     _buildRow(keys, pxSize, logmar) {
       const spec = OPTO[this._optotype];
       const gap = pxSize * this._gapFactor(logmar);
-      const n = this._fitCount(Math.min(keys.length, spec.perRow));
+      const availW = this._availWidth();
+      const n = this._fitCount(keys, pxSize, logmar, availW);
+      this._rowFit = { n, perRow: spec.perRow, logmar, availW };
       const chosen = keys.slice(0, n);
       const glyphs = chosen.map((k) => {
         const orientation = isRotatingOptotype(this._optotype) ? this._rotationFor(this._optotype) : null;
@@ -646,10 +694,9 @@ function createVaChart(config) {
     },
 
     /**
-     * Cảnh báo khi SVG/hàng vượt vùng hiển thị hoặc khi thiếu asset.
-     * Không bao giờ thu nhỏ SVG để vừa màn hình: kích thước góc đã hiệu
-     * chuẩn phải được bảo toàn tuyệt đối, người đo phải biết để đổi màn
-     * hình hoặc cuộn thay vì đo trên ký tự sai kích thước.
+     * Cảnh báo gọn khi hàng ROW phải rút bớt ký tự do màn hẹp, khi thiếu
+     * asset, hoặc khi bảng vượt vùng hiển thị. Không bao giờ thu nhỏ SVG:
+     * kích thước góc đã hiệu chuẩn phải được bảo toàn tuyệt đối.
      */
     _refreshWarning() {
       const warn = document.querySelector('[data-test="va-chart-warning"]');
@@ -661,6 +708,18 @@ function createVaChart(config) {
       if (this._assetErrors && this._assetErrors.length) {
         messages.push(`LỖI TẢI TÀI NGUYÊN (Auckland): không tải được ${[...new Set(this._assetErrors)].join(', ')}. `
           + 'Không thay thế sang bộ ký tự khác — không đo khi thiếu hình.');
+      }
+
+      // ROW bị rút số ký tự do màn hẹp (Mục 7).
+      if (this._rowFit && this._rowFit.n < this._rowFit.perRow) {
+        const { n, perRow, logmar } = this._rowFit;
+        if (n === 1) {
+          messages.push(`Màn hẹp: chỉ hiển thị 1 ký tự đơn lẻ (LogMAR ${Number(logmar).toFixed(1)}) — KHÔNG có crowding bars. `
+            + 'Nếu cần hiệu ứng chen chúc, chuyển chế độ "1 chữ (+Bars)".');
+        } else {
+          messages.push(`Màn hẹp: đã rút còn ${n}/${perRow} ký tự/hàng do không đủ bề rộng `
+            + '(giữ đúng kích thước góc hiệu chuẩn).');
+        }
       }
 
       if (stage && chart) {
@@ -687,15 +746,9 @@ function createVaChart(config) {
         const overflowW = chartW > availW + 0.5;
         const overflowH = chartH > availH + 0.5;
         if (overflowW || overflowH) {
-          const rowCount = chart.classList.contains('va-chart-row')
-            ? Number(chart.dataset.count) || OPTO[this._optotype].perRow
-            : null;
-          const keepText = rowCount
-            ? `Giữ đủ ${rowCount} ký tự/hàng (không tự rút).`
-            : 'Không tự thu nhỏ ký tự.';
           messages.push(`CẢNH BÁO: bảng ${Math.round(chartW)}×${Math.round(chartH)} px vượt vùng hiển thị `
-            + `${Math.round(availW)}×${Math.round(availH)} px. Kích thước góc được giữ nguyên. ${keepText} `
-            + 'Hãy cuộn hoặc dùng màn hình lớn hơn — KHÔNG đo khi ký tự bị cắt.');
+            + `${Math.round(availW)}×${Math.round(availH)} px. Kích thước góc được giữ nguyên — `
+            + 'cuộn DỌC hoặc dùng màn hình rộng hơn, KHÔNG đo khi ký tự bị cắt.');
           warn.dataset.overflow = overflowW && overflowH ? 'both' : (overflowW ? 'width' : 'height');
         } else {
           warn.dataset.overflow = '';
@@ -841,6 +894,7 @@ function createVaChart(config) {
       if (!this._rows.length) this._generateRows();
 
       this._assetErrors = [];
+      this._rowFit = null;
       const keys = this._keysForView();
       await this._ensureAssets(keys, this._optotype);
       if (token !== this._renderToken) return;
@@ -861,7 +915,7 @@ function createVaChart(config) {
       board.innerHTML = `
         <div class="va-chart-root">
           ${this._buildInfoPanel()}
-          <div class="va-chart-warning" data-test="va-chart-warning" role="alert" hidden></div>
+          <div class="va-chart-warning vt-hud__warning" data-test="va-chart-warning" role="alert" hidden></div>
           <div class="va-chart-stage" data-test="va-chart-stage">${chartHtml}</div>
           ${this._buildToolbar()}
         </div>`;
@@ -941,10 +995,17 @@ function createVaChart(config) {
       if (this._delegatesBound) return;
       this._delegatesBound = true;
 
-      // Đổi kích thước cửa sổ → tính lại cảnh báo tràn (không đổi kích thước
-      // optotype). Chỉ instance đang mở mới cập nhật để không ghi đè nhau.
+      // Đổi kích thước cửa sổ → tính lại _fitCount và vẽ lại hàng hiện tại
+      // (debounce), không chỉ cập nhật cảnh báo. Chỉ instance đang mở.
+      let resizeTimer = null;
       window.addEventListener('resize', () => {
-        if (this._isActive()) this._refreshWarning();
+        if (!this._isActive()) return;
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          if (!this._isActive()) return;
+          if (this._layout === DISPLAY_MODE.ROW) this.render(this._currentStep());
+          else this._refreshWarning();
+        }, 150);
       });
 
       board.addEventListener('click', (e) => {
