@@ -143,7 +143,7 @@
 .vt-btn--primary {
   background: var(--vt-primary, #2563eb);
   border-color: var(--vt-primary, #2563eb);
-  color: #ffffff;
+  color: var(--vt-on-primary, #ffffff);
 }
 
 .vt-btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -151,11 +151,13 @@
   border-color: var(--vt-primary-hover, #1d4ed8);
 }
 
-/* Lưu vào hồ sơ EMR — duy nhất 1 màu xanh lá */
+/* Lưu vào hồ sơ EMR — duy nhất 1 màu xanh lá.
+   Nền dùng sắc đậm hơn (--vt-success-strong) để chữ trắng đạt WCAG AA ≥4.5:1
+   (đo 10/12/2026: 7.68:1; sắc #059669 cũ chỉ 3.77:1). */
 .vt-btn--save {
-  background: var(--vt-success, #059669);
-  border-color: var(--vt-success, #059669);
-  color: #ffffff;
+  background: var(--vt-success-strong, #065f46);
+  border-color: var(--vt-success-strong, #065f46);
+  color: var(--vt-on-primary, #ffffff);
 }
 
 .vt-btn--save:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -165,9 +167,9 @@
 
 /* Trạng thái đã lưu: teal + dấu ✓ do helper gắn nhãn */
 .vt-btn--save.is-saved {
-  background: var(--vt-teal, #0d9488);
-  border-color: var(--vt-teal, #0d9488);
-  color: #ffffff;
+  background: var(--vt-teal-hover, #0f766e);
+  border-color: var(--vt-teal-hover, #0f766e);
+  color: var(--vt-on-primary, #ffffff);
 }
 
 /* Thao tác phụ: Đổi chữ / Hoàn tác / Ẩn HUD / Xuất file / Làm lại */
@@ -197,7 +199,7 @@
 .vt-btn--danger {
   background: var(--vt-danger, #dc2626);
   border-color: var(--vt-danger, #dc2626);
-  color: #ffffff;
+  color: var(--vt-on-primary, #ffffff);
 }
 
 .vt-btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -252,7 +254,7 @@
 .vt-segmented > button[aria-pressed="true"],
 .vt-segmented > button.is-active {
   background: var(--vt-primary, #2563eb);
-  color: #ffffff;
+  color: var(--vt-on-primary, #ffffff);
 }
 
 .vt-segmented > button:focus-visible {
@@ -539,7 +541,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--vt-gap-xs, 6px);
-  padding: 2px var(--vt-gap-sm, 8px);
+  padding: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
   border: 1px solid var(--vt-border, #e2e8f0);
   border-radius: 999px;
   background: var(--vt-surface-muted, #f8fafc);
@@ -736,7 +738,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--vt-gap-xs, 6px);
 }
 
 .etdrs-hud .vt-segmented {

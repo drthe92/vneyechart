@@ -51,6 +51,7 @@
   --vt-primary-soft: #eff6ff;
   --vt-success: var(--exam-success, #059669);
   --vt-success-hover: #047857;
+  --vt-success-strong: #065f46;
   --vt-success-soft: #ecfdf5;
   --vt-teal: var(--exam-teal, #0d9488);
   --vt-teal-hover: #0f766e;
