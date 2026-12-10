@@ -66,6 +66,17 @@ const ROTATION_ANGLE = { right: 0, left: 180, up: 270, down: 90 };
  * (Hamm et al. 2018b), trong khi khung Sloan 5×5 tương đương 5'. Vì vậy
  * cùng một LogMAR, TAO phải được vẽ lớn hơn Sloan 7.6/5 lần — không gắn
  * thô chiều cao viewBox 41.14 thành 5'.
+ *
+ * ĐỪNG "sửa" hệ số về 1.00 (khớp chiều cao khung Sloan):
+ *  (a) Thang LogMAR đo CHI TIẾT TỚI HẠN (MAR) = bề dày nét, không phải chiều
+ *      cao khung; nét TAO mảnh 1:8.2 khung (Sloan 1:5) nên phải phóng khung.
+ *  (b) K=1.52 → nét ≈ 0.61 × 1.52 = 0.92 MAR, gần 1 MAR của Sloan.
+ *  (c) Đã kiểm chứng: Hamm 2018b (PMID 30575072) trên 121 trẻ 5–12 tuổi,
+ *      lệch ±0.14 logMAR so với EVA/Sloan — trong sai số lặp lại của EVA.
+ *  (d) K=1.00 → nét chỉ 0.61 MAR, Auckland khó hơn Sloan ~0.18 logMAR
+ *      (gần 2 dòng) — ĐÃ BỊ BÁC sau phân tích, giữ nguyên 1.52.
+ *  K=1.646 (41.14/25) mới đúng nét 1.00 MAR — chênh 0.035 logMAR, không
+ *  có ý nghĩa lâm sàng nên không đổi.
  */
 const TAO_REGULAR_FRAME_ARCMIN = 7.6;
 const SLOAN_FRAME_ARCMIN = 5;

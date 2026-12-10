@@ -85,6 +85,26 @@
 <p style="font-size:13px;color:#6b7280;">*Letter Score = tổng số chữ đúng tương ứng khi đọc đủ 5 chữ của dòng đó (tính từ mốc 1,10).</p>
 <p><strong>Bẫy thường gặp:</strong> chấm theo “dòng cuối đọc được” thay vì từng chữ; bỏ sót chữ đúng trên dòng dừng; đổi khoảng cách nhưng không quy đổi; ánh sáng phòng thay đổi giữa hai lần đo; để bệnh nhân học thuộc thứ tự chữ; dùng bảng in lệch tỷ lệ trên màn hình chưa hiệu chuẩn.</p>
 
+<p><strong>Vì sao hình Auckland to hơn chữ Sloan ở cùng một dòng?</strong> Cùng một mức LogMAR nhưng hình Auckland được vẽ lớn hơn chữ Sloan khoảng <strong>52%</strong> là <strong>có chủ ý</strong>, không phải lỗi hiển thị. Thang LogMAR chuẩn hóa theo <strong>chi tiết tới hạn</strong> (bề dày nét = 1 MAR ở mức 0,00), không theo chiều cao khung: chữ Sloan có khung 5′ và nét 1′ (tỉ lệ nét/khung 1:5), còn hình Auckland vẽ bằng một nét liền mảnh với tỉ lệ nét/khung <strong>1:8,2</strong>. Vì vậy phải phóng khung Auckland lên <strong>7,6′</strong> thì bề dày nét mới đạt ~1 MAR, tương đương nét chữ Sloan. Nếu khớp chiều cao khung cho bằng nhau (hệ số 1,00) thì nét Auckland chỉ còn 0,61 MAR, khiến bài đo khó hơn Sloan gần 2 dòng — vì thế hệ số này <strong>không</strong> được dùng.</p>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+    <thead>
+        <tr style="background:#f1f5f9;">
+            <th style="border:1px solid #cbd5e1;padding:7px;">Hệ số K</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Góc khung ở 0,00 LogMAR</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Bề dày nét</th>
+            <th style="border:1px solid #cbd5e1;padding:7px;">Ý nghĩa</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">5,00′</td><td style="border:1px solid #cbd5e1;padding:7px;">0,61 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Khó hơn Sloan ~0,18 logMAR (~2 dòng) — không dùng</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,52 (đang dùng)</td><td style="border:1px solid #cbd5e1;padding:7px;">7,60′</td><td style="border:1px solid #cbd5e1;padding:7px;">0,92 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Hiệu chuẩn của tác giả bộ hình (OpenOptotypes), gần nét Sloan</td></tr>
+        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,646 (lý thuyết)</td><td style="border:1px solid #cbd5e1;padding:7px;">8,23′</td><td style="border:1px solid #cbd5e1;padding:7px;">1,00 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Khớp nét đúng chuẩn, chỉ chênh 0,035 logMAR — không ý nghĩa lâm sàng</td></tr>
+    </tbody>
+</table>
+</div>
+<p style="font-size:13px;color:#6b7280;">Kiểm chứng trên 121 trẻ 5–12 tuổi: thị lực đo bằng Auckland tương đương bảng điện tử EVA/Sloan, độ lệch ±0,14 logMAR — trong sai số lặp lại của chính EVA (Hamm et al. 2018b — <a href="https://pubmed.ncbi.nlm.nih.gov/30575072/" target="_blank" rel="noopener">PubMed 30575072</a>). Thiết kế bộ hình: Hamm et al. 2018a, J Vis 18(3):13 — <a href="https://pubmed.ncbi.nlm.nih.gov/29677328/" target="_blank" rel="noopener">PubMed 29677328</a>. Khi so sánh Auckland với các bộ ký tự khác, đọc theo <strong>giá trị LogMAR</strong>, không so trực tiếp chiều cao hình.</p>
+
 <h2>6. Quy tắc dừng, forced-choice và độ tin cậy</h2>
 <ul>
     <li><strong>Forced-choice:</strong> bệnh nhân buộc phải chọn một chữ trong bộ 10 chữ Sloan ở mỗi lần trình bày; không cho “không biết” nếu vẫn còn khả năng phân biệt. Không gợi ý, không đọc mẫu chữ sắp hỏi.</li>
