@@ -483,6 +483,14 @@ class UniversalInput {
     // Kiểm tra suspend - bỏ qua nếu đang bị tạm dừng
     if (this.isSuspended) return;
 
+    // Modal/sidebar đang mở: con lăn thuộc về nội dung đó (cuộn modal, chỉnh
+    // slider hiệu chuẩn…), KHÔNG rò thành NEXT/PREV cho bài test phía sau và
+    // KHÔNG chặn scroll của modal.
+    const t = e.target;
+    const inModal = !!(t && typeof t.closest === 'function' &&
+      t.closest('.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, #sidebar'));
+    if (inModal) return;
+
     if (e.deltaY > 0) {
       this._emit('NEXT', { source: 'wheel', deltaY: e.deltaY });
     } else if (e.deltaY < 0) {

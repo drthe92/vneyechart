@@ -1033,7 +1033,7 @@ function setupSidebar() {
     updateDistanceIndicator();
   }
 
-  // Persistent bottom-left toggle button — click to show/hide menu
+  // Persistent top-left toggle button — click to show/hide menu
   const toggleBtn = document.getElementById('menu-toggle-btn');
   if (toggleBtn) {
     toggleBtn.addEventListener('click', (e) => {
@@ -1818,19 +1818,10 @@ function setupSidebar() {
     }
   });
 
-  // Mouse: hover bottom-left corner to reveal menu
-  document.addEventListener('mousemove', (e) => {
-    const sidebar = document.getElementById('sidebar');
-    if (!sidebar) return;
-    // Show sidebar when mouse enters bottom-left 120x120px corner
-    if (e.clientX < 120 && e.clientY > window.innerHeight - 120) {
-      sidebar.classList.remove('sidebar-hidden');
-      // [FIX REMOTE CHẾT PHÍM] Đồng bộ cờ để menu sở hữu phím điều hướng
-      // ngay khi hiện (trước đây thiếu → phím kẹt nửa menu nửa test).
-      if (universalInput) universalInput.enableModuleSwitching();
-      updateDistanceIndicator();
-    }
-  });
+  // Mouse: KHÔNG tự mở menu khi rê chuột. Trước đây vùng 120×120 góc dưới-trái
+  // tự bật sidebar → bác sĩ thao tác HUD dưới dễ mở menu nhầm. Menu nay chỉ mở
+  // bằng nút #menu-toggle-btn (góc trên-trái), phím ~/`, Home, ContextMenu
+  // hoặc nút chuột phụ.
 
   // ---- Fullscreen toggle button (top-right of sidebar header) ----
   const fsBtn = document.getElementById('fullscreen-btn');

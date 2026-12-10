@@ -3324,7 +3324,7 @@ async function dismissCalibrationGate(page) {
       rowGlyphBottom <= row390.stage.bottom + 1,
       `glyphTop=${Math.round(rowGlyphTop)} >= stageTop=${Math.round(row390.stage.top)}, glyphBottom=${Math.round(rowGlyphBottom)} <= stageBottom=${Math.round(row390.stage.bottom)}`);
 
-    // 4) 390×844: nút menu góc dưới-trái hiển thị đầy đủ, không đè toolbar.
+    // 4) 390×844: nút menu (góc trên-trái) hiển thị đầy đủ, không đè toolbar.
     const menu390 = await page.evaluate(() => {
       const m = document.getElementById('menu-toggle-btn')?.getBoundingClientRect();
       const tb = document.querySelector('[data-test="va-chart-toolbar"]')?.getBoundingClientRect();
@@ -3333,7 +3333,7 @@ async function dismissCalibrationGate(page) {
         : false;
       return m ? { top: m.top, bottom: m.bottom, left: m.left, right: m.right, w: m.width, h: m.height, overlap, vw: innerWidth, vh: innerHeight } : null;
     });
-    check('v2: 390×844 nút menu dưới-trái đầy đủ trong viewport, không đè toolbar',
+    check('v2: 390×844 nút menu (trên-trái) đầy đủ trong viewport, không đè toolbar',
       !!menu390 && menu390.left >= 0 && menu390.top >= 0 &&
       menu390.right <= menu390.vw + 1 && menu390.bottom <= menu390.vh + 1 &&
       menu390.w >= 44 && menu390.h >= 44 && !menu390.overlap,
@@ -7043,6 +7043,275 @@ async function dismissCalibrationGate(page) {
     // Trả về trạng thái nền để artifact ui-smoke cuối không dính sidebar mở.
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.evaluate(() => document.getElementById('sidebar').classList.add('sidebar-hidden'));
+    await page.waitForTimeout(400);
+
+    // ================================================================
+    // BƯỚC 1 (Mục 3 + Mục 4) — nút menu góc trên-trái; không tự mở menu
+    // khi rê chuột góc dưới-trái; con lăn hiệu chuẩn không rò xuống bài test.
+    // ================================================================
+    const menuRect = () => page.evaluate(() => {
+      const b = document.getElementById('menu-toggle-btn');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      const cs = getComputedStyle(b);
+      const svg = b.querySelector('svg');
+      return {
+        top: r.top, left: r.left, w: r.width, h: r.height,
+        opacity: parseFloat(cs.opacity),
+        radius: parseFloat(cs.borderTopLeftRadius),
+        icon: svg ? svg.getBoundingClientRect().width : 0,
+      };
+    });
+
+    // Đo chồng chéo nút menu với các phần tử chrome đang hiện ở viewport.
+    // .pwa-offline-badge chỉ có trong DOM khi offline → tạo tạm để đo vị trí CSS.
+    const menuOverlaps = () => page.evaluate(() => {
+      const b = document.getElementById('menu-toggle-btn');
+      if (!b) return null;
+      const br = b.getBoundingClientRect();
+      const hit = (r) => !(r.right <= br.left || br.right <= r.left || r.bottom <= br.top || br.bottom <= r.top);
+      const rect = (r) => [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+      const probe = (sel, force) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const prev = el.style.display;
+        if (force && getComputedStyle(el).display === 'none') el.style.display = 'block';
+        const r = el.getBoundingClientRect();
+        if (force) el.style.display = prev;
+        if (!r.width || !r.height) return null;
+        return { overlap: hit(r), rect: rect(r) };
+      };
+      const out = {
+        etdrsHud: probe('#etdrs-hud'),
+        vaChartHud: probe('.va-chart-hud'),
+        autoHud: probe('.vt-hud--auto'),
+        chip: probe('#distance-indicator', true),
+      };
+      let badge = document.querySelector('.pwa-offline-badge');
+      let temp = false;
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.className = 'pwa-offline-badge';
+        badge.textContent = 'Offline';
+        document.body.appendChild(badge);
+        temp = true;
+      }
+      const bdr = badge.getBoundingClientRect();
+      out.badge = { overlap: hit(bdr), rect: rect(bdr) };
+      if (temp) badge.remove();
+      return out;
+    });
+
+    // (1) Vị trí/kích thước/độ mờ nút menu ở desktop.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    // Artifact chụp ở preset hiển thị mặc định (Standard) — tránh dính preset
+    // "Tương phản cao" còn sót từ flow trước làm ảnh bị bạc màu.
+    await page.evaluate(() => {
+      if (window.__displayManager && window.__displayManager.applyPreset) {
+        window.__displayManager.applyPreset('standard');
+      }
+    });
+    await page.evaluate(() => document.getElementById('sidebar').classList.add('sidebar-hidden'));
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(700);
+    const menu1920 = await menuRect();
+    check('BƯỚC 1 Mục 3: #menu-toggle-btn ở góc trên-trái 44×44, icon 24px, mờ ≤0.25 khi nghỉ',
+      !!menu1920 && menu1920.top <= 16 && menu1920.left <= 16 &&
+      Math.abs(menu1920.w - 44) <= 1 && Math.abs(menu1920.h - 44) <= 1 &&
+      Math.abs(menu1920.icon - 24) <= 1 && menu1920.opacity <= 0.25,
+      menu1920 ? `top=${menu1920.top.toFixed(0)}, left=${menu1920.left.toFixed(0)}, ` +
+        `${menu1920.w.toFixed(0)}×${menu1920.h.toFixed(0)}, icon=${menu1920.icon.toFixed(0)}px, ` +
+        `opacity=${menu1920.opacity}, radius=${menu1920.radius}` : 'no button');
+
+    // (2) Rê chuột góc dưới-trái KHÔNG được tự mở menu.
+    await page.mouse.move(20, 1060);
+    await page.waitForTimeout(150);
+    await page.mouse.move(30, 1070);
+    await page.waitForTimeout(300);
+    const sidebarAfterHover = await page.evaluate(() => ({
+      hidden: document.getElementById('sidebar').classList.contains('sidebar-hidden'),
+      width: document.getElementById('sidebar').getBoundingClientRect().width,
+    }));
+    check('BƯỚC 1 Mục 3: rê chuột góc dưới-trái KHÔNG tự mở menu (#sidebar vẫn đóng)',
+      sidebarAfterHover.hidden && sidebarAfterHover.width === 0,
+      `hidden=${sidebarAfterHover.hidden}, width=${sidebarAfterHover.width}`);
+
+    const overlap1920Etdrs = await menuOverlaps();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'menu-toggle-topleft-1920.png') });
+
+    // 390×844: nút menu không đè HUD ETDRS / chip khoảng cách.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    const menuBtn390 = await menuRect();
+    const overlap390Etdrs = await menuOverlaps();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'menu-toggle-topleft-390.png') });
+
+    // .va-chart-hud (bảng hợp nhất) ở 390 rồi 1920.
+    await openTest('far-vision-unified');
+    await page.waitForTimeout(500);
+    const overlap390Va = await menuOverlaps();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(500);
+    const overlap1920Va = await menuOverlaps();
+
+    // .vt-hud--auto (nhóm Auto VA) ở 1920 rồi 390.
+    await openTest('far-vision-auto-distance-va');
+    await page.waitForTimeout(500);
+    const overlap1920Auto = await menuOverlaps();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    const overlap390Auto = await menuOverlaps();
+
+    const overlapGroups = {
+      '1920 ETDRS': overlap1920Etdrs, '390 ETDRS': overlap390Etdrs,
+      '1920 VA': overlap1920Va, '390 VA': overlap390Va,
+      '1920 Auto': overlap1920Auto, '390 Auto': overlap390Auto,
+    };
+    const overlapFails = [];
+    Object.entries(overlapGroups).forEach(([label, group]) => {
+      if (!group) { overlapFails.push(`${label}:no-dom`); return; }
+      Object.entries(group).forEach(([key, val]) => {
+        if (val && val.overlap) overlapFails.push(`${label}:${key}`);
+      });
+    });
+    const overlapMeasured = {
+      etdrs: [overlap1920Etdrs, overlap390Etdrs].filter(Boolean).length,
+      va: [overlap1920Va, overlap390Va].filter(Boolean).length,
+      auto: [overlap1920Auto, overlap390Auto].filter(Boolean).length,
+    };
+    check('BƯỚC 1 Mục 3: nút menu không đè #etdrs-hud / .va-chart-hud / .vt-hud--auto / chip / badge ở 1920 và 390',
+      overlapFails.length === 0 && menuBtn390 && menuBtn390.top <= 16 && menuBtn390.left <= 16 &&
+      Math.abs(menuBtn390.w - 44) <= 1 && Math.abs(menuBtn390.h - 44) <= 1,
+      `${overlapFails.length ? 'chồng=' + overlapFails.join(',') : 'không chồng'} | ` +
+      `đo: etdrs=${overlapMeasured.etdrs}, va=${overlapMeasured.va}, auto=${overlapMeasured.auto} | ` +
+      `390 button=${menuBtn390 ? `${menuBtn390.w.toFixed(0)}×${menuBtn390.h.toFixed(0)}@${menuBtn390.left.toFixed(0)},${menuBtn390.top.toFixed(0)}` : 'no'}`);
+
+    // (4) Cả phím ~ (Shift+`) và ` đều toggle menu.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      document.getElementById('sidebar').classList.add('sidebar-hidden');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+    const menuOpen = () => page.evaluate(() => !document.getElementById('sidebar').classList.contains('sidebar-hidden'));
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(400);
+    const tildeOpened = await menuOpen();
+    const hintOpen = await page.evaluate(() => {
+      const el = document.querySelector('.sidebar-key-hint');
+      const k = document.querySelector('#menu-toggle-btn .menu-toggle-kbd');
+      const r = el ? el.getBoundingClientRect() : null;
+      return {
+        hint: !!el && /~/.test(el.textContent) && !!r && r.width > 0 && r.height > 0,
+        color: el ? getComputedStyle(el).color : '',
+        kbd: !!k && k.textContent.trim() === '~',
+      };
+    });
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(400);
+    const backtickClosed = !(await menuOpen());
+    const hintClosed = await page.evaluate(() => {
+      const el = document.querySelector('.sidebar-key-hint');
+      return !!el && getComputedStyle(el).display === 'none';
+    });
+    check('BƯỚC 1 Mục 3: phím ~ mở menu và phím ` đóng menu (toggle)',
+      tildeOpened && backtickClosed, `~→open=${tildeOpened}, \`→close=${backtickClosed}`);
+    check('BƯỚC 1 Mục 3: có <kbd>~</kbd> trên nút menu + 1 dòng gợi ý chân sidebar khi mở, ẩn khi đóng',
+      hintOpen.kbd && hintOpen.hint && hintClosed,
+      `kbd=${hintOpen.kbd}, hintOpen=${hintOpen.hint}, hintClosed=${hintClosed}, color=${hintOpen.color}`);
+
+    // (5)+(6) Modal hiệu chuẩn trên nền ETDRS: lăn chuột đổi cỡ thẻ theo bước,
+    // stepIndex ETDRS phía sau KHÔNG đổi; đóng modal thì wheel đổi dòng lại.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(400);
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(800);
+    const stepBeforeCc = await page.evaluate(() => window.__state.stepIndex);
+    await page.evaluate(() => document.getElementById('cc-calib-btn').click());
+    await page.waitForTimeout(500);
+    const ccInit = await page.evaluate(() => ({
+      overlay: !!document.querySelector('.cc-modal-overlay'),
+      value: parseFloat(document.getElementById('ccSlider')?.value),
+      instruction: document.querySelector('.cc-instruction')?.textContent || '',
+    }));
+    const wheelOn = (sel, deltaY, shiftKey = false) => page.evaluate(({ sel, deltaY, shiftKey }) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      el.dispatchEvent(new WheelEvent('wheel', {
+        deltaY, deltaMode: 0, shiftKey, bubbles: true, cancelable: true,
+      }));
+      return true;
+    }, { sel, deltaY, shiftKey });
+
+    const readCc = () => page.evaluate(() => {
+      const slider = document.getElementById('ccSlider');
+      const card = document.getElementById('ccCard');
+      return {
+        value: slider ? parseFloat(slider.value) : -1,
+        cardW: card ? card.getBoundingClientRect().width : -1,
+        step: window.__state.stepIndex,
+      };
+    });
+    await wheelOn('#ccSlider', -100);            // cuộn lên → +1 px
+    await page.waitForTimeout(120);
+    const ccUp = await readCc();
+    await wheelOn('#ccSlider', 100);             // cuộn xuống → −1 px
+    await page.waitForTimeout(120);
+    const ccDown = await readCc();
+    await wheelOn('#ccSlider', -60, true);      // Shift + cuộn lên → +5 px
+    await page.waitForTimeout(160);
+    const ccShift = await readCc();
+    await page.screenshot({ path: path.join(ARTIFACTS, 'cc-calib-wheel-1920.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'cc-calib-wheel-390.png') });
+
+    check('BƯỚC 1 Mục 4: lăn chuột trong modal hiệu chuẩn chỉnh +1 / −1 / Shift +5 px, thẻ cập nhật khớp',
+      ccInit.overlay &&
+      Math.abs(ccUp.value - (ccInit.value + 1)) < 0.01 &&
+      Math.abs(ccDown.value - ccInit.value) < 0.01 &&
+      Math.abs(ccShift.value - (ccInit.value + 5)) < 0.01 &&
+      Math.abs(ccShift.cardW - ccShift.value) <= 1.5,
+      `init=${ccInit.value}, up=${ccUp.value}, down=${ccDown.value}, shift=${ccShift.value}, ` +
+      `cardW=${ccShift.cardW.toFixed(1)}`);
+    check('BƯỚC 1 Mục 4: lăn chuột trong modal KHÔNG rò NEXT/PREV (stepIndex ETDRS giữ nguyên)',
+      ccUp.step === stepBeforeCc && ccDown.step === stepBeforeCc && ccShift.step === stepBeforeCc,
+      `step ${stepBeforeCc} → ${ccUp.step}/${ccDown.step}/${ccShift.step}`);
+    check('BƯỚC 1 Mục 4: .cc-instruction có hướng dẫn cuộn chuột (Shift chỉnh nhanh)',
+      /cuộn/i.test(ccInit.instruction) && /chuột/i.test(ccInit.instruction) && /Shift/i.test(ccInit.instruction),
+      ccInit.instruction.replace(/\s+/g, ' ').slice(0, 120));
+
+    // Đóng modal (nút X trong modal) rồi lăn chuột trên ETDRS → đổi dòng bình thường.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.querySelector('.cc-modal-close')?.click());
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+      if (window.__calibrator && window.__calibrator.reloadFromStorage) window.__calibrator.reloadFromStorage();
+    });
+    await page.waitForTimeout(500); // > throttle wheel 250ms của UniversalInput
+    const stepClosedBefore = await page.evaluate(() => window.__state.stepIndex);
+    await page.mouse.move(960, 620);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(600);
+    const stepClosedAfter = await page.evaluate(() => window.__state.stepIndex);
+    const windowRect = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    const winRect = 960 <= windowRect.w && 620 <= windowRect.h;
+    check('BƯỚC 1 Mục 4: đóng modal → lăn chuột trên ETDRS đổi dòng bình thường (không rò listener)',
+      winRect && stepClosedAfter > stepClosedBefore,
+      `step ${stepClosedBefore} → ${stepClosedAfter}, pointer=${winRect}`);
+
+    // Trả lại trạng thái nền cho artifact ui-smoke cuối.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.evaluate(() => {
+      document.getElementById('sidebar').classList.add('sidebar-hidden');
+      document.querySelectorAll('.cc-modal-overlay').forEach((el) => el.remove());
+      window.__getTestModule('far-vision-auto-distance-va').render(0);
+    });
     await page.waitForTimeout(400);
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });

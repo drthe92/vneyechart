@@ -424,51 +424,77 @@ button {
 }
 
 /* ============================================================
-   PERSISTENT MENU TOGGLE BUTTON (bottom-left corner)
+   PERSISTENT MENU TOGGLE BUTTON (top-left corner)
    Always visible so technician can re-open menu from 4m away.
+   Góc trên-trái để vùng HUD/thao tác phía dưới không mở menu nhầm.
    ============================================================ */
 #menu-toggle-btn {
   position: fixed;
-  left: 0;
-  bottom: 0;
-  width: 90px;
-  height: 90px;
+  top: 8px;
+  left: 8px;
+  bottom: auto;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--sidebar-bg);
-  color: var(--sidebar-text);
+  /* Nền sáng + icon đen khi nghỉ: ở opacity 0.22 vẫn thấy dấu hamburger
+     (kể cả khi preset "Tương phản cao" đang bật trên #app). */
+  background: rgba(0, 0, 0, 0.06);
+  color: #000;
   border: none;
-  border-top-right-radius: 18px;
+  border-radius: 10px;
   cursor: pointer;
   z-index: var(--z-menu-toggle);  /* Đợt 1: 70 > sidebar 60, luôn bấm được */
-  transition: background 0.2s, color 0.2s, transform 0.2s;
-  opacity: 0.35;          /* subtle when idle, not distracting during tests */
+  transition: background 0.2s, color 0.2s, transform 0.2s, opacity 0.2s;
+  opacity: 0.22;          /* subtle when idle, not distracting during tests */
 }
 #menu-toggle-btn:hover,
 #menu-toggle-btn:focus {
   background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
-  opacity: 1;
-  transform: scale(1.05);
+  opacity: 0.95;
 }
 #menu-toggle-btn svg {
-  width: 48px !important;
-  height: 48px !important;
+  width: 24px;
+  height: 24px;
+}
+/* Gợi ý phím ~ ngay trên nút menu (không chắn click) */
+#menu-toggle-btn .menu-toggle-kbd {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.14);
+  color: inherit;
+  font: 600 9px/1.2 var(--font-mono, ui-monospace, monospace);
+  pointer-events: none;
 }
 /* When sidebar is visible, hide the toggle button (menu itself covers it) */
 #sidebar:not(.sidebar-hidden) ~ #menu-toggle-btn {
   display: none;
 }
-/* Bottom-left hover hot-zone (invisible trigger area) */
-#menu-hotzone {
-  position: fixed;
-  left: 0;
-  bottom: 0;
-  width: 120px;
-  height: 120px;
-  z-index: 55;
-  pointer-events: none;   /* lets clicks fall through to toggle button */
+
+/* Gợi ý phím ~ ở chân sidebar — ẩn cùng sidebar */
+.sidebar-key-hint {
+  margin: auto 16px 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--vt-dark-muted);
+}
+.sidebar-key-hint kbd {
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 600 0.75rem/1.2 var(--font-mono, ui-monospace, monospace);
+}
+#sidebar.sidebar-hidden .sidebar-key-hint {
+  display: none;
 }
 
 .sub-item svg {
@@ -1109,7 +1135,7 @@ button {
 .pwa-offline-badge {
   position: fixed;
   top: 12px;
-  left: 12px;
+  left: 60px;
   z-index: var(--z-shell-chrome); /* Đợt 1: 40 */
   pointer-events: none;
   background: rgba(220, 38, 38, 0.82);
@@ -1129,7 +1155,7 @@ button {
 @media (max-width: 600px) {
   .pwa-offline-badge {
     top: 8px;
-    left: 8px;
+    left: 60px;
     font-size: 10px;
   }
 }
@@ -1201,14 +1227,6 @@ button {
     width: 32px !important;
     height: 32px !important;
     min-width: 32px !important;
-  }
-  #menu-toggle-btn {
-    width: 72px;
-    height: 72px;
-  }
-  #menu-toggle-btn svg {
-    width: 40px !important;
-    height: 40px !important;
   }
 }
 
@@ -2931,7 +2949,7 @@ button {
 
 @media (max-width: 768px) {
   #display-board.va-chart-active {
-    padding-bottom: 96px;
+    padding-bottom: 12px;
     overflow-x: hidden;
     overflow-y: auto;
     justify-content: flex-start;
@@ -3079,7 +3097,7 @@ button {
 /* ---------- ≤768: HUD 2 dòng, toolbar lưới 5 cột = 3 hàng cố định ---------- */
 @media (max-width: 768px) {
   #display-board.va-chart-active {
-    padding: 10px 10px 84px;
+    padding: 10px 10px 12px;
     overflow: hidden;
     justify-content: flex-start;
   }
@@ -3089,7 +3107,7 @@ button {
     align-items: stretch;
     gap: 3px;
     width: 100%;
-    margin-top: 38px;   /* chừa chip "Đo tại: X m" ở góc trên-phải */
+    margin-top: 52px;   /* chừa nút menu 44×44 (trái) + chip "Đo tại: X m" (phải) */
     padding: 5px 8px;
     border-radius: 10px;
   }
@@ -3137,22 +3155,6 @@ button {
     line-height: 1.15;
     white-space: normal;
     text-align: center;
-  }
-}
-
-/* ---------- Nút menu góc dưới-trái: thụt vào để không bị cắt mép dưới ---------- */
-@media (max-width: 768px) {
-  #display-board.va-chart-active {
-    padding: 10px 10px 84px;
-    overflow: hidden;
-  }
-
-  #menu-toggle-btn {
-    left: 8px;
-    bottom: 8px;
-    width: 72px;
-    height: 72px;
-    border-radius: 16px;
   }
 }
 

@@ -317,18 +317,20 @@
        <!-- Menu Workspace 2: Therapeutic (Huấn luyện thị giác) -->
        <nav id="menu-therapeutic" style="display: none;">
        </nav>
+
+       <!-- Gợi ý phím tắt ở chân sidebar — chỉ thấy khi menu đang mở -->
+       <p class="sidebar-key-hint">Nhấn phím <kbd>~</kbd> để mở / đóng nhanh Menu</p>
     </aside>
 
-    <!-- Persistent menu toggle button (bottom-left corner) -->
-    <button id="menu-toggle-btn" aria-label="Hiện/ẩn menu" title="Hiện/ẩn menu (Tab / nút Forward / góc dưới-trái)">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Persistent menu toggle button (top-left corner) -->
+    <button id="menu-toggle-btn" aria-label="Hiện/ẩn menu" title="Hiện/ẩn menu (phím ~ / ` / nút chuột phụ)">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="3" y1="12" x2="21" y2="12"></line>
         <line x1="3" y1="6" x2="21" y2="6"></line>
         <line x1="3" y1="18" x2="21" y2="18"></line>
       </svg>
+      <kbd class="menu-toggle-kbd" aria-hidden="true">~</kbd>
     </button>
-    <!-- Invisible bottom-left hover hot-zone -->
-    <div id="menu-hotzone"></div>
 
     <!-- ===== MAIN DISPLAY AREA WITH WORKSPACE CONTAINERS ===== -->
     <main id="main-area">

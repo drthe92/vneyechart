@@ -37,6 +37,10 @@ class CreditCardCalibrator {
     this._overlay = null;
     this._pxPerMm = 0;
     this._boundKeydown = this._onKeydown.bind(this);
+    this._boundWheel = this._onWheel.bind(this);
+    this._wheelAcc = 0;          // tích lũy deltaY cho trackpad
+    this._saveTimer = null;      // debounce _saveAndSync khi lăn liên tục
+    this._pendingSavePx = 0;
 
     // Tự khôi phục nếu đã từng hiệu chuẩn
     try {
@@ -79,7 +83,7 @@ class CreditCardCalibrator {
         </div>
         <p class="cc-instruction">
           1. Đặt thẻ tín dụng/CCCD chuẩn (85.6 mm) lên màn hình.<br/>
-          2. Dùng thanh trượt, nút bấm [ - ] [ + ] hoặc <b>phím mũi tên (⬅ / ➡)</b> để khung viền ảo khớp chính xác với mép thẻ.<br/>
+          2. Dùng thanh trượt, nút bấm [ - ] [ + ], <b>phím mũi tên (⬅ / ➡)</b> hoặc <b>lăn con lăn chuột</b> (cuộn lên = to, cuộn xuống = nhỏ; giữ <b>Shift</b> để chỉnh nhanh 5 px mỗi nấc) để khung viền ảo khớp chính xác với mép thẻ.<br/>
         </p>
         <div class="cc-stage" style="padding: 20px 0; display: flex; justify-content: center;">
           <div class="cc-card" id="ccCard" style="border: 2px solid #e74c3c; background: rgba(231, 76, 60, 0.1); box-sizing: border-box; display: flex; align-items: center; justify-content: center;">
@@ -144,6 +148,10 @@ class CreditCardCalibrator {
     // "Yêu cầu hiệu chuẩn" oan dù người dùng đã bấm hoàn tất.
     box.querySelector('.cc-btn-confirm')
       .addEventListener('click', () => this._confirmAndClose(slider));
+
+    // Con lăn chuột chỉnh cỡ thẻ (không để rò NEXT/PREV xuống bài test sau).
+    this._box = box;
+    box.addEventListener('wheel', this._boundWheel, { passive: false });
 
     document.addEventListener('keydown', this._boundKeydown);
   }
@@ -216,11 +224,85 @@ class CreditCardCalibrator {
   hideModal(reason = 'cancel') {
     if (!this._overlay) return;
     document.removeEventListener('keydown', this._boundKeydown);
+    if (this._box) this._box.removeEventListener('wheel', this._boundWheel);
+    this._box = null;
+    // Lưu nốt thay đổi còn trong debounce trước khi đóng.
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+      if (this._pendingSavePx > 0) this._saveAndSync(this._pendingSavePx);
+    }
+    this._pendingSavePx = 0;
+    this._wheelAcc = 0;
     this._overlay.remove();
     this._overlay = null;
     if (typeof this.onClose === 'function') {
       try { this.onClose(reason); } catch (e) { console.warn('[CC] onClose error:', e); }
     }
+  }
+
+  /**
+   * Con lăn chuột trong modal hiệu chuẩn: cuộn lên = to (+), cuộn xuống = nhỏ (−).
+   * Bước 1 px mỗi nấc, giữ Shift = 5 px. Trackpad tích lũy deltaY, đủ 30 mới
+   * bước 1 nấc; chuột rời (|deltaY| ≥ 50 hoặc deltaMode theo dòng) bước ngay.
+   * Bỏ qua Ctrl/Cmd để không đụng zoom trình duyệt.
+   * @param {WheelEvent} e
+   * @private
+   */
+  _onWheel(e) {
+    if (!this._overlay) return;
+    if (e.ctrlKey || e.metaKey) return; // nhường zoom trình duyệt
+    const delta = e.deltaY;
+    if (!delta) return;
+
+    const box = this._overlay.querySelector('.cc-modal-box');
+    const t = e.target;
+    const inControl = !!(t && typeof t.closest === 'function' &&
+      t.closest('.cc-stage, .cc-slider-container'));
+    // Modal dài (mobile) vẫn cuộn dọc được: ngoài vùng thẻ/slider thì nhường
+    // cho trình duyệt cuộn modal thay vì đổi cỡ thẻ.
+    if (!inControl && box && box.scrollHeight > box.clientHeight + 1) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const perNotch = e.shiftKey ? 5 : 1;
+    let stepPx = 0;
+    if (Math.abs(delta) >= 50 || e.deltaMode === 1) {
+      stepPx = delta < 0 ? perNotch : -perNotch;
+      this._wheelAcc = 0;
+    } else {
+      this._wheelAcc += delta;
+      if (Math.abs(this._wheelAcc) >= 30) {
+        stepPx = this._wheelAcc < 0 ? perNotch : -perNotch;
+        this._wheelAcc = 0;
+      }
+    }
+    if (!stepPx) return;
+
+    const slider = this._overlay.querySelector('#ccSlider');
+    const card = this._overlay.querySelector('#ccCard');
+    const readout = this._overlay.querySelector('#ccReadout');
+    if (!slider || !card || !readout) return;
+
+    const min = parseFloat(slider.min);
+    const max = parseFloat(slider.max);
+    const next = Math.min(max, Math.max(min, parseFloat(slider.value) + stepPx));
+    slider.value = String(next);
+    this._applySize(card, next, readout);
+    this._scheduleSave(next);
+  }
+
+  /** Debounce lưu ~120ms để cuộn liên tục không ghi localStorage liên tục. */
+  _scheduleSave(pxWidth) {
+    this._pendingSavePx = pxWidth;
+    if (this._saveTimer) clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      const px = this._pendingSavePx;
+      this._pendingSavePx = 0;
+      if (px > 0) this._saveAndSync(px);
+    }, 120);
   }
 
   _onKeydown(e) {

@@ -436,10 +436,10 @@
     border-top: 1px solid var(--vt-border, #e2e8f0);
   }
 
-  /* Chừa đáy cho #menu-toggle-btn */
+  /* Nút menu đã lên góc trên-trái — chỉ chừa đáy gọn, không còn 84px */
   .vt-shell--vertical,
   .vt-shell--split {
-    padding-bottom: 84px;
+    padding-bottom: 12px;
   }
 
   .vt-hud {
@@ -464,7 +464,7 @@
   }
 
   .vt-result-page {
-    padding: 12px 12px 84px;
+    padding: 12px;
   }
 
   .vt-result-page__metrics {
@@ -564,6 +564,21 @@
   gap: var(--vt-gap-sm, 8px);
   justify-content: flex-start;
   overflow-x: auto;
+}
+
+/* Nút menu 44×44 ở góc trên-trái (8 + 44 = 52px):
+   - desktop: chỉ chừa lề trái cho HUD căn trái (KHÔNG áp lên HUD căn giữa);
+   - ≤900: đẩy HUD xuống dưới nút menu + chip khoảng cách góc phải. */
+@media (min-width: 901px) {
+  .vt-hud--auto {
+    padding-left: 64px;
+  }
+}
+
+@media (max-width: 900px) {
+  .vt-hud--auto {
+    margin-top: 52px;
+  }
 }
 
 .vt-hud--auto .vt-hud__title {
@@ -716,6 +731,15 @@
 #etdrs-hud {
   justify-content: center;
   gap: var(--vt-gap-md, 12px);
+}
+
+/* Nút menu 44×44 ở góc trên-trái (8..52px): HUD ETDRS là dải căn giữa
+   full-width, nên thu hẹp ĐỐI XỨNG hai bên để nút không đè mép trái HUD
+   mà tâm HUD vẫn giữ nguyên (không dùng padding-left một phía). */
+@media (min-width: 901px) {
+  #etdrs-hud {
+    margin-inline: 40px;
+  }
 }
 
 .etdrs-hud__title {
@@ -873,11 +897,12 @@
   width: 100%;
 }
 
-/* Chừa khoảng an toàn cho chip #distance-indicator ở góc trên-phải (mobile).
-   Viết ở ≤900 trước để HUD không bao giờ nằm dưới chip khi header co lại. */
+/* Chừa khoảng an toàn cho nút menu góc trên-trái + chip #distance-indicator
+   ở góc trên-phải (mobile). Viết ở ≤900 trước để HUD không bao giờ nằm dưới
+   chip hoặc dưới nút menu khi header co lại. */
 @media (max-width: 900px) {
   #etdrs-hud {
-    margin-top: 38px;
+    margin-top: 52px;
   }
 }
 
