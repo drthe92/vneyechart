@@ -1172,11 +1172,70 @@ button {
   text-overflow: ellipsis;
 }
 
+/* ------------------------------------------------------------------
+   PWA NETWORK PILL — nâng cấp #pwa-offline-badge (plan PWA §3.2)
+   4 trạng thái: offline (hổ phách tối) · syncing (xanh dương) ·
+   pending/failed (đỏ cam) · online bình thường → gỡ khỏi DOM.
+   Vẫn kế thừa vị trí/z-index của .pwa-offline-badge: góc trên-trái,
+   z-index 40 < sidebar 60, không đè optotype 12 giờ.
+   ------------------------------------------------------------------ */
+.pwa-offline-badge.pwa-network-pill {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: min(360px, calc(100vw - 76px));
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  opacity: 0.94;
+  cursor: default;
+  font: 600 11.5px/1.25 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.15px;
+  transition: background 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pwa-network-pill[data-state="offline"] {
+  background: rgba(120, 53, 15, 0.92);
+  border-color: rgba(251, 191, 36, 0.4);
+  box-shadow: 0 2px 10px rgba(120, 53, 15, 0.28);
+}
+
+.pwa-network-pill[data-state="syncing"] {
+  background: rgba(29, 78, 216, 0.94);
+  border-color: rgba(147, 197, 253, 0.5);
+  box-shadow: 0 2px 10px rgba(29, 78, 216, 0.3);
+}
+
+.pwa-network-pill[data-state="pending"] {
+  background: rgba(194, 65, 12, 0.95);
+  border-color: rgba(253, 186, 116, 0.55);
+  box-shadow: 0 2px 10px rgba(194, 65, 12, 0.32);
+}
+
+.pwa-network-pill.is-actionable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pwa-network-pill.is-actionable:hover {
+  opacity: 1;
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.32);
+}
+
+.pwa-network-pill.is-actionable:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 @media (max-width: 600px) {
-  .pwa-offline-badge {
+  .pwa-offline-badge.pwa-network-pill {
     top: 8px;
     left: 60px;
-    font-size: 10px;
+    max-width: calc(100vw - 72px);
+    padding: 4px 9px;
+    font-size: 10.5px;
   }
 }
 

@@ -2958,11 +2958,22 @@ if (typeof window !== 'undefined') {
 (function initPWA() {
     if (!('serviceWorker' in navigator)) return;
 
-    // [FIX "LOAD 2 LẦN"] Cờ "người dùng đã cấp phép cập nhật" — page CHỈ reload
-    // khi có worker mới activate sau khi bác sĩ bấm "Bấm để tải lại". Trước đây
-    // reload VÔ ĐIỀU KIỆN trên controllerchange → lần mở app đầu tiên (SW vừa
-    // cài + clients.claim()) khiến TOÀN BỘ app boot 2 lần liên tiếp.
+    const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 phút khi tab đang mở
+    const IDLE_BEFORE_AUTO_RELOAD_MS = 60000;        // kiosk rảnh 60s mới tự cập nhật
+    const RELOAD_LOOP_GUARD_MS = 5 * 60 * 1000;      // không tự reload quá 1 lần/5 phút
+
+    // [FIX "LOAD 2 LẦN"] Page CHỈ reload khi CÓ CỜ CẤP PHÉP: người dùng bấm
+    // Update Toast, hoặc kiosk đã rảnh đủ 60 giây / vừa kết thúc phiên khám và
+    // không còn modal. controllerchange do clients.claim() lần cài đầu KHÔNG
+    // được phép làm boot lại toàn bộ app.
     let __pwaUpdateApproved = false;
+    let __pwaRegistration = null;
+    let __pwaPendingWorker = null;
+    let __pwaUpdateToastShown = false;
+    let __pwaReadyAnnounced = false;
+    let __pwaIdleWatcher = null;
+    let __pwaIdleSince = 0;
+    const __pwaWatchedWorkers = new WeakSet();
 
     // --- Toast helper: delegate về showGlobalToast DUY NHẤT ---
     function showPwaToast(message, options = {}) {
@@ -2972,64 +2983,218 @@ if (typeof window !== 'undefined') {
         }
     }
 
-    // --- Badge Online/Offline ---
-    let offlineBadge = null;
-    function showOfflineBadge() {
-        if (offlineBadge || !document.body) return;
-        offlineBadge = document.createElement('div');
-        offlineBadge.id = 'pwa-offline-badge';
-        offlineBadge.className = 'pwa-offline-badge';
-        offlineBadge.textContent = '● Ngoại tuyến';
-        offlineBadge.title = 'Ngoại tuyến - Dữ liệu lưu nội bộ trên thiết bị này';
-        // Style nằm trong css/style.css (.pwa-offline-badge) — góc trên trái,
-        // z-index thấp hơn sidebar, không đè vật tiêu 12 giờ của bài test.
-        document.body.appendChild(offlineBadge);
-    }
-    function hideOfflineBadge() {
-        if (offlineBadge) {
-            offlineBadge.remove();
-            offlineBadge = null;
+    // --- Persistent storage: Chrome không tự thu hồi Cache/IndexedDB khi đầy đĩa ---
+    function requestPersistentStorage() {
+        try {
+            const request = navigator.storage && typeof navigator.storage.persist === 'function'
+                ? navigator.storage.persist()
+                : null;
+            if (request && typeof request.catch === 'function') request.catch(() => {});
+        } catch (err) {
+            /* trình duyệt không hỗ trợ — bỏ qua */
         }
     }
-    window.addEventListener('offline', showOfflineBadge);
-    window.addEventListener('online', hideOfflineBadge);
-    if (!navigator.onLine) showOfflineBadge();
 
-    // --- Đăng ký SW: Toast sẵn sàng + Update Toast (chống mất session) ---
+    function isPwaOnline() {
+        try {
+            if (window.NetworkMonitor && typeof window.NetworkMonitor.isOnline === 'function') {
+                return !!window.NetworkMonitor.isOnline();
+            }
+        } catch (err) { /* bỏ qua, fallback navigator */ }
+        return navigator.onLine !== false;
+    }
+
+    function outboxWriteInFlight() {
+        const queue = window.OfflineSyncQueue;
+        if (!queue) return false;
+        try {
+            if (typeof queue.isFlushing === 'function') return !!queue.isFlushing();
+            if (typeof queue.isBusy === 'function') return !!queue.isBusy();
+            if (typeof queue.isSyncing === 'function') return !!queue.isSyncing();
+            if (queue.__flushing || queue._flushing || queue.flushing) return true;
+        } catch (err) { /* bỏ qua */ }
+        return false;
+    }
+
+    function hasOpenModal() {
+        const nodes = document.querySelectorAll('.exam-modal, #global-result-modal, .global-dialog-overlay');
+        for (const el of nodes) {
+            const style = window.getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+            if (el.getClientRects().length > 0) return true;
+        }
+        return false;
+    }
+
+    function isKioskBusy() {
+        if (window.__currentExam != null) return true;
+        if (window.currentTherapy != null) return true;
+        if (hasOpenModal()) return true;
+        if (outboxWriteInFlight()) return true;
+        return false;
+    }
+
+    function reloadedRecently() {
+        try {
+            const last = Number(sessionStorage.getItem('vt_sw_last_reload') || 0);
+            return last > 0 && (Date.now() - last) < RELOAD_LOOP_GUARD_MS;
+        } catch (err) {
+            return false;
+        }
+    }
+
+    function markReloadNow() {
+        try { sessionStorage.setItem('vt_sw_last_reload', String(Date.now())); } catch (err) { /* bỏ qua */ }
+    }
+
+    function stopIdleWatcher() {
+        if (__pwaIdleWatcher) {
+            clearInterval(__pwaIdleWatcher);
+            __pwaIdleWatcher = null;
+        }
+        __pwaIdleSince = 0;
+    }
+
+    function postSkipWaiting(reason) {
+        const worker = __pwaPendingWorker || (__pwaRegistration && __pwaRegistration.waiting);
+        if (!worker) return false;
+        if (reloadedRecently()) {
+            if (reason === 'user') {
+                showPwaToast('Bản cập nhật sẽ được áp dụng ở lần mở sau (vừa cập nhật gần đây).', { duration: 4000 });
+            }
+            return false;
+        }
+        __pwaUpdateApproved = true;
+        try {
+            worker.postMessage({ type: 'SKIP_WAITING' });
+        } catch (err) {
+            __pwaUpdateApproved = false;
+            return false;
+        }
+        return true;
+    }
+
+    function startIdleWatcher() {
+        if (__pwaIdleWatcher) return;
+        __pwaIdleSince = 0;
+        __pwaIdleWatcher = setInterval(() => {
+            if (!__pwaPendingWorker) {
+                stopIdleWatcher();
+                return;
+            }
+            /* Auto-update chỉ khi kiosk rảnh và đang có mạng. */
+            if (!isPwaOnline() || isKioskBusy()) {
+                __pwaIdleSince = 0;
+                return;
+            }
+            if (!__pwaIdleSince) __pwaIdleSince = Date.now();
+            if (Date.now() - __pwaIdleSince < IDLE_BEFORE_AUTO_RELOAD_MS) return;
+            if (postSkipWaiting('idle')) stopIdleWatcher();
+        }, 5000);
+    }
+
+    function onNewWorker(worker) {
+        if (!worker) return;
+        if (__pwaPendingWorker !== worker) {
+            __pwaPendingWorker = worker;
+            __pwaUpdateToastShown = false;
+        }
+        startIdleWatcher();
+
+        if (__pwaUpdateToastShown) return;
+        __pwaUpdateToastShown = true;
+        // Đang có phiên khám/game/modal → KHÔNG tự reload; bác sĩ bấm mới tải lại.
+        showPwaToast('Có phiên bản mới — Bấm để tải lại', {
+            duration: 0,
+            actionText: 'Tải lại',
+            onAction: () => { postSkipWaiting('user'); },
+        });
+    }
+
+    function watchWorker(worker) {
+        if (!worker || __pwaWatchedWorkers.has(worker)) return;
+        __pwaWatchedWorkers.add(worker);
+        worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                onNewWorker(worker);
+            }
+        });
+    }
+
+    async function updateRegistration(reason) {
+        if (!__pwaRegistration || !isPwaOnline()) return;
+        try {
+            await __pwaRegistration.update();
+        } catch (err) {
+            /* mất mạng/chập chờn: lần kiểm tra sau sẽ thử lại */
+        }
+    }
+
+    function tryAutoUpdateWhenIdle(reason) {
+        if (!__pwaPendingWorker) return;
+        if (!isPwaOnline() || isKioskBusy()) return;
+        if (postSkipWaiting(reason)) stopIdleWatcher();
+    }
+
+    // --- Sự kiện: mạng online lại → kiểm tra bản mới ngay (plan §1.3 b) ---
+    window.addEventListener('network:online', () => { updateRegistration('network-online'); });
+
+    // --- Sự kiện: vừa kết thúc phiên khám → kiểm tra + tự cập nhật nếu rảnh ---
+    document.addEventListener('exam:session-ended', () => {
+        updateRegistration('exam-session-ended');
+        if (!__pwaPendingWorker) return;
+        [800, 2500].forEach((delay) => {
+            setTimeout(() => tryAutoUpdateWhenIdle('exam-session-ended'), delay);
+        });
+    });
+
+    // --- Đăng ký SW: toast sẵn sàng + Update Toast (chống mất session) ---
     window.addEventListener('load', () => {
+        requestPersistentStorage();
+
         navigator.serviceWorker.register('/sw.js')
             .then((reg) => {
-                showPwaToast('Hệ thống đã sẵn sàng hoạt động ngoại tuyến');
+                __pwaRegistration = reg;
 
-                reg.addEventListener('updatefound', () => {
-                    const newWorker = reg.installing;
-                    if (!newWorker) return;
+                // Bản mới đã tải sẵn nhưng chưa reload từ lần mở trước.
+                if (reg.waiting) onNewWorker(reg.waiting);
+                if (reg.installing) watchWorker(reg.installing);
 
-                    newWorker.addEventListener('statechange', () => {
-                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                            // Có worker mới chờ activate + controller cũ đang chạy
-                            // → KHÔNG F5 ngay, chờ người dùng cấp phép để không đứt gãy phiên khám
-                            showPwaToast('Có phiên bản mới.', {
-                                duration: 0,
-                                actionText: 'Bấm để tải lại',
-                                onAction: () => {
-                                    __pwaUpdateApproved = true;
-                                    const worker = reg.waiting || newWorker;
-                                    if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
-                                }
-                            });
+                reg.addEventListener('updatefound', () => watchWorker(reg.installing));
+
+                // (a) Kiểm tra bản mới lúc boot sau load (nếu đang online).
+                updateRegistration('boot');
+
+                navigator.serviceWorker.ready
+                    .then((readyReg) => {
+                        if (!readyReg || !readyReg.active) return;
+                        // SW active nghĩa là precache nguyên tử đã xong (B2).
+                        window.__pwaReady = true;
+                        if (!__pwaReadyAnnounced) {
+                            __pwaReadyAnnounced = true;
+                            showPwaToast('Hệ thống đã sẵn sàng hoạt động ngoại tuyến');
                         }
-                    });
-                });
+                    })
+                    .catch(() => { /* SW chưa sẵn sàng — không chặn app */ });
             })
             .catch((err) => console.error('Service Worker registration failed:', err));
     });
 
-    // Khi worker mới đã activate (sau khi người dùng cấp phép) → tải lại đúng lúc.
-    // Chỉ reload khi có cờ cấp phép — controllerchange do clients.claim() ở lần
-    // cài SW đầu tiên KHÔNG được phép làm boot lại toàn bộ app.
+    // (c) Định kỳ mỗi 30 phút khi tab đang mở.
+    setInterval(() => {
+        if (isPwaOnline()) updateRegistration('periodic');
+    }, UPDATE_CHECK_INTERVAL_MS);
+
+    // Khi worker mới đã activate sau khi được cấp phép → tải lại đúng lúc.
+    // Chỉ reload khi có cờ cấp phép + chống vòng lặp 5 phút.
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (__pwaUpdateApproved) window.location.reload();
+        if (!__pwaUpdateApproved) return;
+        if (reloadedRecently()) {
+            __pwaUpdateApproved = false;
+            return;
+        }
+        markReloadNow();
+        window.location.reload();
     });
 })();
 

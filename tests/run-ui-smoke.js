@@ -339,21 +339,37 @@ async function dismissCalibrationGate(page) {
     // (stub, không chặn) để test đúng code mới mà không sinh lỗi console.
     await context.addInitScript(() => {
       try {
+        // Stub TRUNG THỰC: không có SW thật (active=null) nên app không thể
+        // __pwaReady; nhưng update() phải đi qua bộ đếm __pwaUpdateCalls và
+        // addEventListener/dispatchEvent phải hoạt động thật (EventTarget nội
+        // bộ) để test controllerchange kiểm chứng đúng guard của app.
+        const regTarget = new EventTarget();
         const reg = {
-          scope: '/', addEventListener() {}, removeEventListener() {},
-          update() {}, installing: null, waiting: null, active: null,
+          scope: '/',
+          addEventListener: (...a) => regTarget.addEventListener(...a),
+          removeEventListener: (...a) => regTarget.removeEventListener(...a),
+          dispatchEvent: (e) => regTarget.dispatchEvent(e),
+          update() {
+            window.__pwaUpdateCalls = (Number(window.__pwaUpdateCalls) || 0) + 1;
+            return Promise.resolve();
+          },
+          installing: null, waiting: null, active: null,
         };
+        const swTarget = new EventTarget();
         Object.defineProperty(navigator, 'serviceWorker', {
           configurable: true,
           value: {
             register: () => Promise.resolve(reg),
             ready: Promise.resolve(reg),
             controller: null,
-            addEventListener() {}, removeEventListener() {},
+            addEventListener: (...a) => swTarget.addEventListener(...a),
+            removeEventListener: (...a) => swTarget.removeEventListener(...a),
+            dispatchEvent: (e) => swTarget.dispatchEvent(e),
             getRegistration: () => Promise.resolve(reg),
             getRegistrations: () => Promise.resolve([reg]),
           },
         });
+        window.__testSwStubbed = true;
       } catch (e) { /* trình duyệt không cho ghi đè: bỏ qua */ }
     });
     const origin = new URL(BASE_URL).origin;
@@ -367,6 +383,20 @@ async function dismissCalibrationGate(page) {
   }
   // Stub Firestore trong bộ nhớ cho Remote (2 tab), KHÔNG ghi dữ liệu thật.
   await context.addInitScript(REMOTE_MOCK_INIT);
+  // Đếm reg.update() của PWA (B3) mà không đổi hành vi app — chỉ instrumentation.
+  await context.addInitScript(() => {
+    try {
+      const proto = window.ServiceWorkerRegistration && window.ServiceWorkerRegistration.prototype;
+      window.__pwaUpdateCalls = 0;
+      if (proto && typeof proto.update === 'function') {
+        const originalUpdate = proto.update;
+        proto.update = function patchedUpdate(...args) {
+          window.__pwaUpdateCalls = (window.__pwaUpdateCalls || 0) + 1;
+          return originalUpdate.apply(this, args);
+        };
+      }
+    } catch (e) { /* môi trường không hỗ trợ — bỏ qua */ }
+  });
   // Chặn Firebase: test không bao giờ ghi dữ liệu thật (khớp audit).
   await context.route('**/firestore.googleapis.com/**', r => r.abort());
   await context.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
@@ -7740,6 +7770,247 @@ async function dismissCalibrationGate(page) {
       window.__getTestModule('far-vision-auto-distance-va').render(0);
     });
     await page.waitForTimeout(400);
+
+    // ================================================================
+    // B3 — PWA NetworkMonitor + vòng đời cập nhật Service Worker
+    // ================================================================
+    const pwaBoot = await page.evaluate(() => {
+      const nm = window.NetworkMonitor;
+      return {
+        api: !!nm && ['isOnline', 'checkNow', 'onChange', 'reportFirestoreFailure', 'setLanStatus']
+          .every((fn) => typeof nm[fn] === 'function'),
+        online: nm ? nm.isOnline() : null,
+        updateCalls: Number(window.__pwaUpdateCalls || 0),
+        ready: window.__pwaReady === true,
+        stubbed: window.__testSwStubbed === true,
+      };
+    });
+    // __pwaReady chỉ có nghĩa khi có SW thật (cần readyReg.active). Chạy dev
+    // bằng TEST_CACHE_BUST stub navigator.serviceWorker (active=null) thì app
+    // đúng khi KHÔNG set cờ này — bỏ assert ready, giữ api/online/updateCalls.
+    check('B3 PWA: NetworkMonitor đủ API + reg.update() lúc boot + window.__pwaReady',
+      pwaBoot.api && pwaBoot.online === true && pwaBoot.updateCalls >= 1 &&
+      (pwaBoot.stubbed || pwaBoot.ready),
+      `api=${pwaBoot.api}, online=${pwaBoot.online}, updateCalls=${pwaBoot.updateCalls}, ` +
+      `pwaReady=${pwaBoot.ready}${pwaBoot.stubbed ? ' (stub SW: bỏ assert ready — chỉ có nghĩa khi có SW thật)' : ''}`);
+
+    // (b) network:online và (d) exam:session-ended đều phải gọi reg.update().
+    const updateBefore = await page.evaluate(() => Number(window.__pwaUpdateCalls || 0));
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('network:online'));
+      document.dispatchEvent(new CustomEvent('exam:session-ended'));
+    });
+    await page.waitForTimeout(1500);
+    const updateAfter = await page.evaluate(() => Number(window.__pwaUpdateCalls || 0));
+    check('B3 PWA: reg.update() khi network:online và exam:session-ended',
+      updateAfter >= updateBefore + 2,
+      `before=${updateBefore}, after=${updateAfter}`);
+
+    // controllerchange không được reload vô điều kiện (chưa có cờ cấp phép).
+    const noReloadMarker = 'vt-pwa-no-reload-' + Date.now();
+    let markerAfter = null;
+    try {
+      await page.evaluate((marker) => {
+        window.__vtPwaNoReloadMarker = marker;
+        navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+      }, noReloadMarker);
+      await page.waitForTimeout(700);
+      markerAfter = await page.evaluate(() => window.__vtPwaNoReloadMarker || null);
+    } catch (e) {
+      markerAfter = null;
+    }
+    check('B3 PWA: controllerchange không reload vô điều kiện khi chưa được cấp phép',
+      markerAfter === noReloadMarker,
+      `marker=${markerAfter ? 'giữ nguyên' : 'mất (đã reload)'}`);
+
+    // Pill 4 trạng thái + probe timeout: context riêng chặn SW để route
+    // /version.json có hiệu lực (request đi thẳng mạng, không qua cache SW).
+    const netCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      serviceWorkers: 'block',
+    });
+    try {
+      await netCtx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await netCtx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await netCtx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const netPage = await netCtx.newPage();
+      await netPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await netPage.waitForFunction(() => !!(window.NetworkMonitor && window.showGlobalToast), null, { timeout: 15000 });
+      await netPage.waitForTimeout(700);
+
+      const pillOnline = await netPage.evaluate(() => ({
+        online: window.NetworkMonitor.isOnline(),
+        pill: !!document.getElementById('pwa-network-pill'),
+      }));
+      check('B3 pill: online bình thường (pending 0/failed 0) → ẩn hoàn toàn',
+        pillOnline.online === true && pillOnline.pill === false,
+        `online=${pillOnline.online}, pillInDom=${pillOnline.pill}`);
+
+      const pillPending = await netPage.evaluate(async () => {
+        window.dispatchEvent(new CustomEvent('sync:status-changed', {
+          detail: { pendingCount: 2, failedCount: 0, syncing: false },
+        }));
+        await new Promise((r) => setTimeout(r, 260)); // chờ transition màu CSS
+        const el = document.getElementById('pwa-network-pill');
+        return el ? {
+          text: el.textContent.trim(),
+          state: el.dataset.state,
+          actionable: el.classList.contains('is-actionable'),
+          bg: getComputedStyle(el).backgroundColor,
+        } : null;
+      });
+      check('B3 pill: online + pending 2 → "⚠ Chờ đồng bộ: 2", nền đỏ/cam, bấm được',
+        !!pillPending && pillPending.text === '⚠ Chờ đồng bộ: 2' &&
+        pillPending.state === 'pending' && pillPending.actionable &&
+        /rgba?\(194, 65, 12/.test(pillPending.bg),
+        pillPending ? `text="${pillPending.text}", state=${pillPending.state}, bg=${pillPending.bg}` : 'không có pill');
+
+      const syncDialog = await netPage.evaluate(async () => {
+        document.getElementById('pwa-network-pill').click();
+        await new Promise((r) => setTimeout(r, 180));
+        const d = document.getElementById('pwa-network-dialog');
+        if (!d) return null;
+        return {
+          summary: d.querySelector('[data-test="network-dialog-summary"]')?.textContent || '',
+          list: d.querySelector('[data-test="network-pending-list"]')?.textContent || '',
+          hasSyncBtn: !!d.querySelector('[data-test="network-sync-now"]'),
+        };
+      });
+      const syncToast = await netPage.evaluate(async () => {
+        const btn = document.querySelector('#pwa-network-dialog [data-test="network-sync-now"]');
+        if (btn) btn.click();
+        await new Promise((r) => setTimeout(r, 300));
+        const toast = document.querySelector('#global-toast-container .toast-notification');
+        return toast ? toast.textContent.trim() : '';
+      });
+      check('B3 pill: hộp thoại trạng thái trống đúng sự thật, không bịa danh sách; nút Đồng bộ ngay báo chưa có queue',
+        !!syncDialog && syncDialog.hasSyncBtn &&
+        /Chưa đọc được danh sách|Chưa có bản ghi/.test(syncDialog.list) &&
+        !/ETDRS|Snellen|Ishihara|M1|Bệnh nhân/.test(syncDialog.list) &&
+        /Chưa có bản ghi chờ đồng bộ/.test(syncToast),
+        syncDialog ? `list="${syncDialog.list.trim().slice(0, 90)}", toast="${syncToast.slice(0, 60)}"` : 'không mở được hộp thoại');
+      await netPage.evaluate(() => {
+        document.querySelector('#pwa-network-dialog [data-test="network-dialog-close"]')?.click();
+      });
+
+      const pillSyncing = await netPage.evaluate(async () => {
+        window.dispatchEvent(new CustomEvent('sync:status-changed', {
+          detail: { pendingCount: 3, failedCount: 0, syncing: true, syncingDone: 1, syncingTotal: 3 },
+        }));
+        await new Promise((r) => setTimeout(r, 260)); // chờ transition màu CSS
+        const el = document.getElementById('pwa-network-pill');
+        return el ? { text: el.textContent.trim(), state: el.dataset.state, bg: getComputedStyle(el).backgroundColor } : null;
+      });
+      check('B3 pill: online + đang đồng bộ → "↻ Đang đồng bộ (1/3)…", nền xanh dương',
+        !!pillSyncing && pillSyncing.text === '↻ Đang đồng bộ (1/3)…' && pillSyncing.state === 'syncing' &&
+        /rgba?\(29, 78, 216/.test(pillSyncing.bg),
+        pillSyncing ? `text="${pillSyncing.text}", state=${pillSyncing.state}, bg=${pillSyncing.bg}` : 'không có pill');
+
+      await netPage.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('sync:status-changed', {
+          detail: { pendingCount: 0, failedCount: 0, syncing: false },
+        }));
+      });
+      await netPage.waitForTimeout(120);
+      const pillHiddenAfterSync = await netPage.evaluate(() => !document.getElementById('pwa-network-pill'));
+      check('B3 pill: đồng bộ xong (pending 0/failed 0) → tự ẩn',
+        pillHiddenAfterSync === true, `hidden=${pillHiddenAfterSync}`);
+
+      await netCtx.setOffline(true);
+      await netPage.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 });
+      await netPage.waitForTimeout(350);
+      const pillOffline = await netPage.evaluate(() => {
+        const el = document.getElementById('pwa-network-pill');
+        return el ? { text: el.textContent.trim(), state: el.dataset.state, bg: getComputedStyle(el).backgroundColor } : null;
+      });
+      check('B3 pill: mất mạng → "● Ngoại tuyến", nền hổ phách tối',
+        !!pillOffline && pillOffline.text === '● Ngoại tuyến' && pillOffline.state === 'offline' &&
+        /rgba?\(120, 53, 15/.test(pillOffline.bg),
+        pillOffline ? `text="${pillOffline.text}", state=${pillOffline.state}, bg=${pillOffline.bg}` : 'không có pill');
+
+      const pillOfflinePending = await netPage.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('sync:status-changed', {
+          detail: { pendingCount: 2, failedCount: 0, syncing: false },
+        }));
+        const el = document.getElementById('pwa-network-pill');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          text: el.textContent.trim(),
+          state: el.dataset.state,
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height,
+        };
+      });
+      check('B3 pill: offline + pending 2 → "● Ngoại tuyến · Chờ đồng bộ: 2", vừa 390×844',
+        !!pillOfflinePending &&
+        pillOfflinePending.text === '● Ngoại tuyến · Chờ đồng bộ: 2' &&
+        pillOfflinePending.state === 'offline' &&
+        pillOfflinePending.left >= 0 && pillOfflinePending.right <= 390.5 &&
+        pillOfflinePending.width > 0 && pillOfflinePending.height > 0,
+        pillOfflinePending
+          ? `text="${pillOfflinePending.text}", rect=${Math.round(pillOfflinePending.left)}..${Math.round(pillOfflinePending.right)}/${Math.round(pillOfflinePending.width)}px`
+          : 'không có pill');
+
+      await netPage.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('sync:status-changed', {
+          detail: { pendingCount: 0, failedCount: 0, syncing: false },
+        }));
+      });
+      await netCtx.setOffline(false);
+      await netPage.waitForFunction(() => window.NetworkMonitor.isOnline() === true, null, { timeout: 8000 });
+      await netPage.waitForTimeout(250);
+      const pillBackOnline = await netPage.evaluate(() => !document.getElementById('pwa-network-pill'));
+      check('B3 pill: offline → online tự probe lại và ẩn pill',
+        pillBackOnline === true, `hidden=${pillBackOnline}`);
+
+      // Probe timeout 3.5s: /version.json bị giữ 6s → phải bỏ cuộc ~3.5s.
+      await netCtx.route('**/version.json*', async (route) => {
+        await new Promise((r) => setTimeout(r, 6000));
+        try {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{"version":"smoke"}' });
+        } catch (e) { /* request đã abort */ }
+      });
+      const probeTimeout = await netPage.evaluate(async () => {
+        const started = performance.now();
+        const online = await window.NetworkMonitor.checkNow();
+        const el = document.getElementById('pwa-network-pill');
+        return {
+          online,
+          ms: performance.now() - started,
+          pill: el ? { text: el.textContent.trim(), state: el.dataset.state } : null,
+        };
+      });
+      await netCtx.unroute('**/version.json*');
+      const probeRecovered = await netPage.evaluate(async () => {
+        const online = await window.NetworkMonitor.checkNow();
+        await new Promise((r) => setTimeout(r, 150));
+        return { online, hidden: !document.getElementById('pwa-network-pill') };
+      });
+      check('B3 probe: timeout 3.5s → báo offline, không treo; hết timeout tự hồi phục online',
+        probeTimeout.online === false &&
+        probeTimeout.ms >= 3300 && probeTimeout.ms <= 5200 &&
+        probeTimeout.pill && probeTimeout.pill.state === 'offline' &&
+        probeRecovered.online === true && probeRecovered.hidden === true,
+        `timeout=${Math.round(probeTimeout.ms)}ms, online=${probeTimeout.online}, ` +
+        `pill=${probeTimeout.pill ? probeTimeout.pill.state : 'none'}, recovered=${probeRecovered.online}/${probeRecovered.hidden}`);
+
+      const lanApi = await netPage.evaluate(() => {
+        const before = window.NetworkMonitor.isOnline();
+        window.NetworkMonitor.setLanStatus(false);
+        const lanOff = window.NetworkMonitor.isOnline();
+        window.NetworkMonitor.setLanStatus(true);
+        const lanOn = window.NetworkMonitor.isOnline();
+        return { before, lanOff, lanOn };
+      });
+      check('B3 API: setLanStatus độc lập WAN (mất LAN không đổi isOnline)',
+        lanApi.before === true && lanApi.lanOff === true && lanApi.lanOn === true,
+        `before=${lanApi.before}, lanOff=${lanApi.lanOff}, lanOn=${lanApi.lanOn}`);
+    } finally {
+      await netCtx.close();
+    }
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 

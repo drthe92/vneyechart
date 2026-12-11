@@ -11,10 +11,17 @@
  *  - Ưu tiên quét thư mục thật; chỉ ghi cứng App Shell tối thiểu.
  *  - APP_CACHE = 'vision-emr-app-<hash 8 ký tự>' tính từ nội dung toàn bộ file
  *    App Shell → mỗi lần đổi JS/CSS/HTML là một cache mới, không trộn phiên bản.
+ *  - SW_BUILD: stamp tất định ghi vào đầu sw.js. Trình duyệt chỉ chắc chắn cài SW
+ *    mới khi BYTE của sw.js đổi — không phải engine nào cũng kiểm tra lại
+ *    importScripts (Chrome cũ, engine khác), nên nếu chỉ đổi sw-precache.js thì
+ *    máy đã cài có thể mãi phục vụ App Shell cũ. Stamp băm toàn bộ manifest
+ *    (4 bucket: danh sách file + nội dung mọi file precache) nên sw.js đổi byte
+ *    khi bất kỳ file precache nào đổi/thêm/bớt.
  *
  * Ghi ra sw-precache.js (nạp bằng importScripts('/sw-precache.js') trong sw.js):
  *   self.APP_CACHE, self.PRECACHE_APP_SHELL, self.PRECACHE_STATIC_ASSETS,
  *   self.PRECACHE_ISHIHARA, self.PRECACHE_VENDOR, self.PRECACHE_VERSION
+ * và cập nhật dòng `// SW_BUILD: <hash>` ở đầu sw.js.
  */
 'use strict';
 
@@ -24,8 +31,12 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT_FILE = path.join(ROOT, 'sw-precache.js');
+const SW_FILE = path.join(ROOT, 'sw.js');
 const VERSION_FILE = path.join(ROOT, 'version.json');
 const DEFAULT_VERSION = '2.1.1';
+
+/* Dòng stamp duy nhất trong sw.js — sửa tại chỗ, không append (giữ diff 1 dòng). */
+const SW_BUILD_LINE = /^\/\/ SW_BUILD: [0-9a-f]+$/m;
 
 /** App Shell tối thiểu — ghi cứng theo plan §1.1, phần còn lại do quét sinh. */
 const APP_SHELL_CORE = [
@@ -123,6 +134,60 @@ function computeAppHash(urls) {
 
 function appCacheName(hash) {
   return `vision-emr-app-${hash}`;
+}
+
+/**
+ * Stamp tất định cho sw.js: băm (a) nội dung manifest đã render (đủ 4 danh sách
+ * bucket + APP_CACHE + version) và (b) nội dung byte của MỌI file precache.
+ * Cùng trạng thái repo → cùng stamp; đổi/thêm/bớt bất kỳ file precache nào →
+ * stamp đổi → sw.js đổi byte → trình duyệt cài SW mới (plan §1.3 vòng đời cập nhật).
+ */
+function computeBuildStamp(manifest, appCache, version) {
+  const hash = crypto.createHash('sha256');
+  hash.update(renderManifest(manifest, appCache, version));
+
+  const buckets = [
+    ['appShell', manifest.appShell],
+    ['staticAssets', manifest.staticAssets],
+    ['ishihara', manifest.ishihara],
+    ['vendor', manifest.vendor],
+  ];
+  for (const [bucket, urls] of buckets) {
+    hash.update(`\n#${bucket}\n`);
+    for (const url of urls) {
+      const rel = url.replace(/^\//, '');
+      hash.update(rel);
+      hash.update('\0');
+      hash.update(fs.readFileSync(path.join(ROOT, rel)));
+      hash.update('\n');
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
+/** Đọc stamp hiện có trong sw.js (null nếu chưa có). */
+function readSwBuildStamp() {
+  if (!fs.existsSync(SW_FILE)) return null;
+  const match = SW_BUILD_LINE.exec(fs.readFileSync(SW_FILE, 'utf8'));
+  return match ? match[0].replace('// SW_BUILD: ', '') : null;
+}
+
+/**
+ * Ghi stamp vào dòng đầu sw.js. Chỉ thay đúng dòng `// SW_BUILD: …` nếu có,
+ * ngược lại chèn 1 dòng ở đầu file. Trả về true nếu sw.js thực sự đổi byte.
+ */
+function writeSwBuildStamp(stamp) {
+  if (!fs.existsSync(SW_FILE)) {
+    throw new Error('không tìm thấy sw.js — stamp SW_BUILD cần sw.js tồn tại');
+  }
+  const source = fs.readFileSync(SW_FILE, 'utf8');
+  const line = `// SW_BUILD: ${stamp}`;
+  const next = SW_BUILD_LINE.test(source)
+    ? source.replace(SW_BUILD_LINE, line)
+    : `${line}\n${source}`;
+  if (next === source) return false;
+  fs.writeFileSync(SW_FILE, next, 'utf8');
+  return true;
 }
 
 function readVersion() {
@@ -239,6 +304,17 @@ function runCheck() {
     console.log(`OK   APP_CACHE           ${expectedCache}`);
   }
 
+  /* Stamp trong sw.js phải khớp nội dung precache hiện tại, nếu không thì máy đã
+   * cài SW có thể không thấy byte-diff để cài bản mới. */
+  const expectedStamp = computeBuildStamp(manifest, expectedCache, readVersion());
+  const currentStamp = readSwBuildStamp();
+  if (currentStamp !== expectedStamp) {
+    failures += 1;
+    console.log(`FAIL SW_BUILD            sw.js=${currentStamp || '(thiếu)'} mong đợi=${expectedStamp}`);
+  } else {
+    console.log(`OK   SW_BUILD            ${expectedStamp}`);
+  }
+
   if (failures > 0) {
     console.error(`[sw:check] FAIL — ${failures} sai lệch. Chạy \`npm run sw:gen\` rồi kiểm tra lại.`);
     process.exit(1);
@@ -251,8 +327,10 @@ function runGenerate() {
   const hash = computeAppHash(manifest.appShell);
   const appCache = appCacheName(hash);
   const version = readVersion();
+  const stamp = computeBuildStamp(manifest, appCache, version);
 
   fs.writeFileSync(OUT_FILE, renderManifest(manifest, appCache, version), 'utf8');
+  const swChanged = writeSwBuildStamp(stamp);
 
   // version.json: giữ nguyên version, chỉ cập nhật mốc thời gian build.
   const updatedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -263,6 +341,7 @@ function runGenerate() {
   );
 
   console.log(summaryLines(manifest, appCache).join('\n'));
+  console.log(`[sw] SW_BUILD           : ${stamp}${swChanged ? ' (sw.js đã cập nhật)' : ' (sw.js không đổi)'}`);
   console.log(`[sw:gen] Đã ghi sw-precache.js + version.json (${version} @ ${updatedAt}).`);
 }
 

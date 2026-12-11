@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-01093f5d';
+self.APP_CACHE = 'vision-emr-app-eeb3a8ef';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -48,6 +48,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/exam_session_manager.js',
   '/js/firebase_config.js',
   '/js/main.js',
+  '/js/network_monitor.js',
   '/js/remote_client.js',
   '/js/remote_host.js',
   '/js/remote_protocol.js',
