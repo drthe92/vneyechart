@@ -7,7 +7,9 @@
     "serve": "python3 -m http.server 8080",
     "test:ui": "node tests/run-ui-smoke.js",
     "audit:ui": "node tests/audit-all.js",
-    "test:unit": "node tests/test-d15-scoring.js && node tests/test-hrr-scoring.js"
+    "test:unit": "node tests/test-d15-scoring.js && node tests/test-hrr-scoring.js",
+    "sw:gen": "node scripts/gen-sw-manifest.js",
+    "sw:check": "node scripts/gen-sw-manifest.js --check"
   },
   "devDependencies": {
     "playwright": "^1.64.1"

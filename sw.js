@@ -1,226 +1,264 @@
-/* sw.js — Service Worker cho PWA Vision EMR
- * Chiến lược:
- *  - App Shell: Network First, Fallback to Cache (luôn ưu tiên bản mới).
- *  - Bộ đĩa Ishihara: Cache First, Fallback to Network (tên file bất biến,
- *    ~1 MB, cần mở tức thì và 100% offline trên Kiosk/Android Box).
- * Dữ liệu EMR bệnh nhân nằm ở localStorage nên SW chỉ quản lý tài nguyên tĩnh.
+/* sw.js — Service Worker cho PWA Vision EMR (plan PWA offline §1.3)
+ *
+ * 4 cache bucket độc lập:
+ *   - APP_CACHE           App Shell (HTML/CSS/JS/modules/docs) — sinh tự động
+ *                         từ sw-precache.js, đổi hash mỗi lần release.
+ *   - STATIC_ASSET_CACHE  Optotype SVG + icons PWA (bất biến).
+ *   - ISHIHARA_ASSET_CACHE 24 đĩa Ishihara (giữ tên cũ để không mất cache).
+ *   - VENDOR_CACHE        Thư viện nội bộ /js/vendor/ (bất biến).
+ *
+ * Chiến lược: App Shell Cache-First (không trộn 2 phiên bản), navigation trả
+ * cache trong 0 ms, asset Cache-First, install nguyên tử (lỗi 1 file critical
+ * → hủy install, giữ nguyên SW + cache bản cũ đang chạy ổn định trên kiosk).
+ *
+ * Dữ liệu EMR nằm ở localStorage/IndexedDB — SW tuyệt đối không cache API
+ * Firestore (xem danh sách bypass bên dưới).
  */
 
-// [BƯỚC 5] Tăng version mỗi đợt release có đổi file tĩnh — client cũ tự tải
-// lại file mới ở lần online kế tiếp (qua Update Toast), cache cũ tự dọn ở activate.
-const APP_CACHE = 'vision-emr-cache-v16';
+importScripts('/sw-precache.js');
 
-// Cache riêng cho bộ ảnh Ishihara. Khi vá JS chỉ bump APP_CACHE, KHÔNG bắt
-// Kiosk tải lại ~1 MB đĩa màu. Chỉ bump khi chính bộ ảnh thay đổi.
+/* APP_CACHE lấy từ manifest tự sinh — KHÔNG ghi cứng hash ở đây. */
+const APP_CACHE = self.APP_CACHE || 'vision-emr-app-bootstrap';
+const STATIC_ASSET_CACHE = 'vision-emr-assets-v1';
 const ISHIHARA_ASSET_CACHE = 'vision-emr-ishihara-v1';
-const ISHIHARA_ASSET_PREFIX = '/generated/ishihara_color_test/';
+const VENDOR_CACHE = 'vision-emr-vendor-v1';
 
-/* Bộ 24 bảng của preset quick14 + full24 (đợt 1). Giữ danh sách tường minh:
-   SW cổ điển không import ES module, và pre-cache toàn bộ giúp AC-2 offline. */
-const ISHIHARA_ASSETS = [
-  '/generated/ishihara_color_test/plate_01_12.svg',
-  '/generated/ishihara_color_test/plate_02_8.svg',
-  '/generated/ishihara_color_test/plate_03_29.svg',
-  '/generated/ishihara_color_test/plate_04_5.svg',
-  '/generated/ishihara_color_test/plate_05_3.svg',
-  '/generated/ishihara_color_test/plate_06_15.svg',
-  '/generated/ishihara_color_test/plate_07_74.svg',
-  '/generated/ishihara_color_test/plate_08_6.svg',
-  '/generated/ishihara_color_test/plate_09_45.svg',
-  '/generated/ishihara_color_test/plate_10_5.svg',
-  '/generated/ishihara_color_test/plate_11_7.svg',
-  '/generated/ishihara_color_test/plate_12_16.svg',
-  '/generated/ishihara_color_test/plate_13_73.svg',
-  '/generated/ishihara_color_test/plate_14_5.svg',
-  '/generated/ishihara_color_test/plate_15_45.svg',
-  '/generated/ishihara_color_test/plate_16_26.svg',
-  '/generated/ishihara_color_test/plate_17_42.svg',
-  '/generated/ishihara_color_test/plate_18_35.svg',
-  '/generated/ishihara_color_test/plate_19_96.svg',
-  '/generated/ishihara_color_test/plate_20_trace1.svg',
-  '/generated/ishihara_color_test/plate_21_trace2.svg',
-  '/generated/ishihara_color_test/plate_22_trace3.svg',
-  '/generated/ishihara_color_test/plate_23_trace4.svg',
-  '/generated/ishihara_color_test/plate_24_trace5.svg',
+/* Danh sách precache do scripts/gen-sw-manifest.js sinh (npm run sw:gen). */
+const PRECACHE_APP_SHELL = self.PRECACHE_APP_SHELL || ['/index.html', '/remote.html', '/offline.html', '/manifest.json'];
+const PRECACHE_STATIC_ASSETS = self.PRECACHE_STATIC_ASSETS || [];
+const PRECACHE_ISHIHARA = self.PRECACHE_ISHIHARA || [];
+const PRECACHE_VENDOR = self.PRECACHE_VENDOR || [];
+
+const OFFLINE_URL = '/offline.html';
+const NAV_TIMEOUT_MS = 4000;
+
+/* Host API động: SW phải để trình duyệt/SDK tự xử lý (kể cả lỗi mạng),
+ * tránh respondWith() trả undefined làm nhiễu cơ chế retry của Firestore. */
+const BYPASS_HOSTS = [
+  'firestore.googleapis.com',
+  'identitytoolkit.googleapis.com',
+  'securetoken.googleapis.com',
+  'www.googleapis.com',
+  'google-analytics.com',
+  'recaptcha.net',
 ];
 
-/* App Shell + tài nguyên tĩnh thiết yếu (đường dẫn tương đối với gốc trang) */
-const urlsToCache = [
-  '/',
-  '/index.html',
-  '/offline.html',
-  '/remote.html',
+/* /version.json + /sw.js (+ manifest SW) luôn Network-Only. */
+const NETWORK_ONLY_PATHS = new Set(['/version.json', '/sw.js', '/sw-precache.js']);
 
-  /* CSS */
-  '/css/style.css',
-  '/css/style_new.css',
-  '/css/credit_card_calibration.css',
-  '/css/exam_session.css',
-  '/css/color_vision_d15.css',
-  '/css/remote.css',
+function isBypassHost(hostname) {
+  return BYPASS_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`));
+}
 
-  /* JS lõi (App Shell) */
-  '/js/main.js',
-  '/js/controller.js',
-  '/js/settings.js',
-  '/js/calibration.js',
-  '/js/credit_card_calibration.js',
-  '/js/settings_store.js',
-  '/js/firebase_config.js',
-  '/js/exam_session_manager.js',
-  '/js/dashboard_controller.js',
+/** Địa chỉ LAN nội bộ (Remote LAN WebSocket) — không đi qua SW. */
+function isLanHost(hostname) {
+  if (hostname.endsWith('.local')) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  const m = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(hostname);
+  if (m) {
+    const second = Number(m[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
 
-  /* Remote v2.1.x (ETDRS + M1) */
-  '/js/remote_protocol.js',
-  '/js/remote_host.js',
-  '/js/remote_client.js',
-  '/js/vendor/qrcode-generator.js',
+/** Fetch bỏ qua HTTP cache của trình duyệt/CDN — luôn lấy bản mới trên server. */
+async function fetchReload(url) {
+  const response = await fetch(new Request(url, { cache: 'reload', credentials: 'same-origin' }));
+  if (!response || !response.ok) {
+    const status = response ? `HTTP ${response.status}` : 'không có response';
+    throw new Error(`Precache thất bại: ${url} (${status})`);
+  }
+  return response;
+}
 
-  /* Modules auto_* (khám tự động) */
-  '/modules/auto_BCVA_tumbling_e_for_amblyopia.js',
-  '/modules/auto_distance_va.js',
-  '/modules/auto_near_va.js',
-  '/modules/auto_contrast_e.js',
-  '/modules/auto_stereo_random_dot.js',
+/** File Critical: luôn tải lại và lưu; lỗi → throw để hủy install. */
+async function precacheRequired(cache, url) {
+  const response = await fetchReload(url);
+  await cache.put(url, response);
+}
 
-  /* Modules khám (Diagnostic) */
-  '/modules/etdrs_chart.js',
-  '/modules/snellen_chart.js',
-  '/modules/va_chart_unified.js',
-  '/modules/worth4dot.js',
-  '/modules/astigmatism.js',
-  '/modules/astigmatism_jcc.js',
-  '/modules/retina_amsler.js',
-  '/modules/retina_ishihara.js',
-  '/modules/ishihara_plates.js',
-  '/modules/color_hrr_engine.js',
-  '/modules/color_pretest_helper.js',
-  '/modules/retina_hrr.js',
-  '/modules/color_vision_d15.js',
-  '/modules/color_vision_d15_data.js',
-  '/modules/color_vision_d15_scoring.js',
-  '/modules/retina_pelli_robson.js',
-  '/modules/near_npoint.js',
-  '/modules/neuro_okn.js',
-  '/modules/red_desat.js',
-  '/modules/duochrome_test.js',
-  '/modules/stereo_anaglyph.js',
-  '/modules/schober_test.js',
-  '/modules/dynamic_fixation.js',
-  '/modules/hiding_heidi.js',
-  '/modules/dynamic_vergence.js',
-  '/modules/maddox_grid_module.js',
-  '/modules/accommodation_test.js',
+/** File thuộc bucket bất biến: chỉ tải khi chưa có trong cache. */
+async function precacheIfMissing(cache, url) {
+  const key = new Request(url);
+  const hit = await cache.match(key, { ignoreSearch: true });
+  if (hit) return;
+  const response = await fetchReload(url);
+  await cache.put(key, response);
+}
 
-  /* Tài liệu y khoa (offline) */
-  '/docs/etdrs_va.html',
-  '/docs/ishihara_clinical_guide.html',
-  '/docs/hrr_color_vision.html',
-  '/docs/okn_clinical_guide.html',
-  '/docs/css/docs.css',
-  '/docs/js/sidebar.js',
+async function installAtomic() {
+  const appCache = await caches.open(APP_CACHE);
+  try {
+    /* Nhóm Critical 1 — App Shell (trừ /docs/ là tài liệu phụ). */
+    const shellCritical = PRECACHE_APP_SHELL.filter((url) => !url.startsWith('/docs/'));
+    await Promise.all(shellCritical.map((url) => precacheRequired(appCache, url)));
 
-  /* Modules phụ trợ (transitive dependencies) */
-  '/modules/drthe_optotype_loader.js',
-  '/modules/optotype_paths.js',
-  '/modules/crosstalk.js',
+    /* Nhóm Critical 2 — Vendor lõi (same-origin, không CDN). */
+    const vendorCache = await caches.open(VENDOR_CACHE);
+    await Promise.all(PRECACHE_VENDOR.map((url) => precacheRequired(vendorCache, url)));
 
-  /* Modules Huấn luyện thị giác (Therapeutic) */
-  '/modules/therapeutic_menu_controller.js',
-  '/modules/binocular_game_engine.js',
-  '/modules/anti_suppression_catch.js',
-  '/modules/shape_alignment.js',
-  '/modules/vergence_tracker_game.js',
-  '/modules/saccadic_tracking_game.js',
-  '/modules/rds_therapy_game.js',
-  '/modules/divergence_therapy_game.js',
-  '/modules/convergence_therapy_game.js',
-  '/modules/cam_visual_stimulator_game.js',
-  '/modules/anti_crowding_game.js',
-  '/modules/red_cone_stimulator_game.js',
-  '/modules/okn_stimulation_game.js',
-  '/modules/gabor_perceptual_learning_game.js',
-  '/modules/dichoptic_pursuit_game.js',
+    /* Nhóm Critical 3 — Optotype SVG + icons (chỉ tải file còn thiếu). */
+    const staticCache = await caches.open(STATIC_ASSET_CACHE);
+    await Promise.all(PRECACHE_STATIC_ASSETS.map((url) => precacheIfMissing(staticCache, url)));
 
-  /* Thư viện CDN (để UI hoạt động đầy đủ khi offline) */
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
-  'https://cdn.jsdelivr.net/npm/chart.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'
-];
-
-/* Sự kiện install — Pre-caching App Shell + bộ đĩa Ishihara */
-self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    const appCache = await caches.open(APP_CACHE);
-    /* Cache từng file độc lập: một URL lỗi không làm hỏng toàn bộ cài đặt. */
-    await Promise.allSettled(urlsToCache.map((url) => appCache.add(url)));
-
+    /* Bộ đĩa Ishihara — bucket riêng, cũng chỉ tải file còn thiếu. */
     const ishiharaCache = await caches.open(ISHIHARA_ASSET_CACHE);
-    await Promise.allSettled(ISHIHARA_ASSETS.map((url) => ishiharaCache.add(url)));
+    await Promise.all(PRECACHE_ISHIHARA.map((url) => precacheIfMissing(ishiharaCache, url)));
+  } catch (error) {
+    /* Atomic: bất kỳ file critical nào lỗi → xóa cache dở dang rồi hủy install.
+     * Kiosk giữ nguyên 100% SW + cache phiên bản cũ. */
+    await caches.delete(APP_CACHE);
+    throw error;
+  }
 
-    /* Cập nhật cần được người dùng cấp phép (xem sự kiện message SKIP_WAITING),
-       KHÔNG tự động skipWaiting để tránh làm đứt gãy phiên khám đang diễn ra. */
+  /* Nhóm Tùy chọn — Docs phụ: lỗi không hủy install. */
+  const docsOptional = PRECACHE_APP_SHELL.filter((url) => url.startsWith('/docs/'));
+  await Promise.allSettled(docsOptional.map((url) => precacheRequired(appCache, url)));
+}
+
+/* Cài đặt: pre-cache nguyên tử. Không skipWaiting tự động để không cắt
+ * ngang phiên khám đang chạy (chờ tín hiệu SKIP_WAITING từ Update Toast). */
+self.addEventListener('install', (event) => {
+  event.waitUntil(installAtomic());
+});
+
+/* Kích hoạt: dọn sạch mọi cache vision-emr-* không còn thuộc 4 bucket. */
+self.addEventListener('activate', (event) => {
+  const keep = new Set([APP_CACHE, STATIC_ASSET_CACHE, ISHIHARA_ASSET_CACHE, VENDOR_CACHE]);
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith('vision-emr-') && !keep.has(name))
+        .map((name) => caches.delete(name))
+    );
+    await self.clients.claim();
   })());
 });
 
-/* Sự kiện activate — Dọn dẹp cache cũ không thuộc 2 cache hiện hành */
-self.addEventListener('activate', (event) => {
-  const keep = new Set([APP_CACHE, ISHIHARA_ASSET_CACHE]);
-  event.waitUntil(
-    caches.keys()
-      .then((cacheNames) => Promise.all(
-        cacheNames.filter((name) => !keep.has(name)).map((name) => caches.delete(name))
-      ))
-      .then(() => self.clients.claim())
-  );
-});
+/** Fetch có timeout cho navigation chưa precache (kiosk mất WAN không treo). */
+function fetchWithTimeout(request, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(request, { signal: controller.signal, cache: 'no-store' })
+    .finally(() => clearTimeout(timer));
+}
 
-/* Cache First cho bộ đĩa Ishihara (tên file bất biến) */
-async function ishiharaCacheFirst(request) {
+/** Navigation: tra APP_CACHE theo pathname (bỏ query, '/' → /index.html). */
+async function handleNavigation(request) {
   const url = new URL(request.url);
-  // Bỏ query cache-bust để mỗi file chỉ có 1 bản trong cache.
+  const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
+  const appCache = await caches.open(APP_CACHE);
+
+  const cached = await appCache.match(pathname, { ignoreSearch: true });
+  if (cached) return cached;
+
+  try {
+    const response = await fetchWithTimeout(request, NAV_TIMEOUT_MS);
+    if (response && response.ok) return response;
+  } catch (err) {
+    /* rơi xuống trang offline */
+  }
+
+  const offline = await appCache.match(OFFLINE_URL, { ignoreSearch: true });
+  if (offline) return offline;
+
+  return new Response(
+    '<!doctype html><meta charset="utf-8"><title>Ngoại tuyến</title>' +
+    '<body style="font-family:system-ui;padding:40px">Không có kết nối mạng và trang chưa được lưu trên máy. ' +
+    'Vui lòng kết nối mạng rồi thử lại.</body>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  );
+}
+
+/**
+ * Cache-First trên đúng bucket của asset. Khóa cache bỏ query string
+ * (cache-bust) và tra với ignoreSearch để không sinh bản trùng.
+ */
+async function cacheFirst(request, cacheName) {
+  const url = new URL(request.url);
   const key = new Request(`${url.origin}${url.pathname}`);
-  const cache = await caches.open(ISHIHARA_ASSET_CACHE);
-  const cached = await cache.match(key);
+  const cache = await caches.open(cacheName);
+
+  const cached = (await cache.match(key, { ignoreSearch: true }))
+    || (await cache.match(request, { ignoreSearch: true }));
   if (cached) return cached;
 
   try {
     const response = await fetch(request);
-    if (response && response.ok) cache.put(key, response.clone());
+    if (response && response.ok && response.type === 'basic') {
+      /* File phụ chưa precache → lưu lại cho lần sau (lỗi cache đầy: bỏ qua). */
+      try {
+        await cache.put(key, response.clone());
+      } catch (err) {
+        /* bỏ qua */
+      }
+    }
     return response;
   } catch (err) {
-    return new Response('', { status: 504, statusText: 'Ishihara asset offline' });
+    return new Response('', { status: 504, statusText: 'Asset offline' });
   }
 }
 
-/* Network First cho App Shell (giữ hành vi cũ) */
-function appNetworkFirst(request) {
-  return fetch(request)
-    .then((response) => response)
-    .catch(() => caches.match(request).then((cached) => {
-      /* Điều hướng tới URL chưa cache → hiển thị trang offline thân thiện */
-      if (request.mode === 'navigate') {
-        return cached || caches.match('/offline.html');
-      }
-      return cached;
-    }));
-}
-
-/* Sự kiện fetch */
+/* Sự kiện fetch — bypass rõ ràng theo plan §1.3. */
 self.addEventListener('fetch', (event) => {
-  /* Chỉ xử lý yêu cầu GET */
-  if (event.request.method !== 'GET') return;
+  const request = event.request;
+  if (request.method !== 'GET') return;
 
-  const url = new URL(event.request.url);
-  if (url.origin === self.location.origin && url.pathname.startsWith(ISHIHARA_ASSET_PREFIX)) {
-    event.respondWith(ishiharaCacheFirst(event.request));
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch (err) {
+    return;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (isBypassHost(url.hostname)) return;
+
+  const sameOrigin = url.origin === self.location.origin;
+  if (!sameOrigin) {
+    /* LAN nội bộ (Remote LAN) và mọi host ngoài origin: để trình duyệt xử lý. */
+    if (isLanHost(url.hostname)) return;
     return;
   }
 
-  event.respondWith(appNetworkFirst(event.request));
+  /* Network-Only: kiểm tra mạng/phiên bản phải luôn hỏi server. */
+  if (NETWORK_ONLY_PATHS.has(url.pathname)) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+
+  if (request.mode === 'navigate') {
+    event.respondWith(handleNavigation(request));
+    return;
+  }
+
+  const pathname = url.pathname;
+  if (pathname.startsWith('/generated/ishihara_color_test/')) {
+    event.respondWith(cacheFirst(request, ISHIHARA_ASSET_CACHE));
+    return;
+  }
+  if (pathname.startsWith('/generated/drthe_optotype/') || pathname.startsWith('/icons/')) {
+    event.respondWith(cacheFirst(request, STATIC_ASSET_CACHE));
+    return;
+  }
+  if (pathname.startsWith('/js/vendor/')) {
+    event.respondWith(cacheFirst(request, VENDOR_CACHE));
+    return;
+  }
+  if (
+    pathname.startsWith('/css/')
+    || pathname.startsWith('/js/')
+    || pathname.startsWith('/modules/')
+    || pathname.startsWith('/docs/')
+    || pathname === '/manifest.json'
+    || pathname.endsWith('.html')
+  ) {
+    event.respondWith(cacheFirst(request, APP_CACHE));
+    return;
+  }
+  /* Tài nguyên cùng origin khác: để trình duyệt tự xử lý. */
 });
 
 /* Tín hiệu cấp phép cập nhật từ trang (người dùng bấm "Tải lại" trong Update Toast) */
