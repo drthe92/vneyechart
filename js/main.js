@@ -2102,6 +2102,34 @@ function ensureTherapeuticWorkspace() {
 }
 
 /**
+ * Icon inline SVG cho nút chuyển workspace (thay FontAwesome CDN đã gỡ ở B1).
+ * Phải khớp markup SVG của #workspace-toggle-btn trong index.html.
+ */
+const WORKSPACE_ICON_SVG = {
+  gamepad: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    + '<line x1="6" y1="11" x2="10" y2="11"></line>'
+    + '<line x1="8" y1="9" x2="8" y2="13"></line>'
+    + '<line x1="15" y1="12" x2="15.01" y2="12"></line>'
+    + '<line x1="18" y1="10" x2="18.01" y2="10"></line>'
+    + '<rect x="2" y="6" width="20" height="12" rx="3"></rect>'
+    + '</svg>',
+  clinic: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    + '<path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"></path>'
+    + '<path d="M2 21h20"></path>'
+    + '<path d="M12 8v6"></path>'
+    + '<path d="M9 11h6"></path>'
+    + '</svg>'
+};
+
+/** Đổi icon + data-workspace-icon (deep-link và test dựa vào attribute này). */
+function setWorkspaceIcon(toggleBtn, iconName) {
+  const svg = WORKSPACE_ICON_SVG[iconName];
+  if (!toggleBtn || !svg) return;
+  toggleBtn.innerHTML = svg;
+  toggleBtn.dataset.workspaceIcon = iconName;
+}
+
+/**
  * Toggle between Diagnostic (Phòng khám) and Therapeutic (Huấn luyện) workspaces.
  * Dispatches CustomEvent 'onWorkspaceChanged' for modules to cleanup.
  */
@@ -2142,11 +2170,8 @@ function toggleWorkspace() {
       menuTher.style.display = 'block';
     }
 
-    // Update toggle button icon → clinic-medical (return to diagnostic)
-    const icon = toggleBtn.querySelector('i');
-    if (icon) {
-      icon.className = 'fas fa-clinic-medical';
-    }
+    // Update toggle button icon → clinic (return to diagnostic)
+    setWorkspaceIcon(toggleBtn, 'clinic');
     toggleBtn.setAttribute('title', 'Quay lại Phòng khám');
     toggleBtn.setAttribute('aria-label', 'Quay lại Phòng khám');
 
@@ -2172,10 +2197,7 @@ function toggleWorkspace() {
     if (menuDiag) menuDiag.style.display = 'grid';
 
     // Update toggle button icon → gamepad (go to therapeutic)
-    const icon = toggleBtn.querySelector('i');
-    if (icon) {
-      icon.className = 'fas fa-gamepad';
-    }
+    setWorkspaceIcon(toggleBtn, 'gamepad');
     toggleBtn.setAttribute('title', 'Huấn luyện thị giác');
     toggleBtn.setAttribute('aria-label', 'Chuyển đổi sang Huấn luyện thị giác');
 
@@ -2520,9 +2542,10 @@ function init() {
   const moduleId = urlParams.get('module');
 
   if (action === 'practice' && moduleId) {
-    // 1. Chuyển sang workspace Phòng tập (nếu đang ở màn hình chẩn đoán có icon gamepad)
+    // 1. Chuyển sang workspace Phòng tập (nếu đang ở màn hình chẩn đoán; icon
+    //    gamepad trong data-workspace-icon do toggleWorkspace cập nhật)
     const workspaceBtn = document.getElementById('workspace-toggle-btn');
-    if (workspaceBtn && workspaceBtn.innerHTML.includes('fa-gamepad')) {
+    if (workspaceBtn && workspaceBtn.dataset.workspaceIcon === 'gamepad') {
       workspaceBtn.click();
     }
 
