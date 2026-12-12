@@ -2,8 +2,8 @@
  * remote_host.js — Phía màn chính (Host) của Remote v2.1.x (ETDRS + M1).
  *
  * Vòng đời room:
- *   waiting (QR 5 phút) → paired (1 remoteUid) → closed (Ngắt / hết hạn / đổi QR)
- * Room sống qua nhiều bệnh nhân trong ca (2 giờ, tự gia hạn tối đa 4 giờ).
+ *   waiting (QR 15 phút) → paired (1 remoteUid) → closed (Ngắt / hết hạn / đổi QR)
+ * Room sống qua nhiều bệnh nhân trong ca (2 giờ, tự gia hạn tối đa 8 giờ).
  *
  * Không chứa PHI: mirror do module cung cấp + sanitizeMirror() trước khi ghi.
  */
@@ -161,7 +161,7 @@ export class RemoteHost {
       this._toast('Chưa sẵn sàng đăng nhập ẩn danh — thử lại sau vài giây.', 'warning');
       return;
     }
-    // QR waiting quá 5 phút → tự đóng và tạo room mới khi mở lại.
+    // QR waiting quá 15 phút → tự đóng và tạo room mới khi mở lại.
     if (this.room && this.room.status === ROOM_STATUS.WAITING &&
         Date.now() - this.room.createdAt > QR_WAITING_TTL_MS) {
       const expiredId = this.room.id;
@@ -221,7 +221,7 @@ export class RemoteHost {
           <button type="button" id="remote-disconnect-btn" data-test="remote-disconnect" style="flex:1 1 160px;min-height:48px;border:none;border-radius:10px;background:#b91c1c;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Ngắt điện thoại</button>
           <button type="button" id="remote-new-qr-btn" data-test="remote-new-qr" style="flex:1 1 160px;min-height:48px;border:1px solid #475569;border-radius:10px;background:transparent;color:#e2e8f0;font-weight:700;font-size:15px;cursor:pointer;">Đổi mã QR</button>
         </div>
-        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Mã QR chỉ chứa mã phòng + khoá ghép trong phần <code>#</code> của URL. Không có tên/SĐT bệnh nhân. QR hết hiệu lực sau 5 phút nếu chưa quét.</p>
+        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Mã QR chỉ chứa mã phòng + khoá ghép trong phần <code>#</code> của URL. Không có tên/SĐT bệnh nhân. QR hết hiệu lực sau 15 phút nếu chưa quét.</p>
       </div>`;
 
     const qrBox = overlay.querySelector('#remote-qr-svg');
@@ -467,7 +467,7 @@ export class RemoteHost {
     if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
     const now = Date.now();
     const patch = { hostHeartbeatAt: nowTs(this.transport, now), hostUpdatedAt: nowTs(this.transport, now) };
-    // Gia hạn tối đa 4 giờ kể từ lúc tạo room nếu đang dùng.
+    // Gia hạn tối đa 8 giờ kể từ lúc tạo room nếu đang dùng.
     const maxAt = this.room.createdAt + ROOM_MAX_TTL_MS;
     if (now + ROOM_EXTEND_WINDOW_MS > this.room.createdAt + ROOM_TTL_MS && now < maxAt) {
       patch.expiresAt = nowTs(this.transport, Math.min(now + ROOM_TTL_MS, maxAt));
@@ -817,10 +817,10 @@ export class RemoteHost {
     if (this._qrTimer) return;
     this._qrTimer = setInterval(() => {
       if (!this.room) return;
-      // Paired nhưng 30 phút không có lệnh nào → tự đóng (SPEC §3).
+      // Paired nhưng 2 giờ không có lệnh nào → tự đóng (SPEC §3).
       if (this.room.status === ROOM_STATUS.PAIRED &&
           Date.now() - this._lastCommandAt > ROOM_IDLE_MS) {
-        this.disconnect('Remote tự ngắt sau 30 phút không có lệnh.');
+        this.disconnect('Remote tự ngắt sau 2 giờ không có lệnh.');
         return;
       }
       if (this.room.status === ROOM_STATUS.WAITING &&

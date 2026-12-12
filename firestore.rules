@@ -132,7 +132,7 @@ service cloud.firestore {
           && request.resource.data.deviceLabel is string
           && request.resource.data.deviceLabel.size() <= 60
           && get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.status == 'waiting'
-          && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.createdAt + duration.value(5, 'm')
+          && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.createdAt + duration.value(15, 'm')
           && request.time < get(/databases/$(database)/documents/RemoteRooms/$(roomId)).data.expiresAt;
 
         allow update: if false;

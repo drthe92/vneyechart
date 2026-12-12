@@ -2956,14 +2956,14 @@ function readSwExpectations() {
       /từ chối/i.test(afterReject.title + ' ' + afterReject.text) && probesAfter === probesBefore,
       `rejected=${rejectedJoin}, title="${afterReject.title}", polling=${afterReject.poll}, probes=${probesBefore}→${probesAfter}`);
 
-    // 8) TTL QR thống nhất 5 phút (hằng số + thông báo Host & Remote).
+    // 8) TTL QR thống nhất 15 phút (hằng số + thông báo Host & Remote).
     const ttl = await page.evaluate(async () => {
       const p = await import('/js/remote_protocol.js');
       const panelText = document.getElementById('remote-panel-overlay')?.textContent || '';
       return {
         qr: p.QR_WAITING_TTL_MS,
         join: p.JOIN_REQUEST_TTL_MS,
-        panel5: /hết hiệu lực sau 5 phút/i.test(panelText),
+        panel15: /hết hiệu lực sau 15 phút/i.test(panelText),
       };
     });
     const clientSource = await remoteRejected.evaluate(async () => {
@@ -2972,10 +2972,58 @@ function readSwExpectations() {
         return await res.text();
       } catch (e) { return ''; }
     });
-    check('Remote: TTL QR chờ duyệt thống nhất 5 phút (hằng số + thông báo hai phía)',
-      ttl.qr === 300000 && ttl.join === 300000 && ttl.panel5 &&
-      /5 phút/.test(clientSource) && !/10 phút/.test(clientSource),
-      `QR=${ttl.qr}, JOIN=${ttl.join}, panel5=${ttl.panel5}, clientHas10=${/10 phút/.test(clientSource)}`);
+    check('Remote: TTL QR chờ duyệt thống nhất 15 phút (hằng số + thông báo hai phía)',
+      ttl.qr === 900000 && ttl.join === 900000 && ttl.panel15 &&
+      /15 phút/.test(clientSource) && !/10 phút/.test(clientSource),
+      `QR=${ttl.qr}, JOIN=${ttl.join}, panel15=${ttl.panel15}, clientHas10=${/10 phút/.test(clientSource)}`);
+
+    // 8b) Idle-close: paired không lệnh 2 giờ mới đóng (mốc cũ 30 phút không còn).
+    // Dùng mock thời gian + gọi trực tiếp callback timer, không chờ thật.
+    const idle = await page.evaluate(async () => {
+      const { RemoteHost } = await import('/js/remote_host.js');
+      const p = await import('/js/remote_protocol.js');
+      const noop = async () => {};
+      const transport = {
+        getUid: () => 'SMOKE_IDLE_UID',
+        updateRoom: noop,
+        clearCommands: noop,
+        clearJoinRequests: noop,
+      };
+      const h = new RemoteHost({ transport });
+      h.uid = 'SMOKE_IDLE_UID';
+      const now = Date.now();
+      h.room = {
+        id: 'idle-room', secret: 'x'.repeat(16), createdAt: now - 6 * 60 * 60 * 1000,
+        status: p.ROOM_STATUS.PAIRED, hostUid: 'SMOKE_IDLE_UID', remoteUid: 'REMOTE_IDLE_UID',
+      };
+      let tick = null;
+      const realSetInterval = window.setInterval;
+      window.setInterval = (fn) => { tick = fn; return 0; };
+      try { h._startQrTimer(); } finally { window.setInterval = realSetInterval; }
+      let disconnects = 0;
+      h.disconnect = async () => { disconnects += 1; };
+      const realNow = Date.now;
+      const runAfter = (offsetMs) => {
+        h._lastCommandAt = now - offsetMs;
+        Date.now = () => now;
+        if (tick) tick();
+        Date.now = realNow;
+        return disconnects;
+      };
+      return {
+        hasTick: !!tick,
+        idle: p.ROOM_IDLE_MS,
+        max: p.ROOM_MAX_TTL_MS,
+        at30m: runAfter(30 * 60 * 1000 + 5000),
+        at90m: runAfter(90 * 60 * 1000),
+        justUnder2h: runAfter(p.ROOM_IDLE_MS - 1000),
+        justOver2h: runAfter(p.ROOM_IDLE_MS + 1000),
+      };
+    });
+    check('Remote: room paired KHÔNG đóng ở mốc 30 phút cũ, chỉ đóng sau 2 giờ không lệnh',
+      idle.hasTick && idle.idle === 2 * 60 * 60 * 1000 && idle.max === 8 * 60 * 60 * 1000 &&
+      idle.at30m === 0 && idle.at90m === 0 && idle.justUnder2h === 0 && idle.justOver2h === 1,
+      `tick=${idle.hasTick}, idle=${idle.idle}, max=${idle.max}, disconnects 30m=${idle.at30m}, 90m=${idle.at90m}, <2h=${idle.justUnder2h}, >2h=${idle.justOver2h}`);
 
     // 9) Nút "Ngắt" trên điện thoại → gửi DISCONNECT → Host đóng room.
     const remoteEnd = await context.newPage();

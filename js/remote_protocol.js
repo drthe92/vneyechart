@@ -41,16 +41,16 @@ export const NAV_COMMANDS = Object.freeze([REMOTE_COMMANDS.NEXT, REMOTE_COMMANDS
 //  Thời gian / giới hạn
 // ================================================================
 export const ROOM_TTL_MS = 2 * 60 * 60 * 1000;        // 2 giờ
-export const ROOM_MAX_TTL_MS = 4 * 60 * 60 * 1000;    // gia hạn tối đa 4 giờ
+export const ROOM_MAX_TTL_MS = 8 * 60 * 60 * 1000;    // gia hạn tối đa 8 giờ
 export const ROOM_EXTEND_WINDOW_MS = 15 * 60 * 1000;  // gia hạn khi còn < 15 phút
-export const QR_WAITING_TTL_MS = 5 * 60 * 1000;       // QR chưa quét hết hiệu lực
+export const QR_WAITING_TTL_MS = 15 * 60 * 1000;      // QR chưa quét hết hiệu lực
 export const HOST_HEARTBEAT_MS = 30 * 1000;
 export const HOST_STALE_MS = 65 * 1000;
 export const COMMAND_MAX_AGE_MS = 15 * 1000;
-// Thống nhất 5 phút với QR/Rules/Host (trước đây để lệch 10 phút).
+// Thống nhất 15 phút với QR/Rules/Host (trước đây để lệch 10 phút).
 export const JOIN_REQUEST_TTL_MS = QR_WAITING_TTL_MS;
-// Tự đóng room khi paired nhưng 30 phút không có lệnh nào (SPEC §3).
-export const ROOM_IDLE_MS = 30 * 60 * 1000;
+// Tự đóng room khi paired nhưng 2 giờ không có lệnh nào (SPEC §3).
+export const ROOM_IDLE_MS = 2 * 60 * 60 * 1000;
 export const MIRROR_MAX_BYTES = 2048;
 
 export const ROOM_STATUS = Object.freeze({

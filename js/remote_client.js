@@ -142,7 +142,7 @@ class RemoteClient {
           this._lock('Đã ngắt kết nối', 'Phiên Remote đã kết thúc (bị ngắt hoặc hết hạn). Quét lại mã QR trên màn chính nếu cần.');
         }
       } else if (Date.now() - this._pollStartedAt > QR_WAITING_TTL_MS) {
-        this._lock('Mã QR đã hết hiệu lực', 'Mã QR chỉ dùng trong 5 phút. Hãy quét mã mới trên màn chính.');
+        this._lock('Mã QR đã hết hiệu lực', 'Mã QR chỉ dùng trong 15 phút. Hãy quét mã mới trên màn chính.');
       }
     }
   }
@@ -151,7 +151,7 @@ class RemoteClient {
     this.room = room;
     if (!room) return;
     if (isExpired(room.expiresAt)) {
-      this._lock('Phiên Remote đã hết hạn', 'Mã QR đã quá 2 giờ. Hãy tạo mã mới trên màn chính.');
+      this._lock('Phiên Remote đã hết hạn', 'Phiên Remote đã quá hạn sử dụng. Hãy tạo mã mới trên màn chính.');
       return;
     }
     if (room.status === ROOM_STATUS.CLOSED) {
