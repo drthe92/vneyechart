@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-3c828d81';
+self.APP_CACHE = 'vision-emr-app-39c21df4';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -42,6 +42,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/shortcuts.html',
   '/index.html',
   '/js/calibration.js',
+  '/js/clinic_settings.js',
   '/js/controller.js',
   '/js/credit_card_calibration.js',
   '/js/dashboard_controller.js',
