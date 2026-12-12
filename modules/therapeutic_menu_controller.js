@@ -1617,6 +1617,26 @@ window.migrateTherapyLevelsToPatient = function(patientId) {
 let _fbSessionsCache = { pid: null, ts: 0, snapshot: null };
 let _fbSessionsInflight = null;
 
+/** Online thật (WAN): ưu tiên NetworkMonitor vì navigator.onLine vẫn = true khi mất WAN. */
+function _isWanOnline() {
+    if (typeof window !== 'undefined' && window.NetworkMonitor &&
+        typeof window.NetworkMonitor.isOnline === 'function') {
+        try { return window.NetworkMonitor.isOnline() !== false; } catch (e) { /* ignore */ }
+    }
+    return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+/** Đua promise với timeout → reject để cờ __levelSyncPending không bị treo. */
+function _withTimeout(promise, ms, label) {
+    let timer = null;
+    const timeout = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(label || 'timeout')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
 async function _getPatientSessionsCached(pid) {
     const now = Date.now();
     if (_fbSessionsCache.pid === pid && _fbSessionsCache.snapshot &&
@@ -1624,9 +1644,21 @@ async function _getPatientSessionsCached(pid) {
         return _fbSessionsCache.snapshot;
     }
     if (!_fbSessionsInflight) {
-        _fbSessionsInflight = window.db.collection("Patients").doc(pid).collection("Sessions").get()
+        // Offline: đọc cache Firestore cục bộ ngay (timeout 3s) thay vì chờ
+        // mạng — tránh treo syncAllTherapyLevels/__levelSyncPending.
+        // Online: giữ nguyên hành vi đọc server như cũ.
+        const offline = !_isWanOnline();
+        const query = window.db.collection("Patients").doc(pid).collection("Sessions");
+        const read = offline
+            ? _withTimeout(query.get({ source: 'cache' }), 3000, 'level-sync-cache-timeout')
+            : query.get();
+        _fbSessionsInflight = read
             .then(snap => {
-                _fbSessionsCache = { pid: pid, ts: Date.now(), snapshot: snap };
+                // Chỉ cache kết quả đọc server; snapshot cache offline có thể
+                // thiếu bản ghi mới nên không giữ lại 60s.
+                if (!offline) {
+                    _fbSessionsCache = { pid: pid, ts: Date.now(), snapshot: snap };
+                }
                 return snap;
             })
             .catch(err => {

@@ -19,8 +19,34 @@ import {
 
 const PANEL_ID = 'remote-panel-overlay';
 
+/** Timeout tạo room — Firestore persistence có thể treo khi WAN rớt giữa chừng. */
+const CREATE_ROOM_TIMEOUT_MS = 5000;
+
 function nowTs(transport, ms = Date.now()) {
   return transport.timestamp ? transport.timestamp(ms) : ms;
+}
+
+/**
+ * Online thật (WAN): ưu tiên NetworkMonitor vì navigator.onLine vẫn = true
+ * khi router còn bật nhưng đường Internet đứt.
+ */
+function isWanOnline() {
+  if (typeof window !== 'undefined' && window.NetworkMonitor &&
+      typeof window.NetworkMonitor.isOnline === 'function') {
+    try { return window.NetworkMonitor.isOnline() !== false; } catch (e) { /* ignore */ }
+  }
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+/** Đua promise với timeout → reject để UI không kẹt trạng thái chờ. */
+function withTimeout(promise, ms, message) {
+  let timer = null;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 export class RemoteHost {
@@ -86,6 +112,9 @@ export class RemoteHost {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => this._updateBadge());
       window.addEventListener('offline', () => this._updateBadge());
+      // Mất WAN nhưng navigator.onLine vẫn true → NetworkMonitor phát sự kiện.
+      window.addEventListener('network:online', () => this._updateBadge());
+      window.addEventListener('network:offline', () => this._updateBadge());
       // Đóng room khi đóng tab Host (SPEC §6). pagehide phủ cả mobile Safari;
       // beforeunload là lớp dự phòng. Lưu ý: F5 cũng kích hoạt → phải tạo lại QR.
       window.addEventListener('pagehide', () => this._closeOnUnload());
@@ -116,6 +145,17 @@ export class RemoteHost {
   //  Panel QR
   // ================================================================
   async openPanel() {
+    // Remote qua Firestore cần Internet: báo ngay thay vì chờ _resolveUid() ~6s.
+    if (!isWanOnline()) {
+      this._toast(
+        'Remote điện thoại qua Internet tạm không khả dụng khi mất mạng. ' +
+        'Hãy điều khiển trực tiếp bằng bàn phím/chuột/màn cảm ứng ' +
+        '(hoặc Remote LAN nếu đã kết nối mạng nội bộ).',
+        'warning'
+      );
+      this._updateBadge();
+      return;
+    }
     const uid = await this._resolveUid();
     if (!uid) {
       this._toast('Chưa sẵn sàng đăng nhập ẩn danh — thử lại sau vài giây.', 'warning');
@@ -217,6 +257,16 @@ export class RemoteHost {
   //  Tạo / đóng room
   // ================================================================
   async _createRoom() {
+    if (!isWanOnline()) {
+      this._toast('Remote qua Internet cần mạng — kiểm tra kết nối rồi thử lại.', 'warning');
+      this._teardownLoops();
+      this.room = null;
+      if (typeof document !== 'undefined' && document.getElementById(PANEL_ID)) {
+        this.closePanel();
+      }
+      this._updateBadge();
+      return false;
+    }
     const uid = await this._resolveUid();
     if (!uid) return false;
     const roomId = generateRoomId();
@@ -235,9 +285,26 @@ export class RemoteHost {
       mirror: null,
     };
     try {
-      await this.transport.setRoom(roomId, data);
+      await withTimeout(
+        this.transport.setRoom(roomId, data),
+        CREATE_ROOM_TIMEOUT_MS,
+        'REMOTE_CREATE_ROOM_TIMEOUT'
+      );
     } catch (e) {
-      this._toast('Không tạo được phòng Remote (kiểm tra mạng/Firestore).', 'error');
+      const timedOut = /REMOTE_CREATE_ROOM_TIMEOUT/.test((e && e.message) || '');
+      // Dọn trạng thái dở: không giữ room/badge/panel ở trạng thái "chờ QR".
+      this.room = null;
+      this._teardownLoops();
+      if (typeof document !== 'undefined' && document.getElementById(PANEL_ID)) {
+        this.closePanel();
+      }
+      this._updateBadge();
+      this._toast(
+        timedOut
+          ? 'Không tạo được phòng Remote sau 5 giây (mạng chậm hoặc mất kết nối). Kiểm tra mạng rồi thử lại.'
+          : 'Không tạo được phòng Remote (kiểm tra mạng/Firestore).',
+        'error'
+      );
       return false;
     }
     this.room = {
@@ -726,12 +793,12 @@ export class RemoteHost {
     const btn = document.getElementById('remote-qr-btn');
     if (!badge) return;
     const status = this.room ? this.room.status : null;
+    const online = isWanOnline();
     let text = '';
     let color = '#94a3b8';
     if (status === ROOM_STATUS.PAIRED) {
-      text = (typeof navigator !== 'undefined' && navigator.onLine === false)
-        ? 'Remote mất kết nối' : 'Remote đã kết nối';
-      color = (typeof navigator !== 'undefined' && navigator.onLine === false) ? '#fbbf24' : '#4ade80';
+      text = online ? 'Remote đã kết nối' : 'Remote mất mạng';
+      color = online ? '#4ade80' : '#fbbf24';
     } else if (status === ROOM_STATUS.WAITING) {
       text = 'Chờ quét QR'; color = '#fbbf24';
     }

@@ -612,9 +612,66 @@ function _loadLocalEmr(patientId, localTimestampsBySeries, localIds) {
     }
 }
 
+/**
+ * Online thật (WAN): ưu tiên NetworkMonitor (navigator.onLine vẫn = true khi
+ * router còn bật nhưng đường Internet đứt).
+ */
+function _isWanOnline() {
+    if (typeof window !== 'undefined' && window.NetworkMonitor &&
+        typeof window.NetworkMonitor.isOnline === 'function') {
+        try { return window.NetworkMonitor.isOnline() !== false; } catch (e) { /* ignore */ }
+    }
+    return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+/** Đua promise với timeout → reject để dashboard không chờ Firestore quá lâu. */
+function _raceTimeout(promise, ms, label) {
+    let timer = null;
+    const timeout = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(label || 'timeout')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
+/** Đọc Sessions từ cache Firestore cục bộ — không phát sinh lượt đọc mạng. */
+function _readSessionsFromCache(patientId) {
+    return window.db.collection("Patients").doc(patientId)
+        .collection("Sessions").get({ source: 'cache' });
+}
+
+/**
+ * Nhãn cảnh báo ngay trong #progress-dashboard-modal để bác sĩ không nhầm
+ * dữ liệu trên máy là dữ liệu server mới nhất.
+ */
+function _setDashboardOfflineNote(visible) {
+    const modal = document.getElementById('progress-dashboard-modal');
+    if (!modal) return;
+    const existing = document.getElementById('dashboard-offline-note');
+    if (!visible) {
+        if (existing) existing.remove();
+        return;
+    }
+    const el = existing || document.createElement('div');
+    el.id = 'dashboard-offline-note';
+    el.dataset.test = 'dashboard-offline-note';
+    el.setAttribute('role', 'status');
+    el.style.cssText = [
+        'margin:0 0 14px', 'padding:10px 12px', 'border-radius:8px',
+        'background:rgba(251,191,36,0.12)', 'border:1px solid #fbbf24',
+        'color:#fcd34d', 'font-size:0.95em', 'line-height:1.45',
+    ].join(';');
+    el.textContent = 'Đang ngoại tuyến — dữ liệu lưu trên máy / bản cache gần nhất';
+    if (!existing) modal.insertBefore(el, modal.firstChild);
+}
+
 async function fetchFirebaseData() {
     const patientId = localStorage.getItem("currentPatientId");
     if (!patientId) return;
+
+    const offline = !_isWanOnline();
+    _setDashboardOfflineNote(offline);
 
     dynamicSeries = {};
     const localTimestampsBySeries = new Map();
@@ -623,7 +680,7 @@ async function fetchFirebaseData() {
     // 1. LOCAL-FIRST: nạp dữ liệu lưu trên máy — hoạt động cả khi mất mạng
     _loadLocalEmr(patientId, localTimestampsBySeries, localIds);
 
-    // 2. FIREBASE: merge nếu có kết nối; offline → giữ nguyên dữ liệu local
+    // 2. FIREBASE: merge nếu có kết nối; offline → cache cục bộ, không chờ mạng
     if (!window.db) {
         _aggregateByDay();
         _pruneShortSeries();
@@ -636,13 +693,17 @@ async function fetchFirebaseData() {
         // _aggregateByDay() tự sắp xếp theo timestamp. Sau mỗi lần app lưu
         // Session, cache bị hủy (invalidatePatientSessionsCache) nên dashboard
         // vẫn thấy dữ liệu mới nhất ngay lập tức.
-        const snapshot = (typeof window.getPatientSessionsCached === 'function')
-            ? await window.getPatientSessionsCached(patientId)
-            : await window.db.collection("Patients")
-                .doc(patientId)
-                .collection("Sessions")
-                .orderBy("timestamp", "asc")
-                .get();
+        // Offline: đọc cache Firestore cục bộ với timeout 2.5s — không chờ
+        // timeout mạng dài, biểu đồ vẫn vẽ ngay từ dữ liệu máy + cache.
+        const snapshot = offline
+            ? await _raceTimeout(_readSessionsFromCache(patientId), 2500, 'dashboard-cache-timeout')
+            : ((typeof window.getPatientSessionsCached === 'function')
+                ? await window.getPatientSessionsCached(patientId)
+                : await window.db.collection("Patients")
+                    .doc(patientId)
+                    .collection("Sessions")
+                    .orderBy("timestamp", "asc")
+                    .get());
 
         snapshot.forEach(doc => {
             const data = doc.data();

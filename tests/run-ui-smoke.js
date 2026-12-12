@@ -8416,6 +8416,281 @@ async function dismissCalibrationGate(page) {
       await syncCtx.close();
     }
 
+    // ================================================================
+    // B5 — Offline experience: Remote QR, Dashboard, Level Sync
+    // Context riêng, chặn Firebase thật; context.setOffline(true) để mô phỏng
+    // mất WAN thật (navigator.onLine=false + NetworkMonitor báo offline).
+    // ================================================================
+    const b5Ctx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      serviceWorkers: 'block',
+    });
+    try {
+      await b5Ctx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await b5Ctx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await b5Ctx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const b5Page = await b5Ctx.newPage();
+      await b5Page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b5Page.waitForFunction(
+        () => !!(window.__remoteHost && window.NetworkMonitor && window.showGlobalToast && window.openDashboard),
+        null, { timeout: 15000 });
+      await b5Page.waitForTimeout(500);
+      await dismissCalibrationGate(b5Page);
+      await b5Page.waitForTimeout(250);
+      await dismissCalibrationGate(b5Page);
+
+      await b5Ctx.setOffline(true);
+      await b5Page.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 8000 });
+      await b5Page.waitForTimeout(200);
+
+      // --- 1. Remote QR offline: báo ngay, không chờ 6s, không tạo room ---
+      const remoteOffline = await b5Page.evaluate(async () => {
+        const logs = [];
+        const orig = window.showGlobalToast;
+        window.showGlobalToast = (m, t, o) => {
+          logs.push({ message: String(m), type: t });
+          return orig ? orig.call(window, m, t, o) : undefined;
+        };
+        const started = performance.now();
+        document.getElementById('remote-qr-btn').click();
+        await new Promise((r) => setTimeout(r, 150));
+        const ms = performance.now() - started;
+        const debug = window.__remoteHost.getDebugInfo ? window.__remoteHost.getDebugInfo() : null;
+        window.showGlobalToast = orig;
+        return {
+          ms,
+          logs,
+          debug,
+          panel: !!document.getElementById('remote-panel-overlay'),
+        };
+      });
+      check('B5 offline: bấm Remote QR → báo ngay cần mạng (<1.5s), KHÔNG tạo room/panel (không treo 6s)',
+        remoteOffline.ms < 1500 &&
+        remoteOffline.logs.some((l) => /Remote điện thoại qua Internet tạm không khả dụng khi mất mạng/.test(l.message)) &&
+        remoteOffline.debug === null && remoteOffline.panel === false,
+        `ms=${Math.round(remoteOffline.ms)}, toast=${remoteOffline.logs.length ? remoteOffline.logs[0].type : 'none'}, ` +
+        `room=${remoteOffline.debug ? remoteOffline.debug.roomId : 'null'}, panel=${remoteOffline.panel}`);
+
+      // --- 2. Dashboard offline: local + cache Firestore, nhãn rõ ràng ---
+      const dashboardOffline = await b5Page.evaluate(async () => {
+        const pid = 'SMOKE_B5';
+        const now = Date.now();
+        localStorage.setItem('currentPatientId', pid);
+        localStorage.setItem('emr_patient_sessions', JSON.stringify([{
+          patientId: pid,
+          therapy_records: [{
+            id: 'B5-LOCAL-1',
+            timestamp: now,
+            gameName: 'M1: Hứng hạt',
+            test_id: 'm1',
+            durationSeconds: 60,
+            metrics: { customData: { hits: 8, misses: 2 } },
+          }],
+        }]));
+        const calls = [];
+        const origDb = window.db;
+        const cachedSnap = {
+          forEach: (cb) => cb({
+            data: () => ({
+              id: 'B5-CACHE-1',
+              gameName: 'M2: Căn chỉnh',
+              test_id: 'm2',
+              timestamp: { toDate: () => new Date(now - 86400000) },
+              durationSeconds: 30,
+              metrics: { accuracy: 70 },
+            }),
+          }),
+        };
+        window.db = {
+          collection: () => ({
+            doc: () => ({
+              collection: () => ({
+                get: (opts) => {
+                  const source = (opts && opts.source) || 'default';
+                  calls.push(source);
+                  if (source === 'cache') return Promise.resolve(cachedSnap);
+                  return new Promise(() => {}); // server treo: offline không được chờ
+                },
+              }),
+            }),
+          }),
+        };
+        const started = performance.now();
+        await window.openDashboard();
+        const ms = performance.now() - started;
+        const note = document.getElementById('dashboard-offline-note');
+        // Vẽ riêng từng module để xác nhận CẢ local lẫn bản cache đều vào series.
+        const select = document.getElementById('dashboard-module-select');
+        const options = select ? Array.from(select.options).map((o) => o.value) : [];
+        const rendered = {};
+        for (const key of ['1', '2']) {
+          window.renderDashboard(key);
+          const card = document.querySelector('.dashboard-chart-card');
+          const canvas = card ? card.querySelector('canvas') : null;
+          const chart = (canvas && window.Chart && window.Chart.getChart) ? window.Chart.getChart(canvas) : null;
+          rendered[key] = {
+            title: card ? (card.querySelector('h4')?.textContent || '').trim() : '',
+            values: chart ? chart.data.datasets[0].data.map((v) => Number(v)) : [],
+          };
+        }
+        window.db = origDb;
+        return {
+          ms,
+          calls,
+          options,
+          noteText: note ? note.textContent.trim() : '',
+          noteInModal: note ? note.closest('#progress-dashboard-modal') !== null : false,
+          rendered,
+        };
+      });
+      check('B5 dashboard offline: đọc cache Firestore ngay (không chờ server), hiện nhãn "ngoại tuyến" trong modal',
+        dashboardOffline.calls.length === 1 && dashboardOffline.calls[0] === 'cache' &&
+        dashboardOffline.noteInModal === true &&
+        /Đang ngoại tuyến/.test(dashboardOffline.noteText) &&
+        /dữ liệu lưu trên máy/.test(dashboardOffline.noteText) &&
+        dashboardOffline.ms < 3000,
+        `calls=${JSON.stringify(dashboardOffline.calls)}, ${Math.round(dashboardOffline.ms)}ms, note="${dashboardOffline.noteText}"`);
+
+      const m1Rendered = dashboardOffline.rendered['1'];
+      const m2Rendered = dashboardOffline.rendered['2'];
+      check('B5 dashboard offline: vẫn vẽ dữ liệu local (M1) + bản cache gần nhất (M2)',
+        dashboardOffline.options.includes('1') && dashboardOffline.options.includes('2') &&
+        /M1 - Hứng hạt/.test(m1Rendered.title) && m1Rendered.values.some((v) => Number.isFinite(v)) &&
+        /M2 - Khớp khung/.test(m2Rendered.title) && m2Rendered.values.some((v) => Number.isFinite(v)),
+        `options=${JSON.stringify(dashboardOffline.options)}, ` +
+        `M1="${m1Rendered.title}" ${JSON.stringify(m1Rendered.values)}, ` +
+        `M2="${m2Rendered.title}" ${JSON.stringify(m2Rendered.values)}`);
+
+      await b5Page.evaluate(() => window.closeDashboard());
+
+      // --- 3. Level sync offline: cache nhanh, không treo __levelSyncPending ---
+      const levelOfflineCache = await b5Page.evaluate(async () => {
+        const pid = 'SMOKE_B5';
+        localStorage.setItem('currentPatientId', pid);
+        localStorage.setItem('vision-therapy-' + pid + '-m1-max-level', '3');
+        const calls = [];
+        window.db = {
+          collection: () => ({
+            doc: () => ({
+              collection: () => ({
+                get: (opts) => {
+                  const source = (opts && opts.source) || 'default';
+                  calls.push(source);
+                  if (source === 'cache') {
+                    return new Promise((resolve) => setTimeout(
+                      () => resolve({ forEach: () => {} }), 250));
+                  }
+                  return new Promise(() => {}); // server treo
+                },
+              }),
+            }),
+          }),
+        };
+        const started = performance.now();
+        const settled = await Promise.race([
+          window.syncAllTherapyLevels(pid).then(() => true),
+          new Promise((resolve) => setTimeout(() => resolve(false), 8000)),
+        ]);
+        const ms = performance.now() - started;
+        return {
+          settled,
+          ms,
+          pending: window.__levelSyncPending,
+          calls,
+          levelM1: window.getTherapyMaxLevel('M1', 1, true),
+        };
+      });
+      check('B5 level sync offline: đọc cache (source=cache) là xong nhanh, __levelSyncPending về false, level Math.max giữ 3',
+        levelOfflineCache.settled === true && levelOfflineCache.ms < 5000 &&
+        levelOfflineCache.pending === false &&
+        levelOfflineCache.calls.length === 1 && levelOfflineCache.calls[0] === 'cache' &&
+        levelOfflineCache.levelM1 === 3,
+        `settled=${levelOfflineCache.settled}, ${Math.round(levelOfflineCache.ms)}ms, pending=${levelOfflineCache.pending}, ` +
+        `calls=${JSON.stringify(levelOfflineCache.calls)}, M1=${levelOfflineCache.levelM1}`);
+
+      const levelOfflineTimeout = await b5Page.evaluate(async () => {
+        const pid = 'SMOKE_B5';
+        window.invalidatePatientSessionsCache(pid);
+        window.db = {
+          collection: () => ({
+            doc: () => ({
+              collection: () => ({
+                get: () => new Promise(() => {}), // cả cache cũng treo
+              }),
+            }),
+          }),
+        };
+        const started = performance.now();
+        const settled = await Promise.race([
+          window.syncAllTherapyLevels(pid).then(() => true),
+          new Promise((resolve) => setTimeout(() => resolve(false), 8000)),
+        ]);
+        const ms = performance.now() - started;
+        return {
+          settled,
+          ms,
+          pending: window.__levelSyncPending,
+          levelM1: window.getTherapyMaxLevel('M1', 1, true),
+        };
+      });
+      check('B5 level sync offline: cache không phản hồi → timeout 3s thoát, __levelSyncPending false, giữ level local',
+        levelOfflineTimeout.settled === true &&
+        levelOfflineTimeout.ms >= 2500 && levelOfflineTimeout.ms < 6000 &&
+        levelOfflineTimeout.pending === false && levelOfflineTimeout.levelM1 === 3,
+        `settled=${levelOfflineTimeout.settled}, ${Math.round(levelOfflineTimeout.ms)}ms, ` +
+        `pending=${levelOfflineTimeout.pending}, M1=${levelOfflineTimeout.levelM1}`);
+
+      // --- 4. Badge PAIRED: mất WAN dù navigator.onLine vẫn true ---
+      await b5Ctx.setOffline(false);
+      await b5Page.waitForFunction(() => navigator.onLine === true, null, { timeout: 8000 });
+      await b5Ctx.route('**/version.json*', (r) => r.abort());
+      // setOffline(false) phát sự kiện 'online' → NetworkMonitor tự chạy 1 probe
+      // /version.json TRƯỚC khi test kịp cài route abort. probe() dedupe theo
+      // currentProbePromise nên checkNow() sẽ trả về chính probe đang bay đó
+      // (thành công vì request đã đi trước route) — chờ nó settle rồi mới đo.
+      // Đây là chờ trạng thái ổn định, không phải nới assert.
+      const wanProbeSettled = await b5Page.evaluate(async () => {
+        const started = performance.now();
+        let attempts = 0;
+        let online = true;
+        while (performance.now() - started < 10000) {
+          attempts += 1;
+          online = await window.NetworkMonitor.checkNow();
+          if (online === false) break;
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        return { online, attempts, ms: performance.now() - started };
+      });
+      const badgeWanDrop = await b5Page.evaluate(async (settled) => {
+        const host = window.__remoteHost;
+        host.room = { id: 'B5-BADGE', secret: 'smoke', status: 'paired', createdAt: Date.now(), remoteUid: 'U1' };
+        host._updateBadge();
+        const badge = document.getElementById('remote-status-badge');
+        const out = {
+          online: settled.online,
+          monitorOnline: window.NetworkMonitor.isOnline(),
+          navigatorOnline: navigator.onLine,
+          text: badge ? badge.textContent.trim() : '',
+          color: badge ? badge.style.color : '',
+          attempts: settled.attempts,
+          settleMs: settled.ms,
+        };
+        host.room = null;
+        host._updateBadge();
+        return out;
+      }, wanProbeSettled);
+      await b5Ctx.unroute('**/version.json*');
+      check('B5 badge: navigator.onLine=true nhưng NetworkMonitor offline → PAIRED báo "Remote mất mạng" (vàng)',
+        badgeWanDrop.online === false && badgeWanDrop.navigatorOnline === true &&
+        badgeWanDrop.text === 'Remote mất mạng' &&
+        /251,\s*191,\s*36|#fbbf24/i.test(badgeWanDrop.color),
+        `online=${badgeWanDrop.online}, navigator=${badgeWanDrop.navigatorOnline}, ` +
+        `badge="${badgeWanDrop.text}", color=${badgeWanDrop.color}, ` +
+        `poll=${badgeWanDrop.attempts}/${Math.round(badgeWanDrop.settleMs)}ms`);
+    } finally {
+      await b5Ctx.close();
+    }
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
