@@ -1,0 +1,11 @@
+{
+  "LoopbackNetworkAllowedForUrls": [
+    "https://app.matcauvong.com"
+  ],
+  "LocalNetworkAllowedForUrls": [
+    "https://app.matcauvong.com"
+  ],
+  "LocalNetworkAccessAllowedForUrls": [
+    "https://app.matcauvong.com"
+  ]
+}

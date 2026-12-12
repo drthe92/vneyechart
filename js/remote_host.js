@@ -13,8 +13,10 @@ import {
   ROOM_STATUS, ROOM_TTL_MS, ROOM_MAX_TTL_MS, ROOM_EXTEND_WINDOW_MS,
   QR_WAITING_TTL_MS, ROOM_IDLE_MS, HOST_HEARTBEAT_MS, COMMAND_MAX_AGE_MS,
   VA_CHART_TEST_IDS,
-  generateRoomId, generatePairSecret, buildRemoteUrl,
-  createTransport, toMillis, sanitizeMirror, emptyMirror,
+  generateRoomId, generatePairSecret, buildRemoteUrl, buildLanRemoteUrl,
+  createTransport, createLanWebSocketTransport, lanRelayPort, LAN_RELAY_HOST,
+  LAN_PROBE_TIMEOUT_MS,
+  toMillis, sanitizeMirror, emptyMirror,
 } from './remote_protocol.js';
 
 const PANEL_ID = 'remote-panel-overlay';
@@ -67,7 +69,14 @@ export class RemoteHost {
     this.getWorkspace = opts.getWorkspace || (() => 'diagnostic');
     this.hasExamSession = opts.hasExamSession || (() => false);
     this.origin = opts.origin || (typeof location !== 'undefined' ? location.origin : '');
-    this.transport = opts.transport || createTransport();
+    // WAN transport (Firestore/mock) giữ nguyên; LAN transport (B9) chọn khi mất WAN.
+    this.wanTransport = opts.transport || createTransport();
+    this.transport = this.wanTransport;
+    this.mode = 'wan';          // 'wan' | 'lan' — transport đang dùng cho room
+    this._lanTransport = null;
+    this._lanBaseUrl = '';
+    this._lanLinkOpen = false;
+    this._unsubLanState = null;
 
     this.uid = null;
     this.room = null;           // { id, secret, createdAt, status, ... }
@@ -126,11 +135,11 @@ export class RemoteHost {
 
   async _resolveUid() {
     if (this.uid) return this.uid;
-    if (typeof window !== 'undefined' && window.__remoteUid) {
-      this.uid = window.__remoteUid;
-      return this.uid;
-    }
+    // Transport tự biết danh tính: Firestore = uid ẩn danh, LAN = uid cục bộ.
     let uid = this.transport.getUid ? this.transport.getUid() : null;
+    if (!uid && typeof window !== 'undefined' && window.__remoteUid) {
+      uid = window.__remoteUid;
+    }
     if (uid) { this.uid = uid; return uid; }
     // App gọi signInAnonymously lúc boot; chờ tối đa 6s.
     for (let i = 0; i < 30; i++) {
@@ -145,20 +154,37 @@ export class RemoteHost {
   //  Panel QR
   // ================================================================
   async openPanel() {
-    // Remote qua Firestore cần Internet: báo ngay thay vì chờ _resolveUid() ~6s.
-    if (!isWanOnline()) {
-      this._toast(
-        'Remote điện thoại qua Internet tạm không khả dụng khi mất mạng. ' +
-        'Hãy điều khiển trực tiếp bằng bàn phím/chuột/màn cảm ứng ' +
-        '(hoặc Remote LAN nếu đã kết nối mạng nội bộ).',
-        'warning'
-      );
-      this._updateBadge();
-      return;
+    // Chọn transport theo trạng thái mạng (B9):
+    //  - Có WAN → Remote Firestore như cũ.
+    //  - Mất WAN còn LAN (relay trên chính máy này) → Remote LAN + QR LAN.
+    //  - Không có cả hai → báo không khả dụng ngay (không treo chờ Firestore).
+    if (isWanOnline()) {
+      await this._useTransport(this.wanTransport, 'wan');
+    } else {
+      const lan = await this._ensureLanTransport();
+      if (!lan) {
+        this._toast(
+          'Remote điện thoại qua Internet tạm không khả dụng khi mất mạng. ' +
+          'Không thấy relay LAN trên máy chính — hãy điều khiển trực tiếp bằng bàn phím/chuột/màn cảm ứng.',
+          'warning'
+        );
+        this._updateBadge();
+        return;
+      }
+      await this._useTransport(lan, 'lan');
+      const urls = lan.getLanUrls ? lan.getLanUrls() : [];
+      this._lanBaseUrl = urls[0] || '';
+      if (!this._lanBaseUrl) {
+        this._toast('Relay LAN chưa có địa chỉ mạng nội bộ — kiểm tra cáp/Wi-Fi của máy chính.', 'warning');
+        this._updateBadge();
+        return;
+      }
     }
     const uid = await this._resolveUid();
     if (!uid) {
-      this._toast('Chưa sẵn sàng đăng nhập ẩn danh — thử lại sau vài giây.', 'warning');
+      this._toast(this.mode === 'lan'
+        ? 'Relay LAN chưa sẵn sàng — thử lại sau vài giây.'
+        : 'Chưa sẵn sàng đăng nhập ẩn danh — thử lại sau vài giây.', 'warning');
       return;
     }
     // QR waiting quá 15 phút → tự đóng và tạo room mới khi mở lại.
@@ -177,6 +203,98 @@ export class RemoteHost {
     if (this.room.status === ROOM_STATUS.WAITING) this._watchJoinRequests();
     if (this.room.status === ROOM_STATUS.PAIRED) this._startPairedLoops();
     this._startQrTimer();
+  }
+
+  /**
+   * Dò relay LAN qua localhost (ws://127.0.0.1:<cổng>).
+   * Relay trả địa chỉ LAN thật trong hello (lanUrls) để Host tạo QR — không
+   * ghi cứng IP. Hết ~1.2s không thấy relay → coi như LAN không khả dụng.
+   */
+  async _ensureLanTransport() {
+    if (this._lanTransport && this._lanTransport.isOpen && this._lanTransport.isOpen()) {
+      return this._lanTransport;
+    }
+    if (!this._lanTransport) {
+      try {
+        this._lanTransport = createLanWebSocketTransport({
+          host: LAN_RELAY_HOST,
+          port: lanRelayPort(),
+          role: 'host',
+        });
+      } catch (e) {
+        this._lanTransport = null;
+        return null;
+      }
+    }
+    try {
+      await withTimeout(this._lanTransport.ready, LAN_PROBE_TIMEOUT_MS + 300, 'LAN_PROBE_TIMEOUT');
+    } catch (e) {
+      try { this._lanTransport.dispose(); } catch (err) { /* ignore */ }
+      this._lanTransport = null;
+      return null;
+    }
+    return this._lanTransport;
+  }
+
+  /** Đổi transport đang dùng cho room; đóng room cũ trước để không trộn 2 nơi. */
+  async _useTransport(next, mode) {
+    if (!next) return false;
+    if (this.transport === next && this.mode === mode) return true;
+    const previous = this.transport;
+    if (this.room) {
+      const oldId = this.room.id;
+      try {
+        await withTimeout(previous.updateRoom(oldId, {
+          status: ROOM_STATUS.CLOSED,
+          remoteUid: null,
+        }), 1500, 'REMOTE_CLOSE_SWITCH_TIMEOUT');
+      } catch (e) { /* transport cũ đã mất mạng — bỏ qua */ }
+      try {
+        await Promise.allSettled([
+          previous.clearCommands(oldId),
+          previous.clearJoinRequests(oldId),
+        ]);
+      } catch (e) { /* best-effort */ }
+      this.room = null;
+      this._lastMirror = null;
+    }
+    this._teardownLoops();
+    this.transport = next;
+    this.mode = mode;
+    this.uid = null; // uid Firestore ≠ uid LAN
+    this._bindLanState(mode === 'lan' ? next : null);
+    if (mode === 'wan' && previous && previous !== next && typeof previous.dispose === 'function') {
+      try { previous.dispose(); } catch (e) { /* ignore */ }
+      this._lanTransport = null;
+      this._lanBaseUrl = '';
+    }
+    this._updateBadge();
+    return true;
+  }
+
+  /** Đồng bộ trạng thái LAN lên NetworkMonitor (tách khỏi WAN) + badge. */
+  _bindLanState(transport) {
+    if (this._unsubLanState) {
+      try { this._unsubLanState(); } catch (e) { /* ignore */ }
+      this._unsubLanState = null;
+    }
+    this._lanLinkOpen = transport ? !!transport.isOpen() : false;
+    if (transport && typeof transport.onStateChange === 'function') {
+      this._unsubLanState = transport.onStateChange((state) => {
+        this._lanLinkOpen = state === 'open';
+        this._publishLanStatus();
+        this._updateBadge();
+      });
+    }
+    this._publishLanStatus();
+  }
+
+  _publishLanStatus() {
+    if (typeof window === 'undefined' || !window.NetworkMonitor ||
+        typeof window.NetworkMonitor.setLanStatus !== 'function') return;
+    try {
+      window.NetworkMonitor.setLanStatus(this.mode === 'lan' ? this._lanLinkOpen : null);
+    } catch (e) { /* ignore */ }
   }
 
   closePanel() {
@@ -201,27 +319,35 @@ export class RemoteHost {
     const overlay = this._ensurePanel();
     const room = this.room;
     if (!room) return;
-    const url = buildRemoteUrl(this.origin, room.id, room.secret);
+    const isLan = this.mode === 'lan';
+    const url = isLan
+      ? buildLanRemoteUrl(this._lanBaseUrl, room.id, room.secret)
+      : buildRemoteUrl(this.origin, room.id, room.secret);
+    overlay.dataset.mode = this.mode;
     const paired = room.status === ROOM_STATUS.PAIRED;
     const closed = room.status === ROOM_STATUS.CLOSED;
-    const statusText = paired ? 'Đã kết nối điện thoại'
+    const statusText = paired ? (isLan ? 'Đã kết nối điện thoại qua LAN' : 'Đã kết nối điện thoại')
       : closed ? 'Đã ngắt kết nối'
-        : 'Chờ điện thoại quét QR…';
+        : (isLan ? 'Chờ điện thoại quét QR LAN…' : 'Chờ điện thoại quét QR…');
+    const heading = isLan ? '📱 Remote LAN (cùng Wi-Fi)' : '📱 Remote điện thoại';
+    const note = isLan
+      ? 'QR mở trang <code>http://&lt;IP LAN&gt;:' + lanRelayPort() + '</code> do relay trên máy chính phục vụ — điện thoại nối WebSocket cùng host, không cần Internet. Mã phòng + khoá ghép chỉ nằm trong phần <code>#</code> của URL.'
+      : 'Mã QR chỉ chứa mã phòng + khoá ghép trong phần <code>#</code> của URL. Không có tên/SĐT bệnh nhân. QR hết hiệu lực sau 15 phút nếu chưa quét.';
 
     overlay.innerHTML = `
       <div role="dialog" aria-modal="true" aria-label="Remote QR" style="width:min(520px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:16px;padding:20px;box-shadow:0 24px 70px rgba(0,0,0,0.6);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px;">
-          <h2 style="margin:0;font-size:19px;color:#fff;">📱 Remote điện thoại</h2>
+          <h2 style="margin:0;font-size:19px;color:#fff;">${heading}</h2>
           <button type="button" id="remote-close-btn" aria-label="Đóng" style="min-width:44px;min-height:44px;border:1px solid #475569;background:transparent;color:#cbd5e1;border-radius:10px;font-size:20px;cursor:pointer;">×</button>
         </div>
-        <p id="remote-panel-status" data-test="remote-panel-status" style="margin:6px 0 16px;font-size:14px;color:${paired ? '#4ade80' : closed ? '#f87171' : '#fbbf24'};font-weight:700;">${statusText}</p>
+        <p id="remote-panel-status" data-test="remote-panel-status" data-mode="${this.mode}" style="margin:6px 0 16px;font-size:14px;color:${paired ? '#4ade80' : closed ? '#f87171' : '#fbbf24'};font-weight:700;">${statusText}</p>
         <div id="remote-qr-svg" data-test="remote-qr-svg" style="display:flex;justify-content:center;background:#fff;border-radius:12px;padding:12px;margin:0 auto 12px;max-width:280px;"></div>
         <div id="remote-qr-url" data-test="remote-qr-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;word-break:break-all;color:#94a3b8;background:#111c33;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:14px;">${url.replace(/</g, '&lt;')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
           <button type="button" id="remote-disconnect-btn" data-test="remote-disconnect" style="flex:1 1 160px;min-height:48px;border:none;border-radius:10px;background:#b91c1c;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Ngắt điện thoại</button>
           <button type="button" id="remote-new-qr-btn" data-test="remote-new-qr" style="flex:1 1 160px;min-height:48px;border:1px solid #475569;border-radius:10px;background:transparent;color:#e2e8f0;font-weight:700;font-size:15px;cursor:pointer;">Đổi mã QR</button>
         </div>
-        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Mã QR chỉ chứa mã phòng + khoá ghép trong phần <code>#</code> của URL. Không có tên/SĐT bệnh nhân. QR hết hiệu lực sau 15 phút nếu chưa quét.</p>
+        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">${note}</p>
       </div>`;
 
     const qrBox = overlay.querySelector('#remote-qr-svg');
@@ -257,7 +383,7 @@ export class RemoteHost {
   //  Tạo / đóng room
   // ================================================================
   async _createRoom() {
-    if (!isWanOnline()) {
+    if (this.mode !== 'lan' && !isWanOnline()) {
       this._toast('Remote qua Internet cần mạng — kiểm tra kết nối rồi thử lại.', 'warning');
       this._teardownLoops();
       this.room = null;
@@ -794,19 +920,25 @@ export class RemoteHost {
     if (!badge) return;
     const status = this.room ? this.room.status : null;
     const online = isWanOnline();
+    const isLan = this.mode === 'lan';
+    const lanOk = isLan && this._lanLinkOpen;
     let text = '';
     let color = '#94a3b8';
     if (status === ROOM_STATUS.PAIRED) {
-      text = online ? 'Remote đã kết nối' : 'Remote mất mạng';
-      color = online ? '#4ade80' : '#fbbf24';
+      // LAN: mất WAN KHÔNG phải "Remote mất mạng" — chỉ báo link LAN thật.
+      text = isLan ? (lanOk ? 'Remote LAN đã kết nối' : 'Remote LAN mất kết nối')
+        : (online ? 'Remote đã kết nối' : 'Remote mất mạng');
+      color = (isLan ? lanOk : online) ? '#4ade80' : '#fbbf24';
     } else if (status === ROOM_STATUS.WAITING) {
-      text = 'Chờ quét QR'; color = '#fbbf24';
+      text = isLan ? 'Chờ quét QR LAN' : 'Chờ quét QR'; color = '#fbbf24';
     }
     badge.textContent = text;
     badge.style.display = text ? 'inline-block' : 'none';
     badge.style.color = color;
     badge.style.borderColor = color;
     badge.dataset.state = status || 'off';
+    badge.dataset.mode = this.mode;
+    badge.dataset.lan = isLan ? (lanOk ? 'online' : 'offline') : 'off';
     if (btn) btn.classList.toggle('remote-active', status === ROOM_STATUS.PAIRED);
   }
 
@@ -873,18 +1005,35 @@ export class RemoteHost {
   destroy() {
     this._teardownLoops();
     if (this._qrTimer) { clearInterval(this._qrTimer); this._qrTimer = null; }
+    if (this._unsubLanState) {
+      try { this._unsubLanState(); } catch (e) { /* ignore */ }
+      this._unsubLanState = null;
+    }
+    if (this._lanTransport) {
+      try { this._lanTransport.dispose(); } catch (e) { /* ignore */ }
+      this._lanTransport = null;
+    }
     this.closePanel();
   }
 
   /** Debug cho smoke test (không render ra UI). */
   getDebugInfo() {
     if (!this.room) return null;
+    const url = this.mode === 'lan'
+      ? buildLanRemoteUrl(this._lanBaseUrl, this.room.id, this.room.secret)
+      : buildRemoteUrl(this.origin, this.room.id, this.room.secret);
     return {
       roomId: this.room.id,
       secret: this.room.secret,
       status: this.room.status,
       remoteUid: this.room.remoteUid,
-      url: buildRemoteUrl(this.origin, this.room.id, this.room.secret),
+      mode: this.mode,
+      transportKind: this.transport && this.transport.kind,
+      lanBaseUrl: this._lanBaseUrl || null,
+      lanUrls: this._lanTransport && this._lanTransport.getLanUrls
+        ? this._lanTransport.getLanUrls() : [],
+      lanLinkOpen: !!this._lanLinkOpen,
+      url,
       lastAckSeq: this._lastProcessedSeq,
       lastMirror: this._lastMirror,
     };

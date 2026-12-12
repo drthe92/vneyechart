@@ -1,0 +1,26 @@
+[Unit]
+Description=Vision Therapy LAN Relay (Remote LAN WebSocket, B9)
+Documentation=file:///opt/vision-therapy-webapp/tools/lan-relay/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# User 'vision' là user hệ thống do README tạo; có thể đổi sang user kiosk hiện có.
+User=vision
+Group=vision
+WorkingDirectory=/opt/vision-therapy-webapp
+ExecStart=/usr/bin/python3 /opt/vision-therapy-webapp/tools/lan-relay/lan-relay.py --host 0.0.0.0 --port 8787 --root /opt/vision-therapy-webapp
+Restart=always
+RestartSec=2
+# Relay chỉ đọc file tĩnh + chuyển tiếp WebSocket trong RAM, không ghi đĩa.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

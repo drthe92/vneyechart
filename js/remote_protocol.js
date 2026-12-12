@@ -221,6 +221,365 @@ export function emptyMirror(extra = {}) {
 }
 
 // ================================================================
+//  LAN relay (B9) — Remote LAN WebSocket song song Remote Firestore
+// ================================================================
+/**
+ * Relay chạy TRÊN CHÍNH KIOSK (không đặt trên máy khác), bind 0.0.0.0.
+ * - Host (trang https://app.matcauvong.com) nối relay qua ws://127.0.0.1:<port>:
+ *   Chrome coi localhost/127.0.0.1 là secure context nên KHÔNG bị chặn
+ *   mixed content (ws:// tới IP LAN thường sẽ bị chặn).
+ * - Điện thoại mở trang http://<ip-lan-kiosk>:<port>/remote-lan.html do relay
+ *   phục vụ, rồi nối ws:// cùng host/port → cùng scheme http, không mixed content.
+ * - Địa chỉ LAN để tạo QR do relay báo về qua kết nối localhost (hello.lanUrls),
+ *   KHÔNG ghi cứng IP.
+ * - pairSecret vẫn chỉ nằm trong fragment (#r=&k=), không query.
+ */
+export const LAN_RELAY_PORT = 8787;
+export const LAN_RELAY_HOST = '127.0.0.1';
+export const LAN_RELAY_WS_PATH = '/ws';
+export const LAN_RELAY_PAGE = '/remote-lan.html';
+/** Chờ tối đa khi dò relay localhost lúc mở panel Remote. */
+export const LAN_PROBE_TIMEOUT_MS = 1200;
+
+/** Cổng relay; test/dev có thể ghi đè bằng window.__lanRelayPort. */
+export function lanRelayPort() {
+  try {
+    if (typeof window !== 'undefined' && window.__lanRelayPort) {
+      const n = Number(window.__lanRelayPort);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  } catch (e) { /* ignore */ }
+  return LAN_RELAY_PORT;
+}
+
+/** URL trang remote do relay phục vụ; secret nằm trong fragment. */
+export function buildLanRemoteUrl(baseUrl, roomId, secret) {
+  const base = String(baseUrl || '').replace(/\/+$/, '');
+  return `${base}${LAN_RELAY_PAGE}#r=${encodeURIComponent(roomId)}&k=${encodeURIComponent(secret)}`;
+}
+
+/**
+ * Transport WebSocket LAN — cùng interface với createFirestoreTransport():
+ *  timestamp, serverTimestamp, getUid, setRoom, updateRoom, probeRoom,
+ *  onRoom, onJoinRequests, createJoinRequest, deleteJoinRequest,
+ *  clearJoinRequests, onCommands, addCommand, deleteCommand, clearCommands.
+ *
+ * Giao thức ứng dụng KHÔNG đổi: cùng room/mirror/commands + whitelist lệnh.
+ * Relay chỉ chuyển tiếp (không lưu PHI, không log nội dung).
+ *
+ * @param {{host?:string, port?:number, secure?:boolean, path?:string,
+ *          role?:'host'|'phone', uid?:string, timeoutMs?:number}} [opts]
+ */
+export function createLanWebSocketTransport(opts = {}) {
+  const config = {
+    host: opts.host || LAN_RELAY_HOST,
+    port: Number(opts.port) || lanRelayPort(),
+    secure: !!opts.secure,
+    path: opts.path || LAN_RELAY_WS_PATH,
+    role: opts.role || 'host',
+    timeoutMs: Number(opts.timeoutMs) || LAN_PROBE_TIMEOUT_MS,
+  };
+  const uid = opts.uid
+    || (typeof window !== 'undefined' && window.__remoteUid)
+    || (`L${randomBase32(10)}`);
+  const wsUrl = `${config.secure ? 'wss' : 'ws'}://${config.host}:${config.port}${config.path}`;
+
+  let socket = null;
+  let isOpen = false;
+  let disposed = false;
+  let connectPromise = null;
+  let reconnectTimer = null;
+  let everConnected = false;
+  let rpcSeq = 0;
+  let roomId = null;
+  let lanUrls = [];
+  const pending = new Map();
+  const roomHandlers = new Map();     // roomId -> { cb, onError }
+  const joinHandlers = new Map();     // roomId -> { cb, onError }
+  const cmdHandlers = new Map();      // roomId -> { cb, onError }
+  const stateListeners = new Set();
+
+  function lanError(code, message) {
+    const err = new Error(message || code);
+    err.code = code;
+    return err;
+  }
+
+  function emitState(state) {
+    stateListeners.forEach((cb) => {
+      try { cb(state); } catch (e) { /* callback lỗi không phá transport */ }
+    });
+  }
+
+  function rejectPending(error) {
+    pending.forEach((entry) => {
+      clearTimeout(entry.timer);
+      try { entry.reject(error); } catch (e) { /* ignore */ }
+    });
+    pending.clear();
+  }
+
+  function sendRaw(message) {
+    if (!socket || !isOpen) throw lanError('unavailable', 'LAN_OFFLINE');
+    socket.send(JSON.stringify(message));
+  }
+
+  function callHandler(map, id, kind, payload) {
+    const entry = map.get(id);
+    if (!entry) return;
+    try {
+      if (kind === 'error') {
+        if (typeof entry.onError === 'function') entry.onError(payload);
+      } else {
+        entry.cb(payload);
+      }
+    } catch (e) { /* lỗi UI không được phá transport */ }
+  }
+
+  function handleMessage(event, onHello) {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (e) { return; }
+    if (!msg || !msg.t) return;
+
+    if (msg.t === 'net') {
+      lanUrls = Array.isArray(msg.lanUrls) ? msg.lanUrls.slice() : [];
+      if (typeof onHello === 'function') onHello();
+      return;
+    }
+
+    if (msg.id && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.t === 'error') {
+        entry.reject(lanError(msg.code || 'unknown', msg.message || 'LAN_ERROR'));
+      } else {
+        entry.resolve(msg.result === undefined ? msg : msg.result);
+      }
+      return;
+    }
+
+    if (msg.t === 'room:state' && msg.roomId) {
+      callHandler(roomHandlers, msg.roomId, 'ok', msg.room || null);
+      return;
+    }
+    if (msg.t === 'join:list' && msg.roomId) {
+      callHandler(joinHandlers, msg.roomId, 'ok', Array.isArray(msg.requests) ? msg.requests : []);
+      return;
+    }
+    if (msg.t === 'commands:list' && msg.roomId) {
+      callHandler(cmdHandlers, msg.roomId, 'ok', Array.isArray(msg.commands) ? msg.commands : []);
+    }
+  }
+
+  function resubscribe() {
+    if (!roomId) return;
+    try {
+      if (config.role === 'host') {
+        sendRaw({ t: 'host:resume', roomId });
+      } else {
+        sendRaw({ t: 'phone:resume', roomId });
+      }
+      if (roomHandlers.has(roomId)) sendRaw({ t: 'room:subscribe', roomId });
+      if (joinHandlers.has(roomId)) sendRaw({ t: 'join:subscribe', roomId });
+      if (cmdHandlers.has(roomId)) sendRaw({ t: 'cmd:subscribe', roomId });
+    } catch (e) { /* chờ lần kết nối sau */ }
+  }
+
+  function scheduleReconnect() {
+    if (!everConnected || disposed || reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (disposed) return;
+      connect().catch(() => {});
+    }, 1200);
+  }
+
+  function connect() {
+    if (disposed) return Promise.reject(lanError('unavailable', 'LAN_DISPOSED'));
+    if (isOpen && socket && socket.readyState === 1) return Promise.resolve();
+    if (connectPromise) return connectPromise;
+
+    connectPromise = new Promise((resolve, reject) => {
+      let settled = false;
+      let ws;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        connectPromise = null;
+        if (error) reject(error); else resolve();
+      };
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch (e) {
+        finish(lanError('unavailable', 'LAN_CONNECT_FAILED'));
+        return;
+      }
+      socket = ws;
+      const timer = setTimeout(() => {
+        try { ws.close(); } catch (e) { /* ignore */ }
+        finish(lanError('unavailable', 'LAN_CONNECT_TIMEOUT'));
+      }, config.timeoutMs);
+
+      ws.onopen = () => {
+        // Gửi hello TRỰC TIẾP trên socket: sendRaw() chỉ dùng được sau hello
+        // (isOpen bật khi nhận 'net'), nên không được gọi qua sendRaw ở đây.
+        try { ws.send(JSON.stringify({ t: 'hello', role: config.role, uid, roomId })); } catch (e) { /* ignore */ }
+      };
+      ws.onmessage = (event) => {
+        handleMessage(event, () => {
+          if (settled) return;
+          clearTimeout(timer);
+          isOpen = true;
+          const wasConnected = everConnected;
+          everConnected = true;
+          finish();
+          emitState('open');
+          if (wasConnected) resubscribe();
+        });
+      };
+      ws.onerror = () => { /* trình duyệt luôn phát close sau error */ };
+      ws.onclose = () => {
+        clearTimeout(timer);
+        const wasOpen = isOpen;
+        isOpen = false;
+        socket = null;
+        rejectPending(lanError('unavailable', 'LAN_CLOSED'));
+        if (wasOpen) emitState('closed');
+        finish(lanError('unavailable', 'LAN_CONNECT_FAILED'));
+        scheduleReconnect();
+      };
+    });
+    return connectPromise;
+  }
+
+  function rpc(type, payload, timeoutMs = 5000) {
+    return connect().then(() => new Promise((resolve, reject) => {
+      const id = ++rpcSeq;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(lanError('deadline-exceeded', 'LAN_TIMEOUT'));
+      }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      try {
+        sendRaw({ t: type, id, ...payload });
+      } catch (e) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(e);
+      }
+    }));
+  }
+
+  function subscribe(map, type, id, cb, onError) {
+    const entry = { cb, onError };
+    map.set(id, entry);
+    rpc(type, { roomId: id })
+      .then((result) => {
+        if (map.get(id) !== entry) return;
+        if (type === 'room:subscribe') cb(result && result.room !== undefined ? result.room : (result || null));
+        else if (type === 'join:subscribe') cb(Array.isArray(result) ? result
+          : (result && Array.isArray(result.requests) ? result.requests : []));
+        else if (type === 'cmd:subscribe') cb(Array.isArray(result) ? result
+          : (result && Array.isArray(result.commands) ? result.commands : []));
+      })
+      .catch((error) => {
+        if (map.get(id) === entry && typeof onError === 'function') onError(error);
+      });
+    return () => {
+      if (map.get(id) === entry) map.delete(id);
+    };
+  }
+
+  // Kết nối ngay để host biết relay có sống + địa chỉ LAN trước khi tạo room.
+  const ready = connect();
+  ready.catch(() => { /* người gọi tự quyết định; tránh unhandled rejection */ });
+
+  return {
+    kind: 'lan',
+    url: wsUrl,
+
+    ready,
+    isOpen() { return isOpen; },
+    getLanUrls() { return lanUrls.slice(); },
+
+    timestamp(ms) { return ms; },
+    serverTimestamp() { return Date.now(); },
+    getUid() { return uid; },
+
+    async setRoom(id, data) {
+      roomId = id;
+      const result = await rpc('room:set', { roomId: id, data });
+      return result;
+    },
+
+    async updateRoom(id, patch) {
+      roomId = id;
+      return rpc('room:update', { roomId: id, patch });
+    },
+
+    async probeRoom(id) {
+      const result = await rpc('room:probe', { roomId: id });
+      return result && result.room !== undefined ? result.room : (result || null);
+    },
+
+    onRoom(id, cb, onError) {
+      return subscribe(roomHandlers, 'room:subscribe', id, cb, onError);
+    },
+
+    onJoinRequests(id, cb, onError) {
+      return subscribe(joinHandlers, 'join:subscribe', id, cb, onError);
+    },
+
+    async createJoinRequest(id, reqUid, data) {
+      roomId = id;
+      return rpc('join:create', { roomId: id, uid: reqUid, data });
+    },
+
+    async deleteJoinRequest(id, reqUid) {
+      return rpc('join:delete', { roomId: id, uid: reqUid });
+    },
+
+    async clearJoinRequests(id) {
+      return rpc('join:clear', { roomId: id });
+    },
+
+    onCommands(id, cb, onError) {
+      return subscribe(cmdHandlers, 'cmd:subscribe', id, cb, onError);
+    },
+
+    async addCommand(id, data) {
+      roomId = id;
+      return rpc('cmd:add', { roomId: id, data });
+    },
+
+    async deleteCommand(id, cmdId) {
+      return rpc('cmd:delete', { roomId: id, cmdId });
+    },
+
+    async clearCommands(id) {
+      return rpc('cmd:clear', { roomId: id });
+    },
+
+    /** Lắng nghe open/close của socket (badge Host, trạng thái phone). */
+    onStateChange(callback) {
+      if (typeof callback !== 'function') return () => {};
+      stateListeners.add(callback);
+      return () => { stateListeners.delete(callback); };
+    },
+
+    dispose() {
+      disposed = true;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      rejectPending(lanError('unavailable', 'LAN_DISPOSED'));
+      try { if (socket) socket.close(); } catch (e) { /* ignore */ }
+      socket = null;
+      isOpen = false;
+    },
+  };
+}
+
+// ================================================================
 //  Firestore transport (compat SDK)
 // ================================================================
 function docPayload(doc) {
@@ -330,8 +689,16 @@ export function createFirestoreTransport() {
   };
 }
 
-/** Dùng mock nếu test cài window.__remoteTransportFactory, ngược lại Firestore. */
+/**
+ * Chọn transport:
+ *  1) Trang LAN do relay phục vụ (window.__remoteLanConfig) → WebSocket LAN.
+ *  2) Mock test (window.__remoteTransportFactory) → mock.
+ *  3) Mặc định → Firestore.
+ */
 export function createTransport() {
+  if (typeof window !== 'undefined' && window.__remoteLanConfig) {
+    return createLanWebSocketTransport(window.__remoteLanConfig);
+  }
   if (typeof window !== 'undefined' && typeof window.__remoteTransportFactory === 'function') {
     return window.__remoteTransportFactory();
   }

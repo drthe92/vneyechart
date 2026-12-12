@@ -294,6 +294,22 @@ async function waitServer(url, timeoutMs = 15000) {
   return false;
 }
 
+/** [B9] Chờ relay LAN thật lên (spawn python3) — chỉ đọc /health, không ghi gì. */
+async function waitRelayHealth(port, timeoutMs = 10000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/health`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok) return data;
+      }
+    } catch (_) { /* chưa lên */ }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return null;
+}
+
 async function dismissCalibrationGate(page) {
   // Dialog chào mừng hiệu chuẩn (bản sạch) và gate "Xem demo" đều là confirm.
   const cancel = page.locator('.global-dialog-cancel:visible');
@@ -366,6 +382,11 @@ function readSwExpectations() {
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
+      // [B9] Chrome 147+ chặn WebSocket HTTPS-public → loopback/LAN bằng
+      // Local Network Access và KHÔNG hiện prompt cho WebSocket. Kiosk thật
+      // được cài policy LoopbackNetworkAllowedForUrls (tools/lan-relay/chrome-policy);
+      // test mô phỏng quyền đó bằng flag, không nới bất kỳ assert nào.
+      '--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets',
     ],
   });
   const cacheBust = process.env.TEST_CACHE_BUST === '1';
@@ -9993,6 +10014,413 @@ function readSwExpectations() {
         `comboRows=${b7Dash.comboMeasure.rows} ("${b7Dash.comboMeasure.title}")`);
     } finally {
       await b7Ctx.close();
+    }
+
+    // ================================================================
+    // B9 — Remote LAN WebSocket song song Remote Firestore
+    // Context riêng: relay THẬT (spawn python3 tools/lan-relay) + 2 trang
+    // host/phone. Mô phỏng mất WAN bằng cách chặn /version.json (probe của
+    // NetworkMonitor) + Firestore/gstatic trên context; LAN (localhost relay)
+    // vẫn sống. Không ghi Firestore thật, không dùng dữ liệu bệnh nhân thật.
+    // ================================================================
+    const LAN_RELAY_SCRIPT = path.join(ROOT, 'tools/lan-relay/lan-relay.py');
+    const lanPort = await getFreePort();
+    let lanRelayProc = null;
+    let lanRelayLog = '';
+    let b9Ctx = null;
+    try {
+      lanRelayProc = spawn('python3', [LAN_RELAY_SCRIPT, '--port', String(lanPort), '--root', ROOT], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const relayOut = (chunk) => { lanRelayLog += chunk.toString(); };
+      lanRelayProc.stdout.on('data', relayOut);
+      lanRelayProc.stderr.on('data', relayOut);
+      const lanHealth = await waitRelayHealth(lanPort);
+      const lanBase = lanHealth && lanHealth.lanUrls && lanHealth.lanUrls[0];
+      const langPageRes = lanBase ? await fetch(`${lanBase}/remote-lan.html`) : null;
+      const lanPageHtml = langPageRes && langPageRes.ok ? await langPageRes.text() : '';
+      const lanClientRes = lanBase ? await fetch(`${lanBase}/js/remote_client.js`) : null;
+      const lanProtocolRes = lanBase ? await fetch(`${lanBase}/js/remote_protocol.js`) : null;
+      const lanCssRes = lanBase ? await fetch(`${lanBase}/css/remote.css`) : null;
+      // Trang LAN phải DÙNG CHUNG markup id + client/protocol với remote.html.
+      const idsOf = (html) => new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g)).map((m) => m[1]));
+      const sharedIds = idsOf(fs.readFileSync(path.join(ROOT, 'remote.html'), 'utf8'));
+      const lanIds = idsOf(fs.readFileSync(path.join(ROOT, 'remote-lan.html'), 'utf8'));
+      const idsEqual = sharedIds.size > 20 && lanIds.size === sharedIds.size &&
+        Array.from(sharedIds).every((id) => lanIds.has(id));
+      check('B9 relay: /health OK, LAN URL tự dò (không 127.0.0.1), phục vụ trang LAN dùng chung markup + client/protocol (không CDN Firebase)',
+        !!lanHealth && !!lanBase && /^http:\/\/\d+\.\d+\.\d+\.\d+:\d+$/.test(lanBase) &&
+        !/^http:\/\/(127\.|0\.0\.0\.0|localhost)/.test(lanBase) &&
+        !!langPageRes && langPageRes.ok && !!lanClientRes && lanClientRes.ok &&
+        !!lanProtocolRes && lanProtocolRes.ok && !!lanCssRes && lanCssRes.ok &&
+        /js\/remote_client\.js/.test(lanPageHtml) && !/gstatic\.com|firebase-app-compat/.test(lanPageHtml) &&
+        idsEqual,
+        `health=${!!lanHealth}, base=${lanBase}, page=${langPageRes?.status}, client=${lanClientRes?.status}, protocol=${lanProtocolRes?.status}, ids=${lanIds.size}/${sharedIds.size}, equal=${idsEqual}`);
+
+      // --- Policy Chrome bắt buộc cho kiosk (LNA chặn WS, không prompt) ---
+      const policyPath = path.join(ROOT, 'tools/lan-relay/chrome-policy/vision-remote-lan.json');
+      let lanPolicy = null;
+      try { lanPolicy = JSON.parse(fs.readFileSync(policyPath, 'utf8')); } catch (e) { lanPolicy = null; }
+      const policyOk = !!lanPolicy &&
+        Array.isArray(lanPolicy.LoopbackNetworkAllowedForUrls) &&
+        lanPolicy.LoopbackNetworkAllowedForUrls.includes('https://app.matcauvong.com') &&
+        Array.isArray(lanPolicy.LocalNetworkAllowedForUrls) &&
+        lanPolicy.LocalNetworkAllowedForUrls.includes('https://app.matcauvong.com') &&
+        !JSON.stringify(lanPolicy).includes('"*"');
+      check('B9 kiosk policy: LoopbackNetworkAllowedForUrls chỉ mở đúng origin app (Chrome 147+ chặn WS tới loopback, không prompt)',
+        policyOk,
+        `file=${fs.existsSync(policyPath)}, keys=${lanPolicy ? Object.keys(lanPolicy).join(',') : 'none'}, wildcard=${JSON.stringify(lanPolicy || {}).includes('"*"')}`);
+
+      // --- Mixed content: trang gốc HTTPS thật (route fulfill) mở ws://127.0.0.1 ---
+      b9Ctx = await browser.newContext({
+        viewport: { width: 1600, height: 900 },
+        serviceWorkers: 'block',
+      });
+      await b9Ctx.route('https://lan-mixed.test/**', (route) => route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><title>mixed</title><script>
+          window.__mc = { secure: window.isSecureContext, done: false };
+          try {
+            var ws = new WebSocket('ws://127.0.0.1:${lanPort}/ws');
+            ws.onopen = function () { window.__mc.opened = true; window.__mc.done = true; ws.close(); };
+            ws.onerror = function () { window.__mc.blocked = true; window.__mc.done = true; };
+          } catch (e) { window.__mc.blocked = String(e); window.__mc.done = true; }
+        </script>`,
+      }));
+      await b9Ctx.addInitScript((port) => { window.__lanRelayPort = Number(port); }, lanPort);
+      await b9Ctx.addInitScript(REMOTE_MOCK_INIT);
+      await b9Ctx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await b9Ctx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await b9Ctx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      await b9Ctx.route('**/www.gstatic.com/**', r => r.abort());
+      // Mất WAN nhưng LAN còn: probe /version.json bị chặn.
+      await b9Ctx.route('**/version.json*', r => r.abort());
+      const mcPage = await b9Ctx.newPage();
+      await mcPage.goto('https://lan-mixed.test/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      const mc = await mcPage.waitForFunction(() => window.__mc && window.__mc.done, null, { timeout: 8000 })
+        .then(() => mcPage.evaluate(() => window.__mc)).catch(() => null);
+      await mcPage.close();
+      check('B9 mixed content: trang gốc HTTPS (isSecureContext) nối ws://127.0.0.1 relay không bị CHẶN MIXED CONTENT (quyền LNA của kiosk mô phỏng bằng flag test)',
+        !!mc && mc.secure === true && mc.opened === true && !mc.blocked,
+        `secure=${mc?.secure}, opened=${mc?.opened}, blocked=${mc?.blocked || false}`);
+
+      const b9Page = await b9Ctx.newPage();
+      const b9Errors = [];
+      b9Page.on('console', m => { if (m.type() === 'error') b9Errors.push(m.text().slice(0, 200)); });
+      b9Page.on('pageerror', e => b9Errors.push('PAGEERROR: ' + e.message.slice(0, 200)));
+      await b9Page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b9Page.waitForFunction(
+        () => !!(window.__remoteHost && window.NetworkMonitor && window.universalInput),
+        null, { timeout: 20000 });
+      await b9Page.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 15000 });
+      await b9Page.waitForTimeout(400);
+      await dismissCalibrationGate(b9Page);
+      await b9Page.waitForTimeout(300);
+      await dismissCalibrationGate(b9Page);
+      await b9Page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
+      await b9Page.waitForTimeout(900);
+      await b9Page.evaluate(async () => {
+        window.__state.stepIndex = 7;
+        await window.__getTestModule('far-vision-etdrs').render(7);
+      });
+      await b9Page.waitForTimeout(600);
+
+      // --- Mất WAN + có relay LAN → panel Remote LAN + QR LAN ---
+      await b9Page.evaluate(() => document.getElementById('remote-qr-btn').click());
+      const lanPanel = await b9Page.waitForFunction(() => {
+        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
+          ? window.__remoteHost.getDebugInfo() : null;
+        return d && d.mode === 'lan' ? d : null;
+      }, null, { timeout: 10000 }).then(h => h.jsonValue()).catch(() => null);
+      const lanPanelUi = await b9Page.evaluate(() => ({
+        svg: !!document.querySelector('#remote-qr-svg svg'),
+        panelMode: document.getElementById('remote-panel-overlay')?.dataset.mode || '',
+        statusMode: document.getElementById('remote-panel-status')?.dataset.mode || '',
+        statusText: (document.getElementById('remote-panel-status')?.textContent || '').trim(),
+        urlText: (document.getElementById('remote-qr-url')?.textContent || '').trim(),
+      }));
+      const lanUrlOk = !!(lanPanel && lanPanel.url &&
+        new RegExp(`^${lanBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/remote-lan\\.html#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$`).test(lanPanel.url) &&
+        !/\?r=|\?k=/.test(lanPanel.url));
+      check('B9 offline WAN + LAN: Remote QR mở panel LAN + QR http://<IP-LAN>:port/remote-lan.html#r&k (không query)',
+        !!lanPanel && lanPanel.transportKind === 'lan' && lanPanel.lanLinkOpen === true &&
+        lanUrlOk && lanPanelUi.svg && lanPanelUi.panelMode === 'lan' && lanPanelUi.statusMode === 'lan' &&
+        /Chờ điện thoại quét QR LAN/.test(lanPanelUi.statusText),
+        `mode=${lanPanel?.mode}/${lanPanel?.transportKind}, link=${lanPanel?.lanLinkOpen}, url=${lanPanel?.url}, ` +
+        `qr=${lanPanelUi.svg}, panel=${lanPanelUi.panelMode}/${lanPanelUi.statusMode}, text="${lanPanelUi.statusText}"`);
+
+      // --- pairSecret sai → relay từ chối ngay, Host không nhận yêu cầu ---
+      const wrongPhone = await b9Ctx.newPage();
+      await wrongPhone.goto(lanPanel.url.replace(/k=[A-Z2-9]{16}$/, 'k=AAAAAAAAAAAAAAAA'), { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await wrongPhone.waitForTimeout(1800);
+      const wrongState = await wrongPhone.evaluate(() => ({
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+      }));
+      const hostWaiting = await b9Page.evaluate(() => ({
+        status: window.__remoteHost?.getDebugInfo?.()?.status || null,
+        dialog: !!document.querySelector('.global-dialog-confirm'),
+      }));
+      await wrongPhone.close();
+      check('B9 pairSecret sai: relay từ chối, điện thoại khóa "Không gửi được yêu cầu ghép", room vẫn waiting',
+        wrongState.locked && /Không gửi được yêu cầu ghép/.test(wrongState.title) &&
+        hostWaiting.status === 'waiting' && hostWaiting.dialog === false,
+        `locked=${wrongState.locked}, title="${wrongState.title}", host=${hostWaiting.status}, dialog=${hostWaiting.dialog}`);
+
+      // --- Ghép nối thật qua LAN + Host xác nhận như Remote Firestore ---
+      const phonePage = await b9Ctx.newPage();
+      await phonePage.setViewportSize({ width: 390, height: 844 });
+      const phoneErrors = [];
+      phonePage.on('console', m => { if (m.type() === 'error') phoneErrors.push(m.text().slice(0, 200)); });
+      phonePage.on('pageerror', e => phoneErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
+      await phonePage.goto(lanPanel.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b9Page.bringToFront();
+      let lanApproved = false;
+      try {
+        const confirm = b9Page.locator('.global-dialog-confirm:visible');
+        await confirm.waitFor({ timeout: 10000 });
+        await confirm.first().click();
+        lanApproved = true;
+      } catch (e) { lanApproved = false; }
+      await phonePage.waitForFunction(
+        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
+        null, { timeout: 10000 }).catch(() => {});
+      const lanPair = await b9Page.evaluate(() => ({
+        debug: window.__remoteHost?.getDebugInfo?.() || null,
+        badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
+        lanState: document.getElementById('remote-status-badge')?.dataset.lan || '',
+      }));
+      const phonePair = await phonePage.evaluate(() => ({
+        status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        isLan: !!window.__remoteClient?.isLan,
+        transport: window.__remoteClient?.transport?.kind,
+        wsUrl: window.__remoteClient?.transport?.url || '',
+        pageProtocol: location.protocol,
+        pageHost: location.host,
+      }));
+      const wsSameHost = (() => {
+        try {
+          const u = new URL(phonePair.wsUrl);
+          return u.protocol === 'ws:' && u.host === phonePair.pageHost && u.pathname === '/ws';
+        } catch (e) { return false; }
+      })();
+      check('B9 LAN pairing: Host duyệt → 2 phía "đã kết nối", badge "Remote LAN đã kết nối", ws:// cùng host với trang http',
+        lanApproved && lanPair.debug?.status === 'paired' && lanPair.debug?.mode === 'lan' &&
+        /Remote LAN đã kết nối/.test(lanPair.badge) && lanPair.lanState === 'online' &&
+        /Đã kết nối/.test(phonePair.status) && !phonePair.locked && phonePair.isLan &&
+        phonePair.transport === 'lan' && phonePair.pageProtocol === 'http:' && wsSameHost,
+        `approved=${lanApproved}, host=${lanPair.debug?.status}/${lanPair.debug?.mode}/${lanPair.badge}/${lanPair.lanState}, ` +
+        `phone="${phonePair.status}", lan=${phonePair.isLan}/${phonePair.transport}, ws=${phonePair.wsUrl}, page=${phonePair.pageProtocol}//${phonePair.pageHost}`);
+
+      // --- ETDRS NEXT/PREV qua WebSocket LAN + mirror cập nhật ---
+      const lanHostLetters = await b9Page.evaluate(() => {
+        const m = window.__getTestModule('far-vision-etdrs');
+        return { letters: m._letters.slice(0, m._total).join(''), row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(), step: window.__state.stepIndex };
+      });
+      await phonePage.waitForFunction((expected) => {
+        const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
+        const row = (document.getElementById('mirror-row')?.textContent || '').trim();
+        return letters === expected.letters && row === expected.row;
+      }, lanHostLetters, { timeout: 8000 }).catch(() => {});
+      const lanMirrorOk = await phonePage.evaluate((expected) => {
+        const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
+        const row = (document.getElementById('mirror-row')?.textContent || '').trim();
+        return letters === expected.letters && row === expected.row;
+      }, lanHostLetters);
+      const stepBeforeLan = lanHostLetters.step;
+      await phonePage.click('#remote-next');
+      await b9Page.waitForFunction((s) => window.__state.stepIndex === s + 1, stepBeforeLan, { timeout: 6000 }).catch(() => {});
+      const lanNext = await b9Page.evaluate(() => window.__state.stepIndex);
+      await phonePage.click('#remote-prev');
+      await b9Page.waitForFunction((s) => window.__state.stepIndex === s, stepBeforeLan, { timeout: 6000 }).catch(() => {});
+      const lanPrev = await b9Page.evaluate(() => window.__state.stepIndex);
+      const lanHostAfter = await b9Page.evaluate(() => ({
+        letters: (() => { const m = window.__getTestModule('far-vision-etdrs'); return m._letters.slice(0, m._total).join(''); })(),
+        row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(),
+      }));
+      await phonePage.waitForFunction((expected) => {
+        const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
+        const row = (document.getElementById('mirror-row')?.textContent || '').trim();
+        return letters === expected.letters && row === expected.row;
+      }, lanHostAfter, { timeout: 6000 }).catch(() => {});
+      const lanMirrorAfter = await phonePage.evaluate(() => ({
+        letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
+        row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+      }));
+      check('B9 LAN ETDRS: ▶/◀ qua WebSocket đổi đúng bước trên Host, mirror LAN khớp 5 chữ + dòng X/14',
+        lanMirrorOk && /^[A-Z]{5}$/.test(lanHostLetters.letters) && lanNext === stepBeforeLan + 1 &&
+        lanPrev === stepBeforeLan && lanMirrorAfter.letters === lanHostAfter.letters &&
+        lanMirrorAfter.row === lanHostAfter.row,
+        `step ${stepBeforeLan}→${lanNext}→${lanPrev}, host=${lanHostAfter.letters} "${lanHostAfter.row}", phone=${lanMirrorAfter.letters} "${lanMirrorAfter.row}", firstMirror=${lanMirrorOk}`);
+
+      // --- M1 PAUSE/MUTE qua LAN ---
+      // M1 yêu cầu đã mở phiên khám (guard currentPatientId) — dùng mã test giả.
+      await b9Page.evaluate(() => {
+        localStorage.setItem('currentPatientId', 'SMOKE_B9');
+        // Fresh context chưa có hiệu chuẩn → M1 preflight sẽ chặn fullscreen.
+        localStorage.setItem('vision-therapy-cc-pxpermm', '4.1');
+        try { window.__calibrator.pxPerMm = 4.1; } catch (e) { /* ignore */ }
+        window.__currentExam = { patientId: 'SMOKE_B9', patientName: 'Bệnh Nhân Kiểm Thử B9', patientYOB: '1991', results: [], therapy_records: [] };
+      });
+      await b9Page.evaluate(() => window.startTherapyModule('M1'));
+      await b9Page.waitForTimeout(900);
+      await b9Page.waitForFunction(() => !!document.getElementById('btn-start-fullscreen'), { timeout: 6000 }).catch(() => {});
+      await b9Page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
+      await b9Page.waitForFunction(() => !!(window.therapeuticMenu && window.therapeuticMenu.currentGame), { timeout: 8000 }).catch(() => {});
+      await phonePage.waitForFunction(
+        () => document.getElementById('remote-app')?.classList.contains('is-m1'),
+        null, { timeout: 8000 }).catch(() => {});
+      const phoneIsM1 = await phonePage.evaluate(() => ({
+        isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
+        level: (document.getElementById('m1-level')?.textContent || '').trim(),
+      }));
+      await phonePage.click('#m1-pause');
+      await b9Page.waitForFunction(
+        () => !!(window.therapeuticMenu?.currentGame?._paused),
+        null, { timeout: 6000 }).catch(() => {});
+      const lanPaused = await b9Page.evaluate(() => !!window.therapeuticMenu?.currentGame?._paused);
+      await phonePage.waitForFunction(
+        () => /Tiếp tục/.test((document.getElementById('m1-pause')?.textContent || '')),
+        null, { timeout: 6000 }).catch(() => {});
+      const lanPausePhone = await phonePage.evaluate(() => ({
+        btn: (document.getElementById('m1-pause')?.textContent || '').trim(),
+        state: (document.getElementById('m1-state')?.textContent || '').trim(),
+      }));
+      check('B9 LAN M1: PAUSE qua WebSocket LAN → Host tạm dừng thật, điện thoại hiện "Tiếp tục"/"Tạm dừng"',
+        phoneIsM1.isM1 && phoneIsM1.level !== '—' && lanPaused &&
+        /Tiếp tục/.test(lanPausePhone.btn) && /Tạm dừng/.test(lanPausePhone.state),
+        `isM1=${phoneIsM1.isM1}, level=${phoneIsM1.level}, hostPaused=${lanPaused}, phone="${lanPausePhone.btn}"/"${lanPausePhone.state}"`);
+
+      await phonePage.click('#m1-mute');
+      await b9Page.waitForFunction(
+        () => !!window.therapeuticMenu?.currentGame?._muted,
+        null, { timeout: 6000 }).catch(() => {});
+      const lanMuted = await b9Page.evaluate(() => !!window.therapeuticMenu?.currentGame?._muted);
+      await phonePage.waitForFunction(
+        () => (document.getElementById('m1-mute')?.textContent || '').trim() === '🔇',
+        null, { timeout: 6000 }).catch(() => {});
+      const lanMutePhone = await phonePage.evaluate(() => (document.getElementById('m1-mute')?.textContent || '').trim());
+      check('B9 LAN M1: MUTE qua WebSocket LAN → Host tắt tiếng thật, cả 2 nút hiện 🔇',
+        lanMuted && lanMutePhone === '🔇',
+        `hostMuted=${lanMuted}, phone="${lanMutePhone}"`);
+
+      // --- Không PHI + relay không log nội dung ---
+      const lanNoPhi = await b9Page.evaluate(async () => {
+        window.__currentExam = { patientId: 'SMOKE_B9', patientName: 'Bệnh Nhân Kiểm Thử B9', patientYOB: '1991', results: [], therapy_records: [] };
+        window.__remoteHost.publishMirror(undefined, { force: true });
+        await new Promise((r) => setTimeout(r, 700));
+        const mirror = window.__remoteHost.getDebugInfo()?.lastMirror || {};
+        return { json: JSON.stringify(mirror), secret: window.__remoteHost.getDebugInfo()?.secret || '' };
+      });
+      const phoneText = await phonePage.evaluate(() => document.body.innerText);
+      const relayLeak = /SMOKE_B9|Bệnh Nhân Kiểm Thử B9|patientName|patientId/.test(lanRelayLog) ||
+        (lanNoPhi.secret && lanRelayLog.includes(lanNoPhi.secret));
+      check('B9 LAN: mirror không PHI, relay không log pairSecret/mirror/commands (chỉ log khởi động)',
+        !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9|patientName|patientId/i.test(lanNoPhi.json) &&
+        !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9/.test(phoneText) && !relayLeak,
+        `mirrorPhi=${/SMOKE_B9|patientName|patientId/i.test(lanNoPhi.json)}, phonePhi=${/Bệnh Nhân Kiểm Thử B9/.test(phoneText)}, relayLeak=${relayLeak}, relayLogLines=${lanRelayLog.trim().split('\n').length}`);
+
+      // --- Relay chết khi mất WAN: badge LAN phải báo mất kết nối (không "Remote mất mạng") ---
+      try { lanRelayProc.kill('SIGTERM'); } catch (e) { /* ignore */ }
+      await phonePage.waitForFunction(
+        () => /Mất kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
+        null, { timeout: 10000 }).catch(() => {});
+      await b9Page.waitForFunction(
+        () => /Remote LAN mất kết nối/.test((document.getElementById('remote-status-badge')?.textContent || '')),
+        null, { timeout: 8000 }).catch(() => {});
+      const lanDown = await b9Page.evaluate(() => ({
+        badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
+        lanState: document.getElementById('remote-status-badge')?.dataset.lan || '',
+      }));
+      const lanDownPhone = await phonePage.evaluate(() => (document.getElementById('remote-status-text')?.textContent || '').trim());
+      check('B9 rút relay khi đang mất WAN: badge "Remote LAN mất kết nối" (LAN tách khỏi WAN), điện thoại báo mất kết nối',
+        /Remote LAN mất kết nối/.test(lanDown.badge) && lanDown.lanState === 'offline' &&
+        /Mất kết nối/.test(lanDownPhone),
+        `badge="${lanDown.badge}"/${lanDown.lanState}, phone="${lanDownPhone}"`);
+
+      // --- Có WAN lại → quay về Remote Firestore cũ (không đổi giao thức) ---
+      // Đưa Host về ETDRS trước: M1 đang chạy suspend UniversalInput nên NEXT
+      // sẽ bị từ chối (đúng thiết kế), không dùng để kiểm transport Firestore.
+      await b9Page.evaluate(() => {
+        try { window.therapeuticMenu?.stopCurrentGame?.(); } catch (e) { /* ignore */ }
+        try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch (e) { /* ignore */ }
+      });
+      await b9Page.waitForTimeout(700);
+      await b9Page.evaluate(() => {
+        if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
+          document.getElementById('workspace-toggle-btn')?.click();
+        }
+      });
+      await b9Page.waitForTimeout(700);
+      await b9Page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
+      await b9Page.waitForTimeout(900);
+      await b9Page.evaluate(async () => {
+        window.__state.stepIndex = 7;
+        await window.__getTestModule('far-vision-etdrs').render(7);
+      });
+      await b9Page.waitForTimeout(600);
+      await b9Ctx.unroute('**/version.json*');
+      await b9Page.waitForFunction(async () => await window.NetworkMonitor.checkNow() === true, null, { timeout: 15000 }).catch(() => {});
+      const wanBack = await b9Page.evaluate(() => window.NetworkMonitor.isOnline());
+      await b9Page.evaluate(() => document.getElementById('remote-close-btn')?.click());
+      await b9Page.waitForTimeout(300);
+      await b9Page.evaluate(() => document.getElementById('remote-qr-btn').click());
+      const wanPanel = await b9Page.waitForFunction(() => {
+        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
+          ? window.__remoteHost.getDebugInfo() : null;
+        return d && d.mode === 'wan' ? d : null;
+      }, null, { timeout: 12000 }).then(h => h.jsonValue()).catch(() => null);
+      const wanUrlOk = !!(wanPanel && /\/remote\.html#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$/.test(wanPanel.url) &&
+        !/remote-lan\.html/.test(wanPanel.url));
+      check('B9 có WAN lại: transport Firestore cũ được chọn (mode=wan, URL remote.html#r&k), không kẹt LAN',
+        wanBack === true && !!wanPanel && wanPanel.mode === 'wan' &&
+        wanPanel.transportKind === 'mock' && wanUrlOk,
+        `wan=${wanBack}, mode=${wanPanel?.mode}/${wanPanel?.transportKind}, url=${wanPanel?.url}`);
+
+      // --- Đường Firestore cũ vẫn ghép + điều khiển được (không regression) ---
+      const wanPhone = await b9Ctx.newPage();
+      await wanPhone.setViewportSize({ width: 390, height: 844 });
+      await wanPhone.goto(wanPanel.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b9Page.bringToFront();
+      let wanApproved = false;
+      try {
+        const confirm = b9Page.locator('.global-dialog-confirm:visible');
+        await confirm.waitFor({ timeout: 8000 });
+        await confirm.first().click();
+        wanApproved = true;
+      } catch (e) { wanApproved = false; }
+      await wanPhone.waitForFunction(
+        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
+        null, { timeout: 10000 }).catch(() => {});
+      const wanPairState = await b9Page.evaluate(() => window.__remoteHost?.getDebugInfo?.()?.status || null);
+      const wanPhoneStatus = await wanPhone.evaluate(() => (document.getElementById('remote-status-text')?.textContent || '').trim());
+      await wanPhone.click('#remote-next');
+      await b9Page.waitForFunction((s) => window.__state.stepIndex === s + 1, stepBeforeLan, { timeout: 6000 }).catch(() => {});
+      const wanStep = await b9Page.evaluate(() => window.__state.stepIndex);
+      check('B9 WAN trở lại: Remote Firestore ghép + NEXT hoạt động như cũ (test cũ vẫn xanh)',
+        wanApproved && wanPairState === 'paired' && /Đã kết nối/.test(wanPhoneStatus) &&
+        wanStep === stepBeforeLan + 1,
+        `approved=${wanApproved}, host=${wanPairState}, phone="${wanPhoneStatus}", step ${stepBeforeLan}→${wanStep}`);
+
+      const realB9Errors = b9Errors.filter(e =>
+        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied|Service Worker|serviceWorker|ERR_CONNECTION_REFUSED|WebSocket connection to .* failed/i.test(e));
+      const realPhoneErrors = phoneErrors.filter(e =>
+        !/favicon|Deprecation|network|Failed to fetch|ERR_FAILED|ERR_CONNECTION_REFUSED|WebSocket connection to .* failed/i.test(e));
+      check('B9 LAN pages: không lỗi console nghiêm trọng (host LAN + điện thoại LAN)',
+        realB9Errors.length === 0 && realPhoneErrors.length === 0,
+        realB9Errors.length || realPhoneErrors.length
+          ? [...realB9Errors.slice(0, 2), ...realPhoneErrors.slice(0, 2)].join(' | ')
+          : 'sạch');
+
+      await wanPhone.close();
+      await phonePage.close();
+    } finally {
+      if (lanRelayProc && lanRelayProc.exitCode === null) {
+        try { lanRelayProc.kill('SIGKILL'); } catch (e) { /* ignore */ }
+      }
+      if (b9Ctx) await b9Ctx.close().catch(() => {});
     }
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });

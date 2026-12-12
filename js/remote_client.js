@@ -29,6 +29,7 @@ function el(id) { return document.getElementById(id); }
 class RemoteClient {
   constructor() {
     this.transport = createTransport();
+    this.isLan = this.transport.kind === 'lan';
     this.roomId = null;
     this.secret = null;
     this.uid = null;
@@ -45,6 +46,7 @@ class RemoteClient {
     this._pollStartedAt = 0;
     this._wired = false;
     this._waitingForApproval = false;
+    this._initialized = false;
   }
 
   async init() {
@@ -64,6 +66,10 @@ class RemoteClient {
       this._lock('Thiếu mã phòng', 'Hãy quét lại mã QR trên màn chính.');
       return;
     }
+
+    // Remote LAN: trạng thái do WebSocket quyết định, KHÔNG phụ thuộc
+    // navigator.onLine (điện thoại vào Wi-Fi phòng khám khi mất WAN vẫn có LAN).
+    this._bindLanState();
 
     this.uid = await this._resolveUid();
     if (!this.uid) {
@@ -89,6 +95,7 @@ class RemoteClient {
     }
 
     this._setStatus('connecting', parsed ? STATUS.WAITING : STATUS.CONNECTING);
+    this._initialized = true;
     this._startPolling();
     this._staleTimer = setInterval(() => this._checkHostStale(), 5000);
   }
@@ -127,6 +134,8 @@ class RemoteClient {
 
   async _probeOnce() {
     if (this.locked) return;
+    // Chưa qua init (poll chưa bắt đầu) thì chưa được kết luận QR hết hạn.
+    if (!this._pollStartedAt) return;
     try {
       const room = await this.transport.probeRoom(this.roomId);
       if (!room) return;
@@ -283,11 +292,40 @@ class RemoteClient {
 
   _canSend() {
     if (this.locked || !this.connected) return false;
+    if (this.isLan) {
+      return !this.transport.isOpen || this.transport.isOpen();
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     return true;
   }
 
+  /** Remote LAN: mất WAN không khóa điều khiển; chỉ theo dõi socket LAN. */
+  _bindLanState() {
+    if (!this.isLan || typeof this.transport.onStateChange !== 'function') return;
+    this.transport.onStateChange((state) => {
+      if (this.locked) return;
+      if (state === 'closed') {
+        this.connected = false;
+        this._setStatus('offline', STATUS.OFFLINE);
+        this._render();
+        return;
+      }
+      if (state === 'open') {
+        if (this.connected) this._setStatus('connected', STATUS.CONNECTED);
+        else this._setStatus('connecting', this._waitingForApproval ? STATUS.WAITING : STATUS.CONNECTING);
+        if (this._initialized) this._probeOnce();
+        this._render();
+      }
+    });
+  }
+
   _syncConnectivity() {
+    // LAN: navigator.onLine có thể = false dù Wi-Fi nội bộ vẫn tốt.
+    if (this.isLan) {
+      const appLan = el('remote-app');
+      if (appLan) appLan.classList.remove('is-offline');
+      return;
+    }
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const app = el('remote-app');
     if (app) app.classList.toggle('is-offline', offline);
@@ -326,6 +364,10 @@ class RemoteClient {
     if (textEl) textEl.textContent = text;
     if (overlay) overlay.hidden = false;
     if (this._unsubRoom) { try { this._unsubRoom(); } catch (e) { /* ignore */ } this._unsubRoom = null; }
+    if (this.isLan && this.transport && typeof this.transport.dispose === 'function' && !this._lanDisposed) {
+      this._lanDisposed = true;
+      try { this.transport.dispose(); } catch (e) { /* ignore */ }
+    }
     this._syncDisabled();
   }
 
@@ -478,8 +520,9 @@ class RemoteClient {
       if (b) b.disabled = this.locked || !this._canSend() || !supported;
     });
 
-    // Thanh trạng thái mất mạng (không đè trạng thái khóa)
-    if (!this.locked && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // Thanh trạng thái mất mạng (không đè trạng thái khóa). LAN không dùng
+    // navigator.onLine vì Wi-Fi nội bộ vẫn chạy khi mất WAN.
+    if (!this.isLan && !this.locked && typeof navigator !== 'undefined' && navigator.onLine === false) {
       this._setStatus('offline', STATUS.OFFLINE);
     }
   }

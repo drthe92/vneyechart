@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Remote LAN — Eye Chart Cầu vồng</title>
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/remote.css">
+</head>
+<body>
+  <div id="remote-app" class="remote-app is-connecting">
+    <!-- Thanh trạng thái -->
+    <header id="remote-status-bar" class="status-bar">
+      <span id="remote-status-dot" class="status-dot" aria-hidden="true"></span>
+      <span id="remote-status-text" class="status-text" data-test="remote-status-text">Đang kết nối…</span>
+      <span id="remote-module-label" class="module-label">ETDRS</span>
+      <button type="button" id="remote-close" class="status-close" data-test="remote-close" aria-label="Ngắt kết nối">Ngắt</button>
+    </header>
+
+    <!-- Cảnh báo -->
+    <div id="remote-warning-exam" class="banner banner-warning" data-test="remote-warning-exam" hidden>
+      Chưa mở phiên khám — kết quả chưa được lưu.
+    </div>
+    <div id="remote-warning-host" class="banner banner-warning" data-test="remote-warning-host" hidden>
+      Màn chính mất tín hiệu — đang chờ kết nối lại.
+    </div>
+    <div id="remote-stop-banner" class="banner banner-danger etdrs-only" data-test="remote-stop-banner" hidden>
+      Đã đạt ngưỡng dừng (sai ≥ 2 chữ) — hãy lưu kết quả.
+    </div>
+    <div id="remote-unsupported-banner" class="banner banner-info" data-test="remote-unsupported-banner" hidden>
+      Đang ở sảnh Huấn luyện / bài này chưa hỗ trợ Remote.
+    </div>
+
+    <main class="remote-main">
+      <!-- Mirror hàng hiện tại -->
+      <section id="mirror-card" class="mirror-card etdrs-only" aria-label="Hàng thị lực đang hiển thị">
+        <div class="mirror-top">
+          <div class="metric">
+            <span class="metric-label">LogMAR</span>
+            <strong id="mirror-logmar" class="metric-value">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Tạm tính</span>
+            <strong id="mirror-provisional" class="metric-value metric-provisional">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Thập phân</span>
+            <strong id="mirror-decimal" class="metric-value metric-decimal">—</strong>
+          </div>
+          <div class="metric metric-row">
+            <span class="metric-label">Dòng</span>
+            <strong id="mirror-row" class="metric-row-value" data-test="mirror-row">—/14</strong>
+          </div>
+        </div>
+
+        <div id="mirror-letters" class="mirror-letters" data-test="mirror-letters" aria-label="5 chữ Sloan — chạm chữ đọc sai"></div>
+        <p class="mirror-hint">Chạm chữ đọc SAI để chấm / bỏ chấm</p>
+      </section>
+
+      <!-- Bảng hợp nhất Xa/Gần: mirror + nút đổi bộ ký tự -->
+      <section id="va-card" class="mirror-card va-card va-only" data-test="va-card" aria-label="Bảng thị lực hợp nhất đang hiển thị">
+        <div class="va-head">
+          <div class="metric">
+            <span class="metric-label">Bảng</span>
+            <strong id="va-chart-name" class="va-head-value" data-test="va-chart-name">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Bộ ký tự</span>
+            <strong id="va-optotype" class="va-head-value va-optotype-value" data-test="va-optotype">—</strong>
+          </div>
+        </div>
+        <div class="va-grid">
+          <div class="m1-metric"><span>Kiểu hiển thị</span><strong id="va-layout" data-test="va-layout">—</strong></div>
+          <div class="m1-metric"><span>Dòng / LogMAR</span><strong><span id="va-row" data-test="va-row">—</span> · <span id="va-logmar" data-test="va-logmar">—</span></strong></div>
+        </div>
+        <button type="button" id="remote-optotype" class="opt-cycle-btn" data-test="remote-optotype" aria-label="Đổi bộ ký tự">Đổi bảng</button>
+        <p class="mirror-hint">Chạm “Đổi bảng” để chuyển vòng bộ ký tự (cùng thứ tự phím O trên màn chính).</p>
+      </section>
+
+      <!-- Bảng giám sát M1 (v2.1.1) — chỉ số liệu + 3 nút, KHÔNG kéo paddle -->
+      <section id="m1-card" class="mirror-card m1-card m1-only" data-test="m1-card" aria-label="Bảng giám sát bài tập M1 Hứng hạt">
+        <div class="m1-head">
+          <div class="metric">
+            <span class="metric-label">Level</span>
+            <strong id="m1-level" class="metric-value" data-test="m1-level">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Mắt nhược thị</span>
+            <strong id="m1-eye" class="m1-head-value" data-test="m1-eye">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Điểm</span>
+            <strong id="m1-score" class="metric-value" data-test="m1-score">—</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Trạng thái</span>
+            <strong id="m1-state" class="m1-head-value" data-test="m1-state">—</strong>
+          </div>
+        </div>
+        <div class="m1-grid">
+          <div class="m1-metric"><span>Hứng trúng</span><strong id="m1-hits" data-test="m1-hits">—</strong></div>
+          <div class="m1-metric"><span>Hứng trượt</span><strong id="m1-misses" data-test="m1-misses">—</strong></div>
+          <div class="m1-metric"><span>Tỉ lệ hoàn thành</span><strong id="m1-rate" data-test="m1-rate">—</strong></div>
+          <div class="m1-metric"><span>Tương phản mắt lành</span><strong id="m1-contrast" data-test="m1-contrast">—</strong></div>
+          <div class="m1-metric"><span>Hạt đã sinh</span><strong id="m1-drops" data-test="m1-drops">—</strong></div>
+          <div class="m1-metric"><span>Thời gian</span><strong id="m1-time" data-test="m1-time">—</strong></div>
+        </div>
+        <div class="m1-controls">
+          <button type="button" id="m1-pause" class="m1-btn" data-test="m1-pause">⏸ Tạm dừng</button>
+          <button type="button" id="m1-mute" class="m1-btn" data-test="m1-mute" aria-label="Tắt/bật âm thanh">🔊</button>
+          <button type="button" id="m1-stop" class="m1-btn m1-btn-stop" data-test="m1-stop">✖ Dừng &amp; Lưu bài tập</button>
+        </div>
+        <div id="m1-stop-confirm-bar" class="m1-confirm" data-test="m1-stop-confirm-bar" hidden>
+          <span>Dừng và lưu kết quả bài tập này?</span>
+          <div class="m1-confirm-actions">
+            <button type="button" id="m1-stop-cancel" class="m1-btn" data-test="m1-stop-cancel">Hủy</button>
+            <button type="button" id="m1-stop-confirm" class="m1-btn m1-btn-stop" data-test="m1-stop-confirm">Xác nhận dừng &amp; lưu</button>
+          </div>
+        </div>
+        <p class="mirror-hint">Chỉ giám sát &amp; điều khiển — thanh hứng vẫn dùng chuột/bàn phím trên màn chính.</p>
+      </section>
+
+      <!-- Chấm nhanh 0..5 -->
+      <section class="quick-wrap etdrs-only" aria-label="Chấm nhanh số chữ đúng">
+        <div id="quick-score" class="quick-score" data-test="quick-score">
+          <button type="button" class="quick-btn" data-correct="0">0</button>
+          <button type="button" class="quick-btn" data-correct="1">1</button>
+          <button type="button" class="quick-btn" data-correct="2">2</button>
+          <button type="button" class="quick-btn" data-correct="3">3</button>
+          <button type="button" class="quick-btn" data-correct="4">4</button>
+          <button type="button" class="quick-btn" data-correct="5">5</button>
+        </div>
+        <div class="quick-label">Số chữ đúng trên dòng</div>
+      </section>
+
+      <!-- Điều hướng -->
+      <section class="nav-row control-only" aria-label="Điều hướng dòng">
+        <button type="button" id="remote-prev" class="nav-btn prev" data-test="remote-prev">
+          <span class="nav-icon">◀</span>
+          <span class="nav-text">Dòng trên<small>Lớn hơn</small></span>
+        </button>
+        <button type="button" id="remote-next" class="nav-btn next" data-test="remote-next">
+          <span class="nav-text">Dòng dưới<small>Nhỏ hơn</small></span>
+          <span class="nav-icon">▶</span>
+        </button>
+        <button type="button" id="remote-shuffle" class="nav-btn shuffle" data-test="remote-shuffle">
+          <span class="nav-icon">🔀</span>
+          <span class="nav-text">Đổi chữ<small>Giữ LogMAR</small></span>
+        </button>
+      </section>
+
+      <!-- Mắt -->
+      <section class="seg-section control-only">
+        <div class="seg-label">Mắt</div>
+        <div id="eye-seg" class="segmented" role="group" aria-label="Chọn mắt">
+          <button type="button" data-eye="OD" data-test="remote-eye-od">OD</button>
+          <button type="button" data-eye="OS" data-test="remote-eye-os">OS</button>
+          <button type="button" data-eye="OU" data-test="remote-eye-ou">OU</button>
+        </div>
+      </section>
+
+      <!-- Kính -->
+      <section class="seg-section control-only">
+        <div class="seg-label">Tình trạng kính</div>
+        <div id="lens-seg" class="segmented" role="group" aria-label="Chọn tình trạng kính">
+          <button type="button" data-lens="UCVA">UCVA</button>
+          <button type="button" data-lens="BCVA">BCVA</button>
+          <button type="button" data-lens="Kính lỗ">Kính lỗ</button>
+        </div>
+      </section>
+
+      <div id="remote-last-result" class="last-result" data-test="remote-last-result" aria-live="polite"></div>
+
+      <button type="button" id="remote-save" class="save-btn etdrs-only" data-test="remote-save" disabled>💾 Lưu kết quả</button>
+      <p class="save-note etdrs-only">Lưu 100% trên màn chính (EMR + Firestore).</p>
+    </main>
+
+    <div id="remote-lock" class="lock-overlay" hidden>
+      <div class="lock-card">
+        <strong id="remote-lock-title">Đã ngắt kết nối</strong>
+        <p id="remote-lock-text">Phiên Remote đã kết thúc. Quét lại mã QR trên màn chính nếu cần.</p>
+      </div>
+    </div>
+  </div>
+  <!-- Remote LAN (B9): relay trên kiosk phục vụ trang này qua http://<IP LAN>:8787.
+       Nối WebSocket cùng host/port (ws://) nên KHÔNG mixed content.
+       Dùng CHUNG js/remote_client.js + js/remote_protocol.js với Remote Firestore. -->
+  <script>
+    (function () {
+      function randomId(n) {
+        var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        var bytes = new Uint8Array(n);
+        if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+        else for (var i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256);
+        var out = '';
+        for (var j = 0; j < n; j++) out += chars[bytes[j] & 31];
+        return out;
+      }
+      var KEY = 'remote.lan.uid';
+      var uid = null;
+      try { uid = sessionStorage.getItem(KEY); } catch (e) { /* ignore */ }
+      if (!uid) {
+        uid = 'P' + randomId(12);
+        try { sessionStorage.setItem(KEY, uid); } catch (e) { /* ignore */ }
+      }
+      window.__remoteUid = uid;
+      window.__remoteLan = true;
+      window.__remoteLanConfig = {
+        host: location.hostname,
+        port: Number(location.port) || 80,
+        secure: location.protocol === 'https:',
+        path: '/ws',
+        role: 'phone',
+        uid: uid
+      };
+    })();
+  </script>
+  <script type="module" src="js/remote_client.js"></script>
+</body>
+</html>
