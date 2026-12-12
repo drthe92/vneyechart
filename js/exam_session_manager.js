@@ -1958,11 +1958,17 @@
                 const cvr = _captureColorVisionRecord(testResult);
                 if (cvr && typeof window.examSessionManager.addTherapyRecord === 'function') {
                     window.examSessionManager.addTherapyRecord(cvr);
+                } else {
+                    // D-15 thiếu payload cấu trúc → vẫn không rơi khỏi Firebase.
+                    _b7SyncDiagnosticResult(testResult);
                 }
             } else if (!_inComboQueue) {
                 const vr = _captureSingleVisionRecord(testResult);
                 if (vr && typeof window.examSessionManager.addTherapyRecord === 'function') {
                     window.examSessionManager.addTherapyRecord(vr);
+                } else {
+                    // [B7] Bài chưa có đường addTherapyRecord → Outbox B4.
+                    _b7SyncDiagnosticResult(testResult);
                 }
             }
 
@@ -2402,6 +2408,242 @@
         });
         return out;
     }
+
+    // ================================================================
+    //  [B7] Đồng bộ TOÀN BỘ exam.results lên Firestore qua Outbox B4
+    // ================================================================
+    // Đường ghi kết quả khám duy nhất: setupVisionTestListener() đẩy mỗi kết
+    // quả vào window.__currentExam.results. Trước B7 chỉ 8 testId menu đi qua
+    // addTherapyRecord (VISION_TYPE_TO_TEST_ID + COLOR_VISION_TYPE_TO_TEST_ID);
+    // 16 bài còn lại phát visionTestCompleted nhưng chỉ nằm trong
+    // vision_emr_history_v1, 4 bảng thị lực chỉ lưu qua "Nhập tay".
+    // B7 chỉ enqueue đúng các bài CHƯA đồng bộ → mỗi lần đo đúng 1 document,
+    // schema payload giữ nguyên Sessions hiện hành (id/gameName/test_id/
+    // durationSeconds/metrics/opticalSettings/timestamp/updatedAt).
+    const B7_MENU_TEST_IDS = Object.freeze([
+        'far-vision-etdrs',
+        'far-vision-snellen',
+        'far-vision-unified',
+        'near-vision-logmar',
+        'near-vision-npoint',
+        'astigmatism',
+        'binocular',
+        'binocular-stereo',
+        'accommodation',
+        'jcc-simulation',
+        'dynamic-vergence',
+        'retina-amsler',
+        'retina-ishihara',
+        'retina-hrr',
+        'color-vision-d15',
+        'retina-pelli-robson',
+        'neuro-red-desat',
+        'neuro-okn',
+        'neuro-duochrome',
+        'schober-heterophoria',
+        'maddox-grid',
+        'dynamic-fixation',
+        'hiding-heidi',
+        'far-vision-auto-distance-va',
+        'near-vision-auto-near-va',
+        'far-vision-auto-bcva-crowding',
+        'retina-auto-contrast-e',
+        'binocular-auto-stereo-random-dot'
+    ]);
+
+    /** test_type của module → testId menu (16 bài chưa từng lên Firestore). */
+    const B7_DIAGNOSTIC_TYPE_TARGETS = {
+        'Ishihara Color Test': { test_id: 'retina-ishihara', label: 'Ishihara' },
+        'HRR Color Vision (Screening)': { test_id: 'retina-hrr', label: 'HRR' },
+        'Amsler Grid (Macular Mapping)': { test_id: 'retina-amsler', label: 'Amsler' },
+        'Astigmatism Dial (Rule of 30)': { test_id: 'astigmatism', label: 'Trục loạn thị' },
+        'Worth 4 Dot': { test_id: 'binocular', label: 'Worth 4 Dot' },
+        'Stereo Anaglyph': { test_id: 'binocular-stereo', label: 'Stereo Anaglyph' },
+        'Accommodation & Flipper ±2.00D': { test_id: 'accommodation', label: 'Điều tiết' },
+        'Dynamic_Fusional_Vergence': { test_id: 'dynamic-vergence', label: 'Biên độ hợp thị động' },
+        'Dynamic Fusional Vergence': { test_id: 'dynamic-vergence', label: 'Biên độ hợp thị động' },
+        'Retina Pelli-Robson': { test_id: 'retina-pelli-robson', label: 'Pelli-Robson' },
+        'Red Desaturation (Bão hoà màu đỏ)': { test_id: 'neuro-red-desat', label: 'Bão hoà màu đỏ' },
+        'Neuro OKN (Rung giật nhãn cầu quang động)': { test_id: 'neuro-okn', label: 'OKN' },
+        'Duochrome (Red-Green)': { test_id: 'neuro-duochrome', label: 'Duochrome' },
+        'Schober_Heterophoria': { test_id: 'schober-heterophoria', label: 'Schober' },
+        'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' }
+    };
+
+    /** Module chỉ gửi `testId` (không có test_type) → vẫn phải đồng bộ. */
+    const B7_MODULE_ID_TARGETS = {
+        'maddox-grid': { test_id: 'maddox-grid', label: 'Maddox' },
+        'dynamic-fixation': { test_id: 'dynamic-fixation', label: 'Định thị nhi khoa' }
+    };
+
+    /** Bảng thị lực không tự phát visionTestCompleted → map tên "Nhập tay". */
+    const B7_MANUAL_NAME_TARGETS = {
+        'Snellen Chart': { test_id: 'far-vision-snellen', label: 'Snellen' },
+        'LogMAR Distance VA': { test_id: 'far-vision-etdrs', label: 'LogMAR' },
+        'Number Chart': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Landolt C': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'HOTV Letters': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Sloan Letters': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Lea Symbols Circle': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Lea Symbols Heart': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Lea Symbols House': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Lea Symbols Square': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Auckland LogMAR': { test_id: 'far-vision-unified', label: 'Bảng thị lực xa' },
+        'Near N-Point': { test_id: 'near-vision-npoint', label: 'N-Point' },
+        'Near Lea Symbols': { test_id: 'near-vision-logmar', label: 'Bảng thị lực gần' },
+        'JCC (Jackson Cross Cylinder)': { test_id: 'jcc-simulation', label: 'JCC' },
+        'Astigmatism (JCC Simulation)': { test_id: 'jcc-simulation', label: 'JCC' },
+        'Schober Heterophoria': { test_id: 'schober-heterophoria', label: 'Schober' },
+        'Dynamic Fusional Vergence Manual': { test_id: 'dynamic-vergence', label: 'Biên độ hợp thị động' },
+        'Dynamic Fixation Stability': { test_id: 'dynamic-fixation', label: 'Định thị nhi khoa' },
+        'Preferential Looking Heidi': { test_id: 'hiding-heidi', label: 'Heidi' },
+        'Pelli-Robson Contrast': { test_id: 'retina-pelli-robson', label: 'Pelli-Robson' },
+        'Duochrome Test': { test_id: 'neuro-duochrome', label: 'Duochrome' },
+        'Red Desaturation': { test_id: 'neuro-red-desat', label: 'Bão hoà màu đỏ' },
+        'Retina Amsler': { test_id: 'retina-amsler', label: 'Amsler' },
+        'Neuro OKN': { test_id: 'neuro-okn', label: 'OKN' },
+        'Crosstalk 3D': { test_id: 'binocular-stereo', label: 'Stereo Anaglyph' }
+    };
+
+    /** test_type đã có đường addTherapyRecord — dùng khi record không đủ OD/OS. */
+    const B7_SYNCED_TYPE_TARGETS = {};
+    Object.keys(VISION_TYPE_TO_TEST_ID).forEach((type) => {
+        B7_SYNCED_TYPE_TARGETS[type] = {
+            test_id: VISION_TYPE_TO_TEST_ID[type],
+            label: type
+        };
+    });
+    Object.keys(COLOR_VISION_TYPE_TO_TEST_ID).forEach((type) => {
+        B7_SYNCED_TYPE_TARGETS[type] = {
+            test_id: COLOR_VISION_TYPE_TO_TEST_ID[type],
+            label: 'D-15'
+        };
+    });
+
+    const B7_GAME_PREFIX = 'Khám chẩn đoán - ';
+
+    function _b7Slug(text) {
+        const ascii = String(text || '')
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/đ/g, 'd').replace(/Đ/g, 'D');
+        return ascii.replace(/[^A-Za-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60) || 'khac';
+    }
+
+    /** Xác định testId đích cho 1 kết quả exam.results. */
+    function _b7ResolveTarget(r) {
+        if (!r || typeof r !== 'object') return null;
+        const type = r.test_type == null ? '' : String(r.test_type).trim();
+        const moduleId = r.testId == null ? '' : String(r.testId).trim();
+        if (type && B7_DIAGNOSTIC_TYPE_TARGETS[type]) return B7_DIAGNOSTIC_TYPE_TARGETS[type];
+        if (moduleId && B7_MODULE_ID_TARGETS[moduleId]) return B7_MODULE_ID_TARGETS[moduleId];
+        if (type && B7_SYNCED_TYPE_TARGETS[type]) return B7_SYNCED_TYPE_TARGETS[type];
+        if (type && B7_MANUAL_NAME_TARGETS[type]) return B7_MANUAL_NAME_TARGETS[type];
+        // Kết quả nhập tay tự do: vẫn đồng bộ, test_id suy ra từ tên bài.
+        const label = (type && type !== 'Unknown Test')
+            ? type
+            : (moduleId || 'Khác');
+        return { test_id: 'manual-' + _b7Slug(label), label: label.slice(0, 80) };
+    }
+
+    /** Chỉ số lâm sàng của kết quả → metrics.customData (schema Sessions). */
+    function _b7BuildMetrics(r) {
+        const source = (r && r.clinical_metrics && typeof r.clinical_metrics === 'object')
+            ? r.clinical_metrics
+            : ((r && r.metrics && typeof r.metrics === 'object') ? r.metrics : {});
+        const out = {};
+        Object.keys(source).forEach((k) => { out[k] = source[k]; });
+        if (Object.keys(out).length === 0 && r && r.summary && typeof r.summary === 'object') {
+            Object.keys(r.summary).forEach((k) => { out['Tổng hợp ' + k] = r.summary[k]; });
+        }
+        if (r && r.grades && typeof r.grades === 'object') {
+            Object.keys(r.grades).forEach((k) => {
+                out['Định thị ' + k] = r.grades[k] ? 'PASS' : 'FAIL';
+            });
+        }
+        return _sanitizeNumericMetrics(out);
+    }
+
+    /**
+     * Therapy-record cho 1 kết quả CHƯA đồng bộ. `id` xác định theo testId +
+     * giờ đo; `_ensureUniqueRecordId` thêm hậu tố nếu 2 lần đo rơi cùng 1 ms →
+     * docId khác nhau, không ghi đè.
+     */
+    function _b7CaptureDiagnosticRecord(r) {
+        const target = _b7ResolveTarget(r);
+        if (!target) return null;
+        const ts = Number(r.timestamp);
+        const tsSafe = (isFinite(ts) && ts > 0) ? ts : Date.now();
+        const durationMs = Number(r.duration_ms) || Number(r.durationMs)
+            || Number(r.hrr_data && r.hrr_data.duration_ms) || 0;
+        return {
+            id: 'diag-' + target.test_id + '-' + tsSafe,
+            timestamp: tsSafe,
+            gameName: B7_GAME_PREFIX + target.label,
+            test_id: target.test_id,
+            durationSeconds: Math.max(0, Math.round(durationMs / 1000)),
+            metrics: { customData: _b7BuildMetrics(r) },
+            opticalSettings: {}
+        };
+    }
+
+    // Maddox phát cùng 1 detail lên CẢ window và document → chặn enqueue lần 2.
+    const _b7HandledDetails = new WeakSet();
+
+    /**
+     * Đẩy 1 kết quả chẩn đoán chưa đồng bộ qua OfflineSyncQueue.
+     * Chỉ chạy khi có phiên bệnh nhân (đúng quy tắc addTherapyRecord hiện tại);
+     * không bệnh nhân → giữ nguyên hành vi local như trước B7.
+     */
+    function _b7SyncDiagnosticResult(r) {
+        if (!r || typeof r !== 'object') return false;
+        const exam = window.__currentExam;
+        const pid = (exam && exam.patientId) ? String(exam.patientId) : '';
+        if (!pid) return false;
+        if (_b7HandledDetails.has(r)) return false;
+        const queue = window.OfflineSyncQueue;
+        if (!queue || typeof queue.enqueueSession !== 'function') return false;
+        _b7HandledDetails.add(r);
+        const record = _b7CaptureDiagnosticRecord(r);
+        if (!record) return false;
+        _ensureUniqueRecordId(record, record.timestamp);
+        try {
+            Promise.resolve(queue.enqueueSession(pid, record))
+                .then(() => {
+                    if (isWanOnline() && typeof queue.flush === 'function') queue.flush();
+                })
+                .catch(() => { /* Outbox tự retry, không chặn UI */ });
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // Bảng phủ 28 testId menu — nguồn sự thật cho test B7 và chống rơi bài.
+    const _b7TherapyIds = new Set(
+        Object.values(VISION_TYPE_TO_TEST_ID).concat(Object.values(COLOR_VISION_TYPE_TO_TEST_ID))
+    );
+    const _b7DiagnosticIds = new Set(
+        Object.values(B7_DIAGNOSTIC_TYPE_TARGETS).map(t => t.test_id)
+            .concat(Object.values(B7_MODULE_ID_TARGETS).map(t => t.test_id))
+    );
+    const _b7ManualIds = new Set(
+        Object.values(B7_MANUAL_NAME_TARGETS).map(t => t.test_id)
+    );
+    const _b7Routes = {};
+    B7_MENU_TEST_IDS.forEach((id) => {
+        _b7Routes[id] = _b7TherapyIds.has(id)
+            ? 'therapy'
+            : (_b7DiagnosticIds.has(id) ? 'diagnostic' : (_b7ManualIds.has(id) ? 'manual' : 'missing'));
+    });
+    window.__b7SyncRegistry = {
+        menuTestIds: B7_MENU_TEST_IDS.slice(),
+        routes: Object.assign({}, _b7Routes),
+        therapyTestIds: Array.from(_b7TherapyIds),
+        diagnosticTestIds: Array.from(_b7DiagnosticIds),
+        manualTestIds: Array.from(_b7ManualIds),
+        gamePrefix: B7_GAME_PREFIX.trim()
+    };
 
     /**
      * Save current exam to local EMR history
@@ -4174,6 +4416,15 @@ document.addEventListener('click', function(e) {
     const COMBO_GAME_NAME = 'Combo Đánh Giá Nhược Thị';
     const COMBO_TARGET_DAYS = 10;
 
+    /**
+     * [B7] Kết quả chẩn đoán (Ishihara/HRR/Amsler/Maddox...) KHÔNG phải buổi
+     * tập M-game → không được cộng vào "ngày tập" của Combo Banner. Chỉ lọc
+     * đúng tiền tố B7, giữ nguyên hành vi cũ với mọi bản ghi khác.
+     */
+    function _isB7DiagnosticGameName(gName) {
+        return String(gName || '').indexOf(B7_GAME_PREFIX) === 0;
+    }
+
     // Cache JSON.parse của 'emr_patient_sessions': chỉ parse lại khi raw string
     // trong localStorage thay đổi — tránh parse toàn bộ DB mỗi lần gọi banner.
     let _emrSessionsCache = { raw: null, data: null };
@@ -4355,6 +4606,7 @@ document.addEventListener('click', function(e) {
             if (lastTestTime !== null && ts <= lastTestTime) continue;
 
             const gName = String(rec.gameName || '');
+            if (_isB7DiagnosticGameName(gName)) continue;
             if (!(gName.includes('M') || /M\d+:/.test(gName))) continue;
 
             const key = dayKey(ts);
@@ -4487,7 +4739,9 @@ document.addEventListener('click', function(e) {
 
                 const gName = String(d.gameName || '');
                 // Chỉ cần bản ghi có ảnh hưởng banner: Combo aggregate hoặc M-game
-                if (gName === COMBO_GAME_NAME || gName.includes('M') || /M\d+:/.test(gName)) {
+                // (bỏ kết quả chẩn đoán B7 — không phải buổi tập).
+                if (gName === COMBO_GAME_NAME ||
+                    (!_isB7DiagnosticGameName(gName) && (gName.includes('M') || /M\d+:/.test(gName)))) {
                     fbPool.records.push({ gameName: gName, timestamp: ts });
                 }
                 // Nhận diện 4 bài test chuỗi Combo qua test_id

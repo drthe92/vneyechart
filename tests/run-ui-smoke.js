@@ -9539,6 +9539,414 @@ function readSwExpectations() {
       await b6Ctx.close();
     }
 
+    // ================================================================
+    // B7 — Đồng bộ đủ exam.results (28 bài chẩn đoán) qua Outbox B4
+    // Context riêng: chặn Firebase thật, stub Firestore đếm document, đo
+    // offline các nhóm bài trước B7 chỉ nằm local (Ishihara/HRR/Snellen/
+    // Maddox) + ETDRS (đường addTherapyRecord cũ) để chứng minh KHÔNG ghi
+    // đôi. Bệnh nhân thử nghiệm 0900000007, không phải người thật.
+    // ================================================================
+    const b7Ctx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      serviceWorkers: 'block',
+    });
+    try {
+      await b7Ctx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await b7Ctx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await b7Ctx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const b7Page = await b7Ctx.newPage();
+      await b7Page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b7Page.waitForFunction(
+        () => !!(window.OfflineSyncQueue && window.NetworkMonitor && window.examSessionManager &&
+          window.__b7SyncRegistry && window.__currentExam === null),
+        null, { timeout: 15000 });
+      await b7Page.waitForTimeout(600);
+      await dismissCalibrationGate(b7Page);
+      await b7Page.waitForTimeout(300);
+      await dismissCalibrationGate(b7Page);
+
+      // --- 28 testId đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
+      const b7Registry = await b7Page.evaluate(() => {
+        const menu = Array.from(document.querySelectorAll('.menu-item[data-test]'))
+          .map((el) => el.dataset.test).filter(Boolean);
+        const reg = window.__b7SyncRegistry || null;
+        const routes = reg ? reg.routes : {};
+        const missing = reg
+          ? reg.menuTestIds.filter((id) => !routes[id] || routes[id] === 'missing')
+          : ['no-registry'];
+        const outside = reg ? menu.filter((id) => reg.menuTestIds.indexOf(id) === -1) : [];
+        return {
+          menu,
+          menuCount: menu.length,
+          registered: reg ? reg.menuTestIds.length : 0,
+          missing,
+          outside,
+          routes,
+          therapy: reg ? reg.therapyTestIds.length : 0,
+          diagnostic: reg ? reg.diagnosticTestIds.length : 0,
+          manual: reg ? reg.manualTestIds.length : 0,
+        };
+      });
+      const b7MenuSet = new Set(b7Registry.menu);
+      const b7RegSet = new Set(Object.keys(b7Registry.routes));
+      const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
+        Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
+      check('B7 registry: đủ 28 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 28 && b7Registry.registered === 28 &&
+        b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
+        b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
+        `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +
+        `missing=${JSON.stringify(b7Registry.missing)}, outside=${JSON.stringify(b7Registry.outside)}, ` +
+        `therapy=${b7Registry.therapy}, diagnostic=${b7Registry.diagnostic}, manual=${b7Registry.manual}`);
+
+      // Stub Firestore + Auth (chỉ trong context test) — ghi nhận đủ payload.
+      await b7Page.evaluate(() => {
+        window.__b7Mock = { patients: {}, sessions: {}, order: [], setCalls: [] };
+        window.__b7TsToMs = (v) => {
+          if (v && typeof v.toMillis === 'function') return v.toMillis();
+          if (v && typeof v.__ms === 'number') return v.__ms;
+          if (v && typeof v.seconds === 'number') return v.seconds * 1000;
+          return v;
+        };
+        window.__ensureFirebaseAuth = () => Promise.resolve('b7-test-uid');
+        window.db = {
+          collection: () => ({
+            doc: (pid) => ({
+              get: () => Promise.resolve({ exists: !!window.__b7Mock.patients[pid] }),
+              set: (p) => {
+                window.__b7Mock.patients[pid] = { phone: p.phone, patientName: p.patientName, yob: p.yob };
+                window.__b7Mock.order.push({ kind: 'patient', id: pid });
+                window.__b7Mock.setCalls.push('patient:' + pid);
+                return Promise.resolve();
+              },
+              collection: () => ({
+                doc: (docId) => ({
+                  get: () => Promise.resolve({ exists: !!window.__b7Mock.sessions[pid + '/' + docId] }),
+                  set: (p) => {
+                    const key = pid + '/' + docId;
+                    if (!window.__b7Mock.sessions[key]) {
+                      window.__b7Mock.order.push({ kind: 'session', id: key });
+                    }
+                    window.__b7Mock.sessions[key] = {
+                      id: p.id == null ? null : String(p.id),
+                      gameName: p.gameName,
+                      test_id: p.test_id,
+                      timestampMs: window.__b7TsToMs(p.timestamp),
+                      durationSeconds: Number(p.durationSeconds) || 0,
+                      metrics: p.metrics || {},
+                      updatedAtIsServer: p.updatedAt && typeof p.updatedAt === 'object',
+                    };
+                    window.__b7Mock.setCalls.push('session:' + key);
+                    return Promise.resolve();
+                  },
+                }),
+              }),
+            }),
+          }),
+        };
+      });
+
+      await b7Ctx.setOffline(true);
+      await b7Page.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 8000 });
+      await b7Page.waitForTimeout(250);
+
+      const b7Exam = await b7Page.evaluate(async () => {
+        document.getElementById('start-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 200));
+        document.getElementById('patient-name').value = 'Bệnh Nhân Kiểm Thử B7';
+        document.getElementById('input_phone').value = '0900000007';
+        document.getElementById('patient-yob').value = '1985';
+        const startedAt = performance.now();
+        document.getElementById('start-exam-form').requestSubmit();
+        const started = await new Promise((resolve) => {
+          const tick = () => {
+            if (window.__currentExam && window.__currentExam.patientId) return resolve(true);
+            if (performance.now() - startedAt > 6000) return resolve(false);
+            setTimeout(tick, 50);
+          };
+          tick();
+        });
+        return {
+          started,
+          patientId: window.__currentExam ? window.__currentExam.patientId : null,
+        };
+      });
+
+      const b7Measured = await b7Page.evaluate(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const fire = (detail, both) => {
+          if (both) window.dispatchEvent(new CustomEvent('visionTestCompleted', { detail }));
+          document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail, bubbles: true }));
+        };
+        const readOutbox = () => new Promise((resolve, reject) => {
+          const req = indexedDB.open('vt_sync_db_v1', 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('outbox', 'readonly');
+            const all = tx.objectStore('outbox').getAll();
+            all.onsuccess = () => resolve(all.result || []);
+            all.onerror = () => reject(all.error);
+          };
+          req.onerror = () => reject(req.error);
+        });
+
+        // 2 nhóm sắc giác + bảng thị lực nhập tay + vận nhãn (Maddox phát
+        // CẢ window và document cùng 1 detail) + ETDRS (đường cũ).
+        fire({ test_type: 'Ishihara Color Test', clinical_metrics: {
+          'Mắt đo': 'OD', 'Điểm sàng lọc': '12/12', 'Số bảng sai': 0 } });
+        await sleep(8);
+        fire({ test_type: 'Ishihara Color Test', clinical_metrics: {
+          'Mắt đo': 'OS', 'Điểm sàng lọc': '10/12', 'Số bảng sai': 2 } });
+        await sleep(8);
+        fire({ test_type: 'HRR Color Vision (Screening)', clinical_metrics: {
+          'Mắt đo': 'OU', 'Phân loại sàng lọc': 'Bình thường' } });
+        await sleep(8);
+        fire({ test_type: 'Snellen Chart', is_manual_entry: true, clinical_metrics: {
+          'OD (Mắt phải)': '20/20', 'OS (Mắt trái)': '20/25' } });
+        await sleep(8);
+        fire({
+          testId: 'maddox-grid',
+          name: 'AC/A (via Maddox Heterophoria)',
+          gameName: 'AC/A (via Maddox Heterophoria)',
+          clinical_metrics: { acaRatio: 4, phoriaDist: 2, phoriaNear: 6 },
+        }, true);
+        await sleep(8);
+        fire({ test_type: 'ETDRS Distance VA', clinical_metrics: {
+          'OD (Mắt phải)': 0.1, 'OS (Mắt trái)': 0.16 } });
+
+        let raw = [];
+        const started = performance.now();
+        while (performance.now() - started < 10000) {
+          raw = await readOutbox();
+          if (raw.filter((i) => i && i.kind === 'session_create').length >= 6) break;
+          await sleep(100);
+        }
+        return {
+          patientId: window.__currentExam ? window.__currentExam.patientId : null,
+          raw,
+          results: (window.__currentExam && Array.isArray(window.__currentExam.results)
+            ? window.__currentExam.results : []).map((r) => ({
+            test_type: r.test_type,
+            testId: r.testId || null,
+            timestamp: r.timestamp,
+          })),
+        };
+      });
+
+      const b7Sessions = b7Measured.raw.filter((i) => i && i.kind === 'session_create');
+      const b7Patients = b7Measured.raw.filter((i) => i && i.kind === 'patient_upsert');
+      const b7Ids = b7Sessions.map((i) => i.payload && i.payload.test_id).sort();
+      const b7Count = (tid) => b7Ids.filter((x) => x === tid).length;
+      const b7DocIds = b7Sessions.map((i) => i.docId);
+      const b7Pid = b7Measured.patientId;
+      const b7MaddoxResults = b7Measured.results.filter((r) => r.testId === 'maddox-grid').length;
+      check('B7 offline: Ishihara×2/HRR/Snellen/Maddox/ETDRS → đủ 6 session_create + 1 patient, docId riêng, ETDRS chỉ 1 (không nhân đôi addTherapyRecord)',
+        b7Exam.started === true && /^0900000007_/.test(b7Pid || '') &&
+        b7Sessions.length === 6 && b7Patients.length === 1 &&
+        new Set(b7DocIds).size === 6 &&
+        b7Count('retina-ishihara') === 2 && b7Count('retina-hrr') === 1 &&
+        b7Count('far-vision-snellen') === 1 && b7Count('maddox-grid') === 1 &&
+        b7Count('far-vision-etdrs') === 1 &&
+        b7Sessions.every((i) => {
+          const isOldTherapy = !!(i.payload && i.payload.test_id === 'far-vision-etdrs');
+          return i.status === 'pending' && i.priority === 2 &&
+            i.patientId === b7Pid && !!i.payload && !!i.payload.gameName &&
+            i.payload.timestamp === i.clientTimestampMs &&
+            (isOldTherapy || i.payload.gameName.indexOf('Khám chẩn đoán') === 0);
+        }),
+        `pid=${b7Pid}, sessions=${b7Sessions.length}, patients=${b7Patients.length}, ` +
+        `docIds=${new Set(b7DocIds).size}, testIds=${JSON.stringify(b7Ids)}, ` +
+        `maddoxResults=${b7MaddoxResults} (2 event, 1 document)`);
+
+      const b7OfflineFlush = await b7Page.evaluate(async () => {
+        const before = (await window.OfflineSyncQueue.getPendingItems()).length;
+        await window.OfflineSyncQueue.flush();
+        const after = (await window.OfflineSyncQueue.getPendingItems()).length;
+        return { before, after, pushed: Object.keys(window.__b7Mock.sessions).length };
+      });
+      check('B7 offline: flush() không gửi document nào, outbox giữ nguyên (7 item)',
+        b7OfflineFlush.before === b7OfflineFlush.after && b7OfflineFlush.after === 7 &&
+        b7OfflineFlush.pushed === 0,
+        `before=${b7OfflineFlush.before}, after=${b7OfflineFlush.after}, pushed=${b7OfflineFlush.pushed}`);
+
+      const b7Expected = b7Sessions.map((i) => ({
+        key: i.patientId + '/' + i.docId,
+        test_id: i.payload.test_id,
+        clientTimestampMs: i.clientTimestampMs,
+      }));
+
+      await b7Ctx.setOffline(false);
+      await b7Page.waitForFunction(() => window.NetworkMonitor.isOnline() === true, null, { timeout: 15000 });
+      const b7Flush = await b7Page.evaluate(async () => {
+        const started = performance.now();
+        let stats = await window.OfflineSyncQueue.getStats();
+        while (performance.now() - started < 30000 &&
+          (stats.pendingCount > 0 || stats.failedCount > 0)) {
+          await new Promise((r) => setTimeout(r, 250));
+          stats = await window.OfflineSyncQueue.getStats();
+        }
+        const mock = window.__b7Mock;
+        return {
+          queueMs: Math.round(performance.now() - started),
+          stats,
+          patientKeys: Object.keys(mock.patients),
+          sessionKeys: Object.keys(mock.sessions),
+          sessionVals: mock.sessions,
+          setCalls: mock.setCalls.slice(),
+          order: mock.order.slice(),
+          remaining: (await window.OfflineSyncQueue.getPendingItems()).length,
+        };
+      });
+      const b7ActualKeys = b7Flush.sessionKeys.slice().sort();
+      const b7ExpectedKeys = b7Expected.map((e) => e.key).sort();
+      check('B7 online lại: xả hết outbox (pending 0), đúng 6 document, patient trước session, không thừa/thiếu',
+        b7Flush.stats.pendingCount === 0 && b7Flush.stats.failedCount === 0 &&
+        b7Flush.remaining === 0 && b7Flush.queueMs < 30000 &&
+        b7Flush.patientKeys.length === 1 && b7Flush.patientKeys[0] === b7Pid &&
+        JSON.stringify(b7ActualKeys) === JSON.stringify(b7ExpectedKeys) &&
+        new Set(b7ActualKeys).size === 6 &&
+        b7Flush.setCalls.length === 7 &&
+        b7Flush.order[0] && b7Flush.order[0].kind === 'patient',
+        `pending=${b7Flush.stats.pendingCount}, failed=${b7Flush.stats.failedCount}, ` +
+        `queueMs=${b7Flush.queueMs}, patients=${b7Flush.patientKeys.length}, ` +
+        `sessions=${b7Flush.sessionKeys.length}, setCalls=${b7Flush.setCalls.length}, ` +
+        `order=${b7Flush.order.map((o) => o.kind).join('>')}`);
+
+      const b7TsOk = b7Expected.every((e) => {
+        const saved = b7Flush.sessionVals[e.key];
+        return !!saved && saved.timestampMs === e.clientTimestampMs &&
+          Number(saved.timestampMs) > 1700000000000;
+      });
+      const b7Idem = await b7Page.evaluate(async () => {
+        await window.OfflineSyncQueue.flush();
+        await window.OfflineSyncQueue.flush();
+        return {
+          setCalls: window.__b7Mock.setCalls.length,
+          sessions: Object.keys(window.__b7Mock.sessions).length,
+          pending: (await window.OfflineSyncQueue.getStats()).pendingCount,
+        };
+      });
+      check('B7 timestamp = giờ đo gốc + chống trùng: flush thêm 2 lần không sinh document mới',
+        b7TsOk === true && b7Idem.setCalls === 7 && b7Idem.sessions === 6 &&
+        b7Idem.pending === 0,
+        `ts=${b7Expected.map((e) => e.clientTimestampMs).join('/')}, ` +
+        `setCalls=${b7Idem.setCalls}, sessions=${b7Idem.sessions}`);
+
+      // --- Dashboard: local + Firestore không nhân đôi; 2 lần Ishihara = 2 phiên ---
+      const b7Dash = await b7Page.evaluate(async () => {
+        const pid = localStorage.getItem('currentPatientId');
+        const mock = window.__b7Mock;
+        const docs = Object.keys(mock.sessions).map((key) => {
+          const s = mock.sessions[key];
+          return {
+            id: s.id,
+            gameName: s.gameName,
+            test_id: s.test_id,
+            timestamp: { toDate: () => new Date(s.timestampMs) },
+            durationSeconds: s.durationSeconds,
+            metrics: s.metrics,
+          };
+        });
+        const ish = docs.find((d) => d.test_id === 'retina-ishihara');
+        // Bản ghi ETDRS cũng nằm trong CẢ emr_patient_sessions lẫn EMR History
+        // (snapshot "Kết thúc khám") — kiểm tra đúng seenRecordKeys chống trùng
+        // giữa 2 cửa sổ lưu trữ local.
+        let localEtdrs = null;
+        try {
+          const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+          const entry = Array.isArray(sessions)
+            ? sessions.find((s) => s && s.patientId === pid) : null;
+          const recs = entry && Array.isArray(entry.therapy_records) ? entry.therapy_records : [];
+          localEtdrs = recs.find((r) => r && r.test_id === 'far-vision-etdrs') || null;
+        } catch (e) { /* ignore */ }
+        // Kết quả đo cũng nằm trong EMR History (local) — Dashboard không được
+        // vẽ thêm lần nữa cho cùng kết quả.
+        try {
+          localStorage.setItem('vision_emr_history_v1', JSON.stringify([{
+            patientId: pid,
+            startTime: ish.timestamp.toDate().getTime() - 1000,
+            results: [{
+              test_type: 'Ishihara Color Test',
+              timestamp: ish.timestamp.toDate().getTime(),
+              clinical_metrics: ish.metrics,
+            }],
+            therapy_records: localEtdrs ? [localEtdrs] : [],
+          }]));
+        } catch (e) { /* ignore */ }
+
+        const origDb = window.db;
+        const snap = { forEach: (cb) => docs.forEach((d) => cb({ data: () => d })) };
+        window.db = {
+          collection: () => ({
+            doc: () => ({
+              collection: () => ({
+                get: () => Promise.resolve(snap),
+                orderBy: () => ({ get: () => Promise.resolve(snap) }),
+              }),
+            }),
+          }),
+        };
+        if (typeof window.invalidatePatientSessionsCache === 'function') {
+          window.invalidatePatientSessionsCache(pid);
+        }
+        await window.openDashboard();
+        const select = document.getElementById('dashboard-module-select');
+        const options = select ? Array.from(select.options).map((o) => ({
+          value: o.value, text: (o.textContent || '').trim(),
+        })) : [];
+        const keyOf = (needle) => {
+          const found = options.find((o) => o.text.indexOf(needle) !== -1);
+          return found ? found.value : null;
+        };
+        const measure = (moduleKey) => {
+          if (!moduleKey) return { rows: -1, title: '', datasets: 0 };
+          window.renderDashboard(moduleKey);
+          const cards = Array.from(document.querySelectorAll('.dashboard-chart-card'));
+          let chosen = null;
+          for (const card of cards) {
+            const canvas = card.querySelector('canvas');
+            const chart = (canvas && window.Chart && window.Chart.getChart)
+              ? window.Chart.getChart(canvas) : null;
+            if (chart && chart.data && chart.data.datasets && chart.data.datasets.length) {
+              chosen = { card, chart };
+              break;
+            }
+          }
+          if (!chosen) return { rows: -1, title: '', datasets: 0 };
+          chosen.chart.options.onClick(null, [{ datasetIndex: 0, index: 0 }]);
+          const rows = document.querySelectorAll('#day-detail-body .day-detail-row').length;
+          document.getElementById('day-detail-close')?.click();
+          return {
+            rows,
+            title: (chosen.card.querySelector('h4')?.textContent || '').trim(),
+            datasets: chosen.chart.data.datasets.length,
+          };
+        };
+        const ishKey = keyOf('Ishihara');
+        const comboKey = keyOf('Combo Đánh Giá Nhược Thị');
+        const ishMeasure = measure(ishKey);
+        const comboMeasure = measure(comboKey);
+        window.db = origDb;
+        if (typeof window.closeDashboard === 'function') window.closeDashboard();
+        return {
+          pid,
+          optionTexts: options.map((o) => o.text),
+          ishKey,
+          comboKey,
+          ishMeasure,
+          comboMeasure,
+        };
+      });
+      check('B7 Dashboard: Ishihara có trong History + Firestore vẫn 2 phiên (2 lần đo, không nhân đôi); ETDRS local+Firestore dedup theo id = 1 phiên',
+        b7Dash.ishKey !== null && b7Dash.comboKey !== null &&
+        b7Dash.ishMeasure.rows === 2 && b7Dash.comboMeasure.rows === 1,
+        `options=${JSON.stringify(b7Dash.optionTexts.slice(0, 6))}, ` +
+        `ishiharaRows=${b7Dash.ishMeasure.rows} ("${b7Dash.ishMeasure.title}"), ` +
+        `comboRows=${b7Dash.comboMeasure.rows} ("${b7Dash.comboMeasure.title}")`);
+    } finally {
+      await b7Ctx.close();
+    }
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
