@@ -117,6 +117,126 @@
         return `${phonePart}_${namePart}_${yobPart}`;
     }
 
+    // ================================================================
+    //  [B4] Helper offline-first cho luồng mở phiên khám
+    // ================================================================
+
+    /** NetworkMonitor là nguồn sự thật; fallback navigator.onLine. */
+    function isWanOnline() {
+        try {
+            const nm = window.NetworkMonitor;
+            if (nm && typeof nm.isOnline === 'function') return !!nm.isOnline();
+        } catch (e) { /* ignore */ }
+        return navigator.onLine !== false;
+    }
+
+    /** Promise.race timeout — không để Firestore treo màn hình khi mất WAN. */
+    function withPromiseTimeout(promise, ms, code) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                const err = new Error('TIMEOUT ' + ms + 'ms');
+                err.code = code || 'timeout';
+                reject(err);
+            }, ms);
+            Promise.resolve(promise).then(
+                (value) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve(value);
+                },
+                (err) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(err);
+                }
+            );
+        });
+    }
+
+    /** Đọc hồ sơ từ cache Firestore (không chạm mạng), null nếu không có. */
+    function readPatientDocFromCache(patientRef, ms) {
+        return withPromiseTimeout(patientRef.get({ source: 'cache' }), ms || 1500, 'cache-timeout')
+            .catch(() => null);
+    }
+
+    /** Đưa hồ sơ vào Outbox (fallback: hàng đợi localStorage cũ nếu thiếu module). */
+    function enqueuePatientForSync(patientId, profile) {
+        try {
+            const queue = window.OfflineSyncQueue;
+            if (queue && typeof queue.enqueuePatient === 'function') {
+                queue.enqueuePatient(patientId, profile);
+                return;
+            }
+        } catch (e) { /* ignore */ }
+        queuePendingPatientSync(patientId, profile);
+    }
+
+    /**
+     * Ghi nhận bệnh nhân đang khám + đồng bộ level rồi mở phiên khám.
+     * Tách ra để nhánh online/offline/cache dùng chung một hành vi.
+     */
+    function startExamForPatient(patientId, nameInput, yearInput, protocolInput) {
+        if (typeof window.SettingsStore !== 'undefined') {
+            window.SettingsStore.set("currentPatientId", patientId);
+            window.SettingsStore.set("currentPatientName", nameInput);
+            window.SettingsStore.set("currentPatientYob", yearInput);
+            window.SettingsStore.set("currentProtocol", protocolInput);
+        } else {
+            localStorage.setItem("currentPatientId", patientId);
+            localStorage.setItem("currentPatientName", nameInput);
+            localStorage.setItem("currentPatientYob", yearInput);
+            localStorage.setItem("currentProtocol", protocolInput);
+        }
+        if (typeof window.migrateTherapyLevelsToPatient === 'function') {
+            // [FIX LEVEL] Chuyển khóa level toàn cục cũ → khóa riêng theo bệnh nhân
+            window.migrateTherapyLevelsToPatient(patientId);
+        }
+        // [CẢI THIỆN SPLASH + HIỆU NĂNG] Đồng bộ level M1..M12 bằng 1 lần chạy
+        if (typeof window.syncAllTherapyLevels === 'function') {
+            window.syncAllTherapyLevels(patientId);
+        } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
+            window.syncM12ProgressFromFirebase(patientId, 'M12');
+            window.syncM12ProgressFromFirebase(patientId, 'M1');
+            window.syncM12ProgressFromFirebase(patientId, 'M2');
+            window.syncM12ProgressFromFirebase(patientId, 'M5');
+            window.syncM12ProgressFromFirebase(patientId, 'M7');
+            window.syncM12ProgressFromFirebase(patientId, 'M8');
+            window.syncM12ProgressFromFirebase(patientId, 'M9');
+            window.syncM12ProgressFromFirebase(patientId, 'M10');
+            window.syncM12ProgressFromFirebase(patientId, 'M11');
+            window.syncM12ProgressFromFirebase(patientId, 'M4');
+        }
+        hideModal(startExamModal);
+        const formEl = document.getElementById("start-exam-form");
+        if (formEl) formEl.reset();
+        const nmEl = document.getElementById("patient-name");
+        const ybEl = document.getElementById("patient-yob");
+        if (nmEl) nmEl.disabled = false;
+        if (ybEl) ybEl.disabled = false;
+        startExam(nameInput, yearInput, patientId);
+    }
+
+    /** Mở phiên khám offline: hồ sơ vào Outbox, phiên chạy ngay trên máy. */
+    function startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput) {
+        enqueuePatientForSync(patientId, {
+            phone: phoneInput,
+            patientName: nameInput,
+            yob: yearInput,
+            examTimestamp: Date.now(),
+            status: "Active",
+            protocol: protocolInput
+        });
+        startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+        try {
+            showToast('📴 Đang offline — phiên khám lưu trên máy, hồ sơ sẽ tự đồng bộ khi có mạng.');
+        } catch (x) { /* ignore */ }
+    }
+
     async function handleSessionStart(event) {
         event.preventDefault();
 
@@ -152,49 +272,37 @@
 
         const patientRef = db.collection("Patients").doc(patientId);
 
-        try {
-            const doc = await patientRef.get();
+        // [B4] Offline-first: khi đã biết mất WAN thì KHÔNG chờ get() mạng
+        // (Firestore persistence treo vô hạn). Đọc cache 1.5s → có hồ sơ thì
+        // mở bình thường, không có thì mở phiên offline + xếp hồ sơ vào Outbox.
+        if (!isWanOnline()) {
+            const cachedDoc = await readPatientDocFromCache(patientRef, 1500);
+            if (cachedDoc && cachedDoc.exists) {
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+            } else {
+                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput);
+            }
+            return;
+        }
 
+        let doc = null;
+        try {
+            // Mạng chập chờn/WAN vừa rớt: không để KTV chờ treo màn hình.
+            doc = await withPromiseTimeout(patientRef.get(), 4000, 'timeout');
+        } catch (error) {
+            const cachedDoc = await readPatientDocFromCache(patientRef, 1500);
+            if (cachedDoc && cachedDoc.exists) {
+                doc = cachedDoc;
+            } else {
+                // Không tới được máy chủ → khám offline ngay (đã có cảnh báo toast).
+                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput);
+                return;
+            }
+        }
+
+        try {
             if (doc.exists) {
-                if (typeof window.SettingsStore !== 'undefined') {
-                    window.SettingsStore.set("currentPatientId", patientId);
-                    window.SettingsStore.set("currentPatientName", nameInput);
-                    window.SettingsStore.set("currentPatientYob", yearInput);
-                    window.SettingsStore.set("currentProtocol", protocolInput);
-                } else {
-                    localStorage.setItem("currentPatientId", patientId);
-                    localStorage.setItem("currentPatientName", nameInput);
-                    localStorage.setItem("currentPatientYob", yearInput);
-                    localStorage.setItem("currentProtocol", protocolInput);
-                }
-                if (typeof window.migrateTherapyLevelsToPatient === 'function') {
-                    // [FIX LEVEL] Chuyển khóa level toàn cục cũ → khóa riêng theo bệnh nhân
-                    window.migrateTherapyLevelsToPatient(patientId);
-                }
-                // [CẢI THIỆN SPLASH + HIỆU NĂNG] Đồng bộ level M1..M12 bằng 1 lần chạy
-                // (1 truy vấn Firebase, cờ __levelSyncPending để Lobby hiện thông báo)
-                if (typeof window.syncAllTherapyLevels === 'function') {
-                    window.syncAllTherapyLevels(patientId);
-                } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
-                    window.syncM12ProgressFromFirebase(patientId, 'M12');
-                    window.syncM12ProgressFromFirebase(patientId, 'M1');
-                    window.syncM12ProgressFromFirebase(patientId, 'M2');
-                    window.syncM12ProgressFromFirebase(patientId, 'M5');
-                    window.syncM12ProgressFromFirebase(patientId, 'M7');
-                    window.syncM12ProgressFromFirebase(patientId, 'M8');
-                    window.syncM12ProgressFromFirebase(patientId, 'M9');
-                    window.syncM12ProgressFromFirebase(patientId, 'M10');
-                    window.syncM12ProgressFromFirebase(patientId, 'M11');
-                    window.syncM12ProgressFromFirebase(patientId, 'M4');
-                }
-                hideModal(startExamModal);
-                const formEl = document.getElementById("start-exam-form");
-                if (formEl) formEl.reset();
-                const nmEl = document.getElementById("patient-name");
-                const ybEl = document.getElementById("patient-yob");
-if (nmEl) nmEl.disabled = false;
-                if (ybEl) ybEl.disabled = false;
-                startExam(nameInput, yearInput, patientId);
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
             } else {
                 const confirmMsg = "Hệ thống không tìm thấy hồ sơ cũ.\n\n- Nếu đây là người bệnh mới, bấm 'OK' để tạo hồ sơ.\n- Nếu gõ sai thông tin, bấm 'Hủy' để sửa lại.";
                 if (typeof window.showGlobalConfirm === 'function') {
@@ -208,56 +316,7 @@ if (nmEl) nmEl.disabled = false;
                 }
             }
         } catch (error) {
-            console.error("Lỗi kết nối Firebase: ", error);
-            // [BƯỚC 4+] Mất mạng khi mở phiên: cho KHÁM OFFLINE thay vì chặn cứng.
-            // Hồ sơ xếp hàng chờ, tự đẩy lên khi có mạng (giống offline-queue).
-            if (phone && name && yob) {
-                const offlinePatientId = buildPatientId(phone, name, yob);
-                const doOfflineStart = () => {
-                    queuePendingPatientSync(offlinePatientId, {
-                        phone: phone,
-                        patientName: name,
-                        yob: yob,
-                        examTimestamp: Date.now(),
-                        status: "Active",
-                        protocol: protocolInput
-                    });
-                    try {
-                        if (typeof window.SettingsStore !== 'undefined') {
-                            window.SettingsStore.set("currentPatientId", offlinePatientId);
-                            window.SettingsStore.set("currentPatientName", name);
-                            window.SettingsStore.set("currentPatientYob", yob);
-                            window.SettingsStore.set("currentProtocol", protocolInput);
-                        } else {
-                            localStorage.setItem("currentPatientId", offlinePatientId);
-                            localStorage.setItem("currentPatientName", name);
-                            localStorage.setItem("currentPatientYob", yob);
-                            localStorage.setItem("currentProtocol", protocolInput);
-                        }
-                    } catch (x) { /* best-effort */ }
-                    hideModal(startExamModal);
-                    const formEl = document.getElementById("start-exam-form");
-                    if (formEl) formEl.reset();
-                    const nmEl = document.getElementById("patient-name");
-                    const ybEl = document.getElementById("patient-yob");
-                    if (nmEl) nmEl.disabled = false;
-                    if (ybEl) ybEl.disabled = false;
-                    startExam(name, yob, offlinePatientId);
-                    try { showToast('📴 Đang offline — phiên khám lưu trên máy, hồ sơ sẽ tự đồng bộ khi có mạng.'); } catch (x) { /* ignore */ }
-                };
-                if (typeof window.showGlobalConfirm === 'function') {
-                    window.showGlobalConfirm('Không tới được máy chủ (mất mạng?). Bắt đầu phiên khám OFFLINE? Dữ liệu lưu trên máy và hồ sơ tự đồng bộ khi có mạng.', {
-                        title: 'Khám offline?',
-                        confirmText: 'Khám offline',
-                        cancelText: 'Để sau',
-                        type: 'warning',
-                        onConfirm: doOfflineStart
-                    });
-                } else {
-                    doOfflineStart();
-                }
-                return;
-            }
+            console.error("Lỗi mở phiên khám:", error);
             showGlobalDialogSafe(firebaseErrorMessage(error), { title: 'Lỗi kết nối', type: 'error' });
         }
     }
@@ -298,53 +357,36 @@ if (nmEl) nmEl.disabled = false;
             status: "Active",
             protocol: protocolInput
         };
+
+        // [B4] Offline: không chờ mạng, đưa hồ sơ vào Outbox rồi mở phiên ngay.
+        if (!isWanOnline()) {
+            enqueuePatientForSync(patientId, dataToSave);
+            startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+            try { showToast('📴 Đang offline — hồ sơ xếp hàng, tự đồng bộ khi có mạng.'); } catch (x) { /* ignore */ }
+            return;
+        }
+
         try {
-            // [DEBUG PAYLOAD] Soi dữ liệu + ID bệnh nhân ngay trước khi ghi Firestore
-            console.log("Patient ID:", patientId);
-            console.log("Payload:", dataToSave);
-            await patientRef.set(dataToSave);
-            if (typeof window.SettingsStore !== 'undefined') {
-                window.SettingsStore.set("currentPatientId", patientId);
-                window.SettingsStore.set("currentPatientName", nameInput);
-                window.SettingsStore.set("currentPatientYob", yearInput);
-                window.SettingsStore.set("currentProtocol", protocolInput);
-            } else {
-                localStorage.setItem("currentPatientId", patientId);
-                localStorage.setItem("currentPatientName", nameInput);
-                localStorage.setItem("currentPatientYob", yearInput);
-                localStorage.setItem("currentProtocol", protocolInput);
-            }
-            if (typeof window.migrateTherapyLevelsToPatient === 'function') {
-                // [FIX LEVEL] Chuyển khóa level toàn cục cũ → khóa riêng theo bệnh nhân
-                window.migrateTherapyLevelsToPatient(patientId);
-            }
-            // [CẢI THIỆN SPLASH + HIỆU NĂNG] Đồng bộ level M1..M12 bằng 1 lần chạy
-            if (typeof window.syncAllTherapyLevels === 'function') {
-                window.syncAllTherapyLevels(patientId);
-            } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
-                window.syncM12ProgressFromFirebase(patientId, 'M12');
-                window.syncM12ProgressFromFirebase(patientId, 'M1');
-                window.syncM12ProgressFromFirebase(patientId, 'M2');
-                window.syncM12ProgressFromFirebase(patientId, 'M5');
-                window.syncM12ProgressFromFirebase(patientId, 'M7');
-                window.syncM12ProgressFromFirebase(patientId, 'M8');
-                window.syncM12ProgressFromFirebase(patientId, 'M9');
-                window.syncM12ProgressFromFirebase(patientId, 'M10');
-                window.syncM12ProgressFromFirebase(patientId, 'M11');
-                window.syncM12ProgressFromFirebase(patientId, 'M4');
-            }
-            hideModal(startExamModal);
-            const formEl = document.getElementById("start-exam-form");
-            if (formEl) formEl.reset();
-            const nmEl = document.getElementById("patient-name");
-            const ybEl = document.getElementById("patient-yob");
-            if (nmEl) nmEl.disabled = false;
-            if (ybEl) ybEl.disabled = false;
-            startExam(nameInput, yearInput, patientId);
+            // [B4] set() timeout 4s: mạng chập chờn → chuyển sang Outbox thay vì treo.
+            await withPromiseTimeout(patientRef.set(dataToSave), 4000, 'timeout');
+            startExamForPatient(patientId, nameInput, yearInput, protocolInput);
         } catch (error) {
-            console.error("Lỗi kết nối Firebase: ", error);
+            // Mất mạng/timeout: KHÔNG chặn bác sĩ — xếp Outbox + mở phiên ngay.
+            if (!isAuthOrPermissionError(error)) {
+                enqueuePatientForSync(patientId, dataToSave);
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+                try { showToast('📴 Chưa gửi được hồ sơ lên máy chủ — đã xếp hàng đồng bộ.'); } catch (x) { /* ignore */ }
+                return;
+            }
+            console.error("Lỗi tạo hồ sơ:", error);
             showGlobalDialogSafe(firebaseErrorMessage(error), { title: 'Lỗi kết nối', type: 'error' });
         }
+    }
+
+    /** Lỗi do quyền/schema (không phải mạng) — không nên đẩy sang Outbox. */
+    function isAuthOrPermissionError(error) {
+        const code = String((error && (error.code || error.message)) || '');
+        return /permission-denied|unauthenticated|invalid-argument|auth\//i.test(code);
     }
 
     // Helper: dùng showGlobalDialog nếu có, fallback alert nếu chưa load xong
@@ -360,11 +402,17 @@ if (nmEl) nmEl.disabled = false;
     //  [BƯỚC 4] Chống mất dữ liệu EMR (quota + đồng bộ Firebase)
     // ================================================================
 
-    /** Đếm số lần ghi Firebase đang bay dở (sessionsRef.add chưa settle). */
+    /** Đếm số lần ghi Firebase đang bay dở (nếu có lời gọi cũ chưa chuyển Outbox). */
     window.__pendingFirestoreWrites = window.__pendingFirestoreWrites || 0;
 
-    /** true khi còn bản ghi chưa đồng bộ xong lên Firebase. */
+    /**
+     * true khi còn lệnh ghi Firestore đang BAY trong giây hiện tại.
+     * [B4] Bản ghi chờ đồng bộ giờ nằm an toàn trong IndexedDB Outbox (bền qua
+     * reboot) nên KHÔNG tính là "đang bay" — chỉ cảnh báo khi online + có lệnh
+     * ghi thực sự chưa settle. Offline thì không bao giờ chặn đóng phiên.
+     */
     window.hasPendingFirestoreWrites = function() {
+        if (!isWanOnline()) return false;
         return (window.__pendingFirestoreWrites || 0) > 0;
     };
 
@@ -495,7 +543,26 @@ if (nmEl) nmEl.disabled = false;
         _vacuumEmrSessions();
         restoreSession();
 
+        // [B4] Khởi động Outbox IndexedDB: migrate hàng đợi localStorage cũ,
+        // tự flush, và nối sự kiện mạng để xả ngay khi có mạng lại.
+        try {
+            if (window.OfflineSyncQueue && typeof window.OfflineSyncQueue.init === 'function') {
+                window.OfflineSyncQueue.init();
+            }
+        } catch (e) { /* ignore */ }
+        try {
+            window.addEventListener('network:online', () => {
+                try {
+                    if (window.OfflineSyncQueue && typeof window.OfflineSyncQueue.flush === 'function') {
+                        window.OfflineSyncQueue.flush();
+                    }
+                } catch (x) { /* ignore */ }
+            });
+        } catch (e) { /* ignore */ }
+
         // [BƯỚC 4+] Đẩy hồ sơ tạo khi offline + tự thử lại mỗi khi có mạng.
+        // (Legacy localStorage; OfflineSyncQueue.init() đã migrate khóa cũ nên
+        // lời gọi này chỉ còn là lưới an toàn nếu module Outbox không tải được.)
         try { flushPendingPatientSync(); } catch (e) { /* ignore */ }
         try {
             window.addEventListener('online', () => { flushPendingPatientSync(); });
@@ -2682,8 +2749,10 @@ if (nmEl) nmEl.disabled = false;
         updateComboBanner();
         }; // end doClearSession
 
-        // [BƯỚC 4] Còn bản ghi đang bay lên Firebase → hỏi KTV trước khi đóng,
-        // tránh tắt trình duyệt ngay làm rớt đồng bộ.
+        // [BƯỚC 4] Còn lệnh ghi đang BAY lên Firebase (online) → hỏi KTV trước
+        // khi đóng, tránh tắt trình duyệt ngay làm rớt đồng bộ.
+        // [B4] Khi offline, dữ liệu đã nằm an toàn trong IndexedDB Outbox +
+        // localStorage → KHÔNG chặn KTV bằng modal, chỉ toast nhẹ số đang chờ.
         if (typeof window.hasPendingFirestoreWrites === 'function' && window.hasPendingFirestoreWrites()) {
             if (typeof window.showGlobalConfirm === 'function') {
                 window.showGlobalConfirm('Còn bản ghi đang đồng bộ lên Firebase chưa xong. Đóng ngay có thể làm rớt đồng bộ (dữ liệu local vẫn còn).', {
@@ -2695,6 +2764,14 @@ if (nmEl) nmEl.disabled = false;
                 });
                 return;
             }
+        }
+        if (!isWanOnline()) {
+            try {
+                const queue = window.OfflineSyncQueue;
+                const stats = (queue && typeof queue.getCachedStats === 'function') ? queue.getCachedStats() : null;
+                const pending = stats ? ((stats.pendingCount || 0) + (stats.failedCount || 0)) : 0;
+                showToast('Đã lưu trên máy (chờ đồng bộ: ' + pending + ')');
+            } catch (e) { /* toast lỗi không được chặn đóng phiên */ }
         }
         doClearSession();
     }
@@ -4459,13 +4536,37 @@ document.addEventListener('click', function(e) {
                 }
             }
             return input;
-        }
-        if (input instanceof Date) return input;
+        }        if (input instanceof Date) return input;
         const out = Array.isArray(input) ? [] : {};
         for (const key of Object.keys(input)) {
             out[key] = _sanitizeNumericMetrics(input[key]);
         }
         return out;
+    }
+
+    // ================================================================
+    //  [B4] Id bản ghi duy nhất → docId Outbox xác định, không ghi đè nhau
+    // ================================================================
+    const _usedRecordIds = new Set();
+
+    /**
+     * Bảo đảm mỗi lần đo có `id` riêng: thiếu id → 'rec-<ms>-<rand4>';
+     * trùng id (2 lần lưu trong cùng 1 ms) → thêm counter + rand4.
+     * Không đổi bất kỳ trường lâm sàng nào.
+     */
+    function _ensureUniqueRecordId(record, nowMs) {
+        if (!record || typeof record !== 'object') return record;
+        const hasId = record.id != null && String(record.id).trim() !== '';
+        let id = hasId
+            ? String(record.id)
+            : ('rec-' + nowMs + '-' + Math.random().toString(36).slice(2, 6));
+        if (_usedRecordIds.has(id)) {
+            id = id + '-' + nowMs.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+        }
+        _usedRecordIds.add(id);
+        if (_usedRecordIds.size > 5000) _usedRecordIds.clear();
+        record.id = id;
+        return record;
     }
 
     // ================================================================
@@ -4529,6 +4630,9 @@ document.addEventListener('click', function(e) {
             // thời điểm CẬP NHẬT để debug + xử lý conflict + vacuum sau này.
             const _nowMs = Date.now();
             if (safeRecord && typeof safeRecord === 'object') {
+                // [B4] Id duy nhất → docId Sessions xác định, 2 lần đo cùng ms
+                // vẫn sinh 2 document riêng (không ghi đè nhau).
+                _ensureUniqueRecordId(safeRecord, _nowMs);
                 safeRecord.updatedAt = _nowMs;
             }
 
@@ -4605,38 +4709,47 @@ document.addEventListener('click', function(e) {
                  persistEmrPayload('emr_patient_sessions', sessionsPayload, false);
                  
                  // BẮT ĐẦU: ĐỒNG BỘ LÊN FIREBASE
+                 // [B4] Mọi lệnh ghi Sessions đi qua IndexedDB Outbox: bền qua
+                 // reboot, giữ đúng giờ đo (Timestamp.fromMillis), docId xác
+                 // định chống trùng, chỉ xả sau khi Auth sẵn sàng.
                  const currentPatientId = localStorage.getItem("currentPatientId");
-                 if (currentPatientId && window.db) {
+                 if (currentPatientId) {
                      try {
-                          const sessionsRef = window.db.collection("Patients").doc(currentPatientId).collection("Sessions");
-
-                          const clinicalMetrics = (safeRecord.metrics && safeRecord.metrics.customData)
-                              ? safeRecord.metrics.customData
-                              : (safeRecord.metrics || {});
-
-                           const payload = {
-                               id: safeRecord.id || null,
-                               gameName: safeRecord.gameName || "Unknown Module",
-                               test_id: safeRecord.test_id || null,
-                               durationSeconds: safeRecord.durationSeconds || 0,
-                               metrics: _sanitizeNumericMetrics(clinicalMetrics) || {},
-                               opticalSettings: safeRecord.opticalSettings || {},
-                               timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                               updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                               device_userAgent: navigator.userAgent
-                           };
-
-                         // [BƯỚC 4] Theo dõi ghi dở + báo cho KTV khi rớt
-                         // (trước đây chỉ console.error → mất im lặng).
-                         window.__pendingFirestoreWrites = (window.__pendingFirestoreWrites || 0) + 1;
-                         const __decPendingSync = () => { window.__pendingFirestoreWrites = Math.max(0, (window.__pendingFirestoreWrites || 1) - 1); };
-                         sessionsRef.add(payload)
-                             .then(__decPendingSync)
-                             .catch(err => {
-                                 __decPendingSync();
-                                 console.error("[Firebase Sync] Lỗi ghi dữ liệu:", err);
-                                 try { showToast('⚠️ ' + firebaseErrorMessage(err)); } catch (x) { /* ignore */ }
-                             });
+                         const queue = window.OfflineSyncQueue;
+                         if (queue && typeof queue.enqueueSession === 'function') {
+                             const enqueue = queue.enqueueSession(currentPatientId, safeRecord);
+                             if (isWanOnline() && typeof queue.flush === 'function') {
+                                 Promise.resolve(enqueue)
+                                     .then(() => queue.flush())
+                                     .catch(() => { /* flush tự retry sau */ });
+                             }
+                         } else if (window.db) {
+                             // Fallback hiếm: module Outbox chưa tải được (cache cũ).
+                             const sessionsRef = window.db.collection("Patients").doc(currentPatientId).collection("Sessions");
+                             const clinicalMetrics = (safeRecord.metrics && safeRecord.metrics.customData)
+                                 ? safeRecord.metrics.customData
+                                 : (safeRecord.metrics || {});
+                             const payload = {
+                                 id: safeRecord.id || null,
+                                 gameName: safeRecord.gameName || "Unknown Module",
+                                 test_id: safeRecord.test_id || null,
+                                 durationSeconds: safeRecord.durationSeconds || 0,
+                                 metrics: _sanitizeNumericMetrics(clinicalMetrics) || {},
+                                 opticalSettings: safeRecord.opticalSettings || {},
+                                 timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                                 updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                                 device_userAgent: navigator.userAgent
+                             };
+                             window.__pendingFirestoreWrites = (window.__pendingFirestoreWrites || 0) + 1;
+                             const __decPendingSync = () => { window.__pendingFirestoreWrites = Math.max(0, (window.__pendingFirestoreWrites || 1) - 1); };
+                             sessionsRef.add(payload)
+                                 .then(__decPendingSync)
+                                 .catch(err => {
+                                     __decPendingSync();
+                                     console.error("[Firebase Sync] Lỗi ghi dữ liệu:", err);
+                                     try { showToast('⚠️ ' + firebaseErrorMessage(err)); } catch (x) { /* ignore */ }
+                                 });
+                         }
 
                          // [TẢI 1 LẦN] Vừa ghi Session mới → hủy cache chung để
                          // lần đọc kế tiếp (dashboard refresh, level sync, banner)
@@ -4644,9 +4757,9 @@ document.addEventListener('click', function(e) {
                          if (typeof window.invalidatePatientSessionsCache === 'function') {
                              window.invalidatePatientSessionsCache(currentPatientId);
                          }
-                             
+
                      } catch (error) {
-                         console.error("[Firebase Sync] Lỗi khởi tạo đồng bộ:", error);
+                         console.error("[Offline Sync] Lỗi khởi tạo đồng bộ:", error);
                      }
                  }
                  // KẾT THÚC: ĐỒNG BỘ LÊN FIREBASE

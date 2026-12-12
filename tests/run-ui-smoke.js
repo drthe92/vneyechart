@@ -672,11 +672,33 @@ async function dismissCalibrationGate(page) {
       };
       window.__origDb = window.db;
       window.__origFirebase = window.firebase;
-      window.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'stub-ts' } } };
+      window.__origEnsureAuth = window.__ensureFirebaseAuth;
+      // [B4] Ghi Sessions đi qua Outbox → stub đúng các method flush dùng
+      // (doc().get/set) + Auth để kiểm tra payload thật sự tới Firestore.
+      window.firebase = {
+        firestore: {
+          FieldValue: { serverTimestamp: () => 'stub-ts' },
+          Timestamp: { fromMillis: (ms) => ({ seconds: Math.floor(ms / 1000), nanoseconds: 0, __ms: ms }) },
+        },
+      };
+      window.__ensureFirebaseAuth = () => Promise.resolve('smoke-uid');
+      const stubSessionRef = () => ({
+        get: () => Promise.resolve({ exists: false }),
+        set: (p) => {
+          window.__firestorePayloads.push(JSON.parse(JSON.stringify(p)));
+          return Promise.resolve();
+        },
+      });
       window.db = {
         collection: () => ({
           doc: () => ({
+            get: () => Promise.resolve({ exists: true }),
+            set: (p) => {
+              window.__firestorePayloads.push(JSON.parse(JSON.stringify(p)));
+              return Promise.resolve();
+            },
             collection: () => ({
+              doc: () => stubSessionRef(),
               add: (p) => {
                 window.__firestorePayloads.push(JSON.parse(JSON.stringify(p)));
                 return Promise.resolve();
@@ -719,6 +741,14 @@ async function dismissCalibrationGate(page) {
       };
       await saveZero('OD');
       await saveZero('OS');
+      // [B4] Payload đi qua IndexedDB Outbox → chờ flush xả lên "Firestore".
+      for (let i = 0; i < 40; i++) {
+        if (typeof window.OfflineSyncQueue?.flush === 'function') {
+          await window.OfflineSyncQueue.flush();
+        }
+        if ((window.__firestorePayloads || []).length >= 2) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
     });
     // Thử lưu lặp: nút disabled + phím S không được phát thêm bản ghi/toast
     await page.evaluate(() => document.getElementById('etdrs-save-btn')?.click());
@@ -739,6 +769,15 @@ async function dismissCalibrationGate(page) {
         osLocal: etdrsRecs.some(r => r.metrics?.customData?.['OS (Mắt trái)'] === 0),
         odFs: fs.some(p => p.test_id === 'far-vision-etdrs' && p.metrics?.['OD (Mắt phải)'] === 0),
         osFs: fs.some(p => p.test_id === 'far-vision-etdrs' && p.metrics?.['OS (Mắt trái)'] === 0),
+        // [B4] Giờ đo phải là Timestamp.fromMillis(giờ đo lúc lưu), KHÔNG phải
+        // serverTimestamp (tránh dời giờ đo lâm sàng sang giờ đồng bộ).
+        tsFromMillis: fs.filter(p => p.test_id === 'far-vision-etdrs')
+          .every(p => p.timestamp && typeof p.timestamp.__ms === 'number') &&
+          fs.filter(p => p.test_id === 'far-vision-etdrs').length === 2,
+        tsKeptClinical: fs.filter(p => p.test_id === 'far-vision-etdrs')
+          .every(p => etdrsRecs.some(r => r.timestamp === p.timestamp.__ms)),
+        updatedAtServer: fs.filter(p => p.test_id === 'far-vision-etdrs')
+          .every(p => p.updatedAt === 'stub-ts'),
         toastCount: (window.__toastLog || []).filter(m => /ETDRS Distance VA/.test(m)).length,
       };
     });
@@ -746,12 +785,16 @@ async function dismissCalibrationGate(page) {
       zero.captures === 2 && zero.odCap && zero.osCap &&
       zero.odLocal && zero.osLocal && zero.odFs && zero.osFs,
       `captures=${zero.captures}, capOD=${zero.odCap}, capOS=${zero.osCap}, localOD=${zero.odLocal}, localOS=${zero.osLocal}, fsOD=${zero.odFs}, fsOS=${zero.osFs}`);
+    check('B4 outbox: payload gửi Firestore giữ giờ đo Timestamp.fromMillis + updatedAt serverTimestamp',
+      zero.tsFromMillis === true && zero.tsKeptClinical === true && zero.updatedAtServer === true,
+      `fromMillis=${zero.tsFromMillis}, giữGiờĐo=${zero.tsKeptClinical}, updatedAtServer=${zero.updatedAtServer}`);
     check('ETDRS: mỗi lần lưu đúng 1 toast; lưu lặp (nút/S) không phát thêm',
       zero.toastCount === 2,
       `toast=${zero.toastCount} cho 2 lần lưu, captures=${zero.captures}`);
     await page.evaluate(() => {
       window.db = window.__origDb;
       window.firebase = window.__origFirebase;
+      window.__ensureFirebaseAuth = window.__origEnsureAuth;
     });
 
     // ================================================================
@@ -8010,6 +8053,367 @@ async function dismissCalibrationGate(page) {
         `before=${lanApi.before}, lanOff=${lanApi.lanOff}, lanOn=${lanApi.lanOn}`);
     } finally {
       await netCtx.close();
+    }
+
+    // ================================================================
+    // B4 — IndexedDB Outbox: offline → online, chống trùng, đóng phiên
+    // Context riêng (IndexedDB sạch) + stub Firestore trong bộ nhớ để kiểm
+    // chứng đúng payload/thứ tự mà KHÔNG ghi dữ liệu thật.
+    // ================================================================
+    const syncCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      serviceWorkers: 'block',
+    });
+    try {
+      await syncCtx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await syncCtx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await syncCtx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const syncPage = await syncCtx.newPage();
+      await syncPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await syncPage.waitForFunction(
+        () => !!(window.OfflineSyncQueue && window.NetworkMonitor && window.showGlobalToast && window.examSessionManager),
+        null, { timeout: 15000 });
+      await syncPage.waitForTimeout(600);
+      await dismissCalibrationGate(syncPage);
+      await syncPage.waitForTimeout(300);
+      await dismissCalibrationGate(syncPage);
+
+      // Stub Firestore (patients/sessions) + Auth cho flush.
+      await syncPage.evaluate(() => {
+        window.__syncMock = { patients: {}, sessions: {}, order: [], denyAll: false, denyOverwrite: false };
+        window.__syncMock.expectedTs = null;
+        window.__origDbB4 = window.db;
+        window.__tsToMs = (v) => {
+          if (v && typeof v.toMillis === 'function') return v.toMillis();
+          if (v && typeof v.__ms === 'number') return v.__ms;
+          if (v && typeof v.seconds === 'number') return v.seconds * 1000;
+          return v;
+        };
+        window.__ensureFirebaseAuth = () => Promise.resolve('b4-uid');
+        window.db = {
+          collection: () => ({
+            doc: (pid) => ({
+              get: () => Promise.resolve({ exists: !!window.__syncMock.patients[pid] }),
+              set: (p) => {
+                window.__syncMock.patients[pid] = { phone: p.phone, patientName: p.patientName, yob: p.yob };
+                window.__syncMock.order.push({ kind: 'patient', id: pid });
+                return Promise.resolve();
+              },
+              collection: () => ({
+                doc: (docId) => ({
+                  get: () => Promise.resolve({ exists: !!window.__syncMock.sessions[pid + '/' + docId] }),
+                  set: (p) => {
+                    const key = pid + '/' + docId;
+                    if (window.__syncMock.denyAll) {
+                      const err = new Error('Missing or insufficient permissions.');
+                      err.code = 'permission-denied';
+                      return Promise.reject(err);
+                    }
+                    if (window.__syncMock.sessions[key] && window.__syncMock.denyOverwrite) {
+                      const err = new Error('Missing or insufficient permissions.');
+                      err.code = 'permission-denied';
+                      return Promise.reject(err);
+                    }
+                    if (!window.__syncMock.sessions[key]) {
+                      window.__syncMock.order.push({ kind: 'session', id: docId });
+                    }
+                    window.__syncMock.sessions[key] = {
+                      test_id: p.test_id,
+                      gameName: p.gameName,
+                      timestampMs: window.__tsToMs(p.timestamp),
+                      updatedAtIsServer: p.updatedAt === 'srv-ts' || (p.updatedAt && typeof p.updatedAt === 'object'),
+                    };
+                    return Promise.resolve();
+                  },
+                }),
+              }),
+            }),
+          }),
+        };
+      });
+
+      // --- Offline ---
+      await syncCtx.setOffline(true);
+      await syncPage.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 8000 });
+      await syncPage.waitForTimeout(250);
+
+      const openOfflineExam = await syncPage.evaluate(async () => {
+        document.getElementById('start-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 200));
+        document.getElementById('patient-name').value = 'Bệnh Nhân Kiểm Thử B4';
+        document.getElementById('input_phone').value = '0900000001';
+        document.getElementById('patient-yob').value = '1990';
+        const startedAt = performance.now();
+        document.getElementById('start-exam-form').requestSubmit();
+        const started = await new Promise((resolve) => {
+          const tick = () => {
+            if (window.__currentExam && window.__currentExam.patientId) return resolve(true);
+            if (performance.now() - startedAt > 6000) return resolve(false);
+            setTimeout(tick, 50);
+          };
+          tick();
+        });
+        return {
+          started,
+          ms: Math.round(performance.now() - startedAt),
+          patientId: window.__currentExam ? window.__currentExam.patientId : null,
+        };
+      });
+      check('B4 offline: mở phiên khám khi mất mạng không treo (mở < 6s), có patientId',
+        openOfflineExam.started === true && openOfflineExam.ms < 6000 && !!openOfflineExam.patientId,
+        `started=${openOfflineExam.started}, ${openOfflineExam.ms}ms, pid=${openOfflineExam.patientId}`);
+
+      // --- patient_upsert dedupe ---
+      const dedupeState = await syncPage.evaluate(async () => {
+        const pid = window.__currentExam.patientId;
+        const profile = { phone: '0900000001', patientName: 'Bệnh Nhân Kiểm Thử B4', yob: '1990' };
+        await window.OfflineSyncQueue.enqueuePatient(pid, profile);
+        await window.OfflineSyncQueue.enqueuePatient(pid, profile);
+        const items = await window.OfflineSyncQueue.getPendingItems();
+        return {
+          patientItems: items.filter((i) => i.kind === 'patient_upsert').length,
+          total: items.length,
+        };
+      });
+      check('B4 patient_upsert dedupe: gọi 3 lần cùng bệnh nhân vẫn chỉ giữ 1 lệnh tạo hồ sơ',
+        dedupeState.patientItems === 1,
+        `patient_upsert=${dedupeState.patientItems}, tổng item=${dedupeState.total}`);
+
+      // --- 2 lần đo cùng id + cùng ms → 2 docId khác nhau, giờ đo gốc ---
+      const recordState = await syncPage.evaluate(async () => {
+        const ts = Date.now();
+        window.__syncMock.expectedTs = ts;
+        const rec = (v) => ({
+          id: 'DUP-1',
+          timestamp: ts,
+          gameName: 'ETDRS Distance VA',
+          test_id: 'far-vision-etdrs',
+          durationSeconds: 10 + v,
+          metrics: { customData: { 'OD (Mắt phải)': v } },
+          opticalSettings: 'N/A',
+        });
+        window.examSessionManager.addTherapyRecord(rec(0.1));
+        window.examSessionManager.addTherapyRecord(rec(0.2));
+
+        const raw = await new Promise((resolve, reject) => {
+          const req = indexedDB.open('vt_sync_db_v1', 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('outbox', 'readonly');
+            const all = tx.objectStore('outbox').getAll();
+            all.onsuccess = () => resolve(all.result || []);
+            all.onerror = () => reject(all.error);
+          };
+          req.onerror = () => reject(req.error);
+        });
+        const sessions = raw.filter((i) => i.kind === 'session_create');
+        const patients = raw.filter((i) => i.kind === 'patient_upsert');
+        const firstPriority = raw.length ? Math.min.apply(null, raw.map((i) => i.priority)) : null;
+        return {
+          sessionCount: sessions.length,
+          docIds: sessions.map((s) => s.docId),
+          distinctDocIds: new Set(sessions.map((s) => s.docId)).size,
+          patientPriority: patients.map((p) => p.priority),
+          sessionPriority: sessions.map((s) => s.priority),
+          opIds: sessions.map((s) => s.opId),
+          statuses: sessions.map((s) => s.status),
+          attempts: sessions.map((s) => s.attempts),
+          clientTs: sessions.map((s) => s.clientTimestampMs),
+          payloadTs: sessions.map((s) => s.payload && s.payload.timestamp),
+          payloadGame: sessions.map((s) => s.payload && s.payload.gameName),
+          firstPriority: firstPriority,
+        };
+      });
+      check('B4 outbox: 2 lần đo cùng id/cùng ms → 2 docId khác nhau, priority patient=1/session=2, status pending',
+        recordState.sessionCount === 2 && recordState.distinctDocIds === 2 &&
+        recordState.patientPriority.every((p) => p === 1) &&
+        recordState.sessionPriority.every((p) => p === 2) &&
+        recordState.statuses.every((s) => s === 'pending') &&
+        recordState.attempts.every((a) => a === 0) &&
+        new Set(recordState.opIds).size === 2,
+        `sessions=${recordState.sessionCount}, distinctDocId=${recordState.distinctDocIds}, priority=${recordState.patientPriority.join('/')}-${recordState.sessionPriority.join('/')}, status=${recordState.statuses.join('/')}`);
+      check('B4 outbox: clientTimestampMs + payload.timestamp giữ đúng giờ đo (ms), không phải giờ đồng bộ',
+        recordState.clientTs.every((t) => t === recordState.clientTs[0]) &&
+        recordState.payloadTs.every((t) => t === recordState.clientTs[0]),
+        `ts=${JSON.stringify(recordState.clientTs)}, payloadTs=${JSON.stringify(recordState.payloadTs)}`);
+
+      // --- Offline: flush phải không gửi/không xóa ---
+      const offlineFlush = await syncPage.evaluate(async () => {
+        const before = (await window.OfflineSyncQueue.getPendingItems()).length;
+        await window.OfflineSyncQueue.flush();
+        const after = (await window.OfflineSyncQueue.getPendingItems()).length;
+        return { before, after, pushedSessions: Object.keys(window.__syncMock.sessions).length };
+      });
+      check('B4 offline: flush() không gửi lên Firestore và không xóa item khỏi outbox',
+        offlineFlush.before === offlineFlush.after && offlineFlush.after >= 3 && offlineFlush.pushedSessions === 0,
+        `before=${offlineFlush.before}, after=${offlineFlush.after}, đãGửi=${offlineFlush.pushedSessions}`);
+
+      // --- Đóng phiên khi offline: không modal chặn ---
+      const closeOffline = await syncPage.evaluate(async () => {
+        const logs = [];
+        const orig = window.showGlobalToast;
+        window.showGlobalToast = (m, t, o) => {
+          logs.push(String(m));
+          return orig ? orig.call(window, m, t, o) : undefined;
+        };
+        document.getElementById('end-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 150));
+        document.getElementById('view-results-btn').click();
+        await new Promise((r) => setTimeout(r, 200));
+        document.getElementById('reset-session-btn').click();
+        await new Promise((r) => setTimeout(r, 350));
+        const blocking = !!document.querySelector('.global-dialog-overlay');
+        window.showGlobalToast = orig;
+        return {
+          examClosed: window.__currentExam === null,
+          blocking,
+          toast: logs.find((m) => /Đã lưu trên máy/.test(m)) || '',
+        };
+      });
+      check('B4 offline: đóng phiên KHÔNG bị hộp thoại cảnh báo chặn, toast "Đã lưu trên máy (chờ đồng bộ: N)"',
+        closeOffline.examClosed === true && closeOffline.blocking === false &&
+        /Đã lưu trên máy \(chờ đồng bộ: \d+\)/.test(closeOffline.toast),
+        `closed=${closeOffline.examClosed}, modalChặn=${closeOffline.blocking}, toast="${closeOffline.toast}"`);
+
+      // --- Online lại: flush hết theo priority, không trùng ---
+      await syncCtx.setOffline(false);
+      await syncPage.waitForFunction(() => window.NetworkMonitor.isOnline() === true, null, { timeout: 12000 });
+      const flushState = await syncPage.evaluate(async () => {
+        const deadline = Date.now() + 15000;
+        let stats = await window.OfflineSyncQueue.getStats();
+        while (Date.now() < deadline && (stats.pendingCount > 0 || stats.failedCount > 0)) {
+          await window.OfflineSyncQueue.flush();
+          await new Promise((r) => setTimeout(r, 200));
+          stats = await window.OfflineSyncQueue.getStats();
+        }
+        const mock = window.__syncMock;
+        const sessions = Object.keys(mock.sessions);
+        const tsList = sessions.map((k) => mock.sessions[k].timestampMs);
+        const sessionPositions = mock.order
+          .map((o, i) => (o.kind === 'session' ? i : -1)).filter((i) => i >= 0);
+        const patientPositions = mock.order
+          .map((o, i) => (o.kind === 'patient' ? i : -1)).filter((i) => i >= 0);
+        return {
+          pending: stats.pendingCount,
+          failed: stats.failedCount,
+          patientCount: Object.keys(mock.patients).length,
+          sessionCount: sessions.length,
+          distinctKeys: new Set(sessions).size,
+          tsList,
+          expectedTs: mock.expectedTs,
+          patientFirst: patientPositions.length > 0 && sessionPositions.length > 0 &&
+            Math.min.apply(null, patientPositions) < Math.min.apply(null, sessionPositions),
+          remainingItems: (await window.OfflineSyncQueue.getPendingItems()).length,
+        };
+      });
+      check('B4 online lại: flush xả hết outbox (pending 0), patient đẩy TRƯỚC session',
+        flushState.pending === 0 && flushState.failed === 0 && flushState.remainingItems === 0 &&
+        flushState.patientCount === 1 && flushState.patientFirst === true,
+        `pending=${flushState.pending}, patient=${flushState.patientCount}, patientFirst=${flushState.patientFirst}, cònLại=${flushState.remainingItems}`);
+      check('B4 online lại: đủ 2 session, không trùng; timestamp = giờ đo lúc offline',
+        flushState.sessionCount === 2 && flushState.distinctKeys === 2 &&
+        flushState.tsList.every((t) => t === flushState.expectedTs),
+        `sessions=${flushState.sessionCount}, distinct=${flushState.distinctKeys}, ts=${JSON.stringify(flushState.tsList)}, expected=${flushState.expectedTs}`);
+
+      const flushTwice = await syncPage.evaluate(async () => {
+        await window.OfflineSyncQueue.flush();
+        await window.OfflineSyncQueue.flush();
+        const mock = window.__syncMock;
+        return {
+          sessionCount: Object.keys(mock.sessions).length,
+          patientCount: Object.keys(mock.patients).length,
+        };
+      });
+      check('B4 chống trùng: flush thêm 2 lần không sinh bản ghi mới',
+        flushTwice.sessionCount === 2 && flushTwice.patientCount === 1,
+        `sessions=${flushTwice.sessionCount}, patients=${flushTwice.patientCount}`);
+
+      // --- permission-denied + doc đã có trên server = đã đồng bộ ---
+      const permExisting = await syncPage.evaluate(async () => {
+        const pid = Object.keys(window.__syncMock.patients)[0];
+        const item = await window.OfflineSyncQueue.enqueueSession(pid, {
+          id: 'PERM-OK',
+          timestamp: Date.now(),
+          gameName: 'Combo Đánh Giá Nhược Thị',
+          test_id: 'combo-amblyopia-assessment',
+          durationSeconds: 5,
+          metrics: {},
+          opticalSettings: 'N/A',
+        });
+        window.__syncMock.sessions[pid + '/' + item.docId] = {
+          test_id: item.payload.test_id,
+          gameName: item.payload.gameName,
+          timestampMs: item.clientTimestampMs,
+          updatedAtIsServer: true,
+        };
+        window.__syncMock.denyOverwrite = true;
+        await window.OfflineSyncQueue.flush();
+        window.__syncMock.denyOverwrite = false;
+        const stats = await window.OfflineSyncQueue.getStats();
+        const stillQueued = (await window.OfflineSyncQueue.getPendingItems()).some((i) => i.opId === item.opId);
+        return { stillQueued, pending: stats.pendingCount, failed: stats.failedCount };
+      });
+      check('B4 permission-denied + doc đã có trên server → coi là đã đồng bộ, xóa khỏi outbox (không trùng)',
+        permExisting.stillQueued === false && permExisting.failed === 0 && permExisting.pending === 0,
+        `cònTrongQueue=${permExisting.stillQueued}, pending=${permExisting.pending}, failed=${permExisting.failed}`);
+
+      // --- permission-denied thật (không có doc) → failed_perm + pill ---
+      const permFail = await syncPage.evaluate(async () => {
+        const pid = Object.keys(window.__syncMock.patients)[0];
+        window.__syncMock.denyAll = true;
+        const item = await window.OfflineSyncQueue.enqueueSession(pid, {
+          id: 'PERM-FAIL',
+          timestamp: Date.now(),
+          gameName: 'Kết quả kiểm thử lỗi quyền',
+          test_id: 'test-perm-fail',
+          durationSeconds: 3,
+          metrics: {},
+          opticalSettings: 'N/A',
+        });
+        await window.OfflineSyncQueue.flush();
+        await new Promise((r) => setTimeout(r, 300));
+        const stats = await window.OfflineSyncQueue.getStats();
+        const queued = (await window.OfflineSyncQueue.getPendingItems()).find((i) => i.opId === item.opId);
+        const pill = document.getElementById('pwa-network-pill');
+        return {
+          status: queued ? queued.status : null,
+          failed: stats.failedCount,
+          pillText: pill ? pill.textContent.trim() : '',
+          pillState: pill ? pill.dataset.state : '',
+        };
+      });
+      check('B4 failed_perm: item đánh dấu lỗi, pill báo "⚠ 1 bản ghi lỗi đồng bộ" (không lặp vô hạn)',
+        permFail.status === 'failed_perm' && permFail.failed === 1 &&
+        /⚠ 1 bản ghi lỗi đồng bộ/.test(permFail.pillText),
+        `status=${permFail.status}, failed=${permFail.failed}, pill="${permFail.pillText}" (${permFail.pillState})`);
+
+      const permRetry = await syncPage.evaluate(async () => {
+        window.__syncMock.denyAll = false;
+        document.getElementById('pwa-network-pill')?.click();
+        await new Promise((r) => setTimeout(r, 220));
+        const btn = document.querySelector('#pwa-network-dialog [data-test="network-sync-now"]');
+        const label = btn ? btn.textContent.trim() : '';
+        const listText = (document.querySelector('#pwa-network-dialog [data-test="network-pending-list"]') || {}).textContent || '';
+        if (btn) btn.click();
+        await new Promise((r) => setTimeout(r, 1200));
+        const stats = await window.OfflineSyncQueue.getStats();
+        document.querySelector('#pwa-network-dialog [data-test="network-dialog-close"]')?.click();
+        return {
+          label,
+          listText: listText.trim(),
+          failed: stats.failedCount,
+          pending: stats.pendingCount,
+          sessions: Object.keys(window.__syncMock.sessions).length,
+        };
+      });
+      check('B4 failed_perm: hộp thoại liệt kê bản ghi lỗi + nút "Thử lại" đẩy lại thành công',
+        permRetry.label === 'Thử lại' && /lỗi đồng bộ/.test(permRetry.listText) &&
+        permRetry.failed === 0 && permRetry.pending === 0 && permRetry.sessions === 4,
+        `label="${permRetry.label}", list="${permRetry.listText.slice(0, 60)}", failed=${permRetry.failed}, sessions=${permRetry.sessions}`);
+
+      await syncPage.evaluate(() => { window.db = window.__origDbB4; });
+    } finally {
+      await syncCtx.close();
     }
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });

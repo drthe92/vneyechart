@@ -303,12 +303,17 @@
             const all = Math.max(state.sync.syncingTotal, total, 1);
             return '↻ Đang đồng bộ (' + Math.min(done, all) + '/' + all + ')…';
         }
+        // [B4] Bản ghi rules từ chối (failed_perm) → cảnh báo rõ, không lặp vô hạn.
+        if (state.sync.failedCount > 0) {
+            return '⚠ ' + state.sync.failedCount + ' bản ghi lỗi đồng bộ';
+        }
         return '⚠ Chờ đồng bộ: ' + total;
     }
 
     function pillTitle() {
         if (!state.wanOnline) return 'Mất kết nối Internet — dữ liệu vẫn được lưu trên thiết bị này';
         if (state.sync.syncing) return 'Đang gửi bản ghi lên máy chủ';
+        if (state.sync.failedCount > 0) return 'Có bản ghi bị máy chủ từ chối — bấm để xem và thử lại';
         return 'Có bản ghi chờ đồng bộ — bấm để xem chi tiết';
     }
 
@@ -385,11 +390,12 @@
 
     function pendingItemLabel(item) {
         if (!item) return 'Bản ghi chờ đồng bộ';
-        if (item.gameName) return item.gameName;
-        if (item.payload && item.payload.gameName) return item.payload.gameName;
-        if (item.kind === 'patient_upsert') return 'Cập nhật hồ sơ bệnh nhân';
-        if (item.kind === 'session_create') return 'Kết quả đo / huấn luyện';
-        return 'Bản ghi chờ đồng bộ';
+        const suffix = item.status === 'failed_perm' ? ' (lỗi đồng bộ)' : '';
+        if (item.gameName) return item.gameName + suffix;
+        if (item.payload && item.payload.gameName) return item.payload.gameName + suffix;
+        if (item.kind === 'patient_upsert') return 'Cập nhật hồ sơ bệnh nhân' + suffix;
+        if (item.kind === 'session_create') return 'Kết quả đo / huấn luyện' + suffix;
+        return 'Bản ghi chờ đồng bộ' + suffix;
     }
 
     function fillPendingList(listEl) {
@@ -444,6 +450,8 @@
         const list = dialogEl.querySelector('[data-test="network-pending-list"]');
         if (summary) summary.textContent = dialogSummaryText();
         if (list) fillPendingList(list);
+        const syncBtn = dialogEl.querySelector('[data-test="network-sync-now"]');
+        if (syncBtn) syncBtn.textContent = state.sync.failedCount > 0 ? 'Thử lại' : 'Đồng bộ ngay';
     }
 
     function openSyncDialog() {
@@ -492,7 +500,18 @@
                 }
                 syncBtn.disabled = true;
                 try {
-                    await queue.flush();
+                    // [B4] Đang có item failed_perm → nút này là "Thử lại":
+                    // đưa chúng về pending rồi đẩy lại một lần.
+                    const result = await queue.flush({ retryFailed: state.sync.failedCount > 0 });
+                    const stats = (typeof queue.getStats === 'function')
+                        ? await Promise.resolve(queue.getStats()).catch(() => null)
+                        : null;
+                    const left = stats ? (stats.pendingCount || 0) + (stats.failedCount || 0) : 0;
+                    if (left === 0) {
+                        showToast('Chưa có bản ghi chờ đồng bộ', 'info', { duration: 3000 });
+                    } else if (!result || result.synced === 0) {
+                        showToast('Chưa thể đồng bộ — sẽ tự thử lại khi có mạng.', 'warning', { duration: 3500 });
+                    }
                 } catch (err) {
                     showToast('Chưa thể đồng bộ — sẽ tự thử lại khi có mạng.', 'warning', { duration: 3500 });
                 } finally {

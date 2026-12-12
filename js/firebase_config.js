@@ -48,7 +48,9 @@ window.db = firebase.firestore();
 try {
     // [FIX Compat SDK] Firebase v9 Compat dùng tên mới enablePersistence()
     // (không còn enableIndexedDbPersistence như v8) — tránh TypeError.
-    window.db.enablePersistence()
+    // synchronizeTabs: true → tab 2 (Docs / tab phụ) dùng chung persistence
+    // thay vì báo failed-precondition rồi mất read-cache offline (plan §2.1).
+    window.db.enablePersistence({ synchronizeTabs: true })
         .then(() => {
             console.info('[Firebase] IndexedDB Persistence đã bật — Offline queue sẵn sàng.');
         })
@@ -67,3 +69,63 @@ try {
     console.warn('[Firebase] Lỗi khởi tạo Persistence:', e);
 }
 } // end if (!window.__firebaseConfigLoaded)
+
+/**
+ * Đảm bảo có Anonymous Auth trước khi Outbox xả lệnh ghi lên Firestore
+ * (plan §2.2 bước 1). Kiosk boot lúc mất mạng có thể chưa kịp đăng nhập ẩn danh
+ * → nếu ghi trước auth, Firestore trả `permission-denied` và rớt bản ghi.
+ *
+ * - Đã có `auth.currentUser` → chỉ làm mới token nhẹ (`getIdToken()`).
+ * - Chưa có → `signInAnonymously()` với timeout (mặc định 8s).
+ *
+ * @param {number} [timeoutMs=8000]
+ * @returns {Promise<string>} uid khi sẵn sàng; reject nếu lỗi mạng/timeout.
+ */
+window.__ensureFirebaseAuth = function __ensureFirebaseAuth(timeoutMs) {
+    const ms = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 8000;
+    const auth = firebase.auth();
+    const current = auth.currentUser;
+    if (current) {
+        // getIdToken() chỉ chạm mạng khi token hết hạn; vẫn bọc timeout để
+        // không treo flush khi mất WAN.
+        return Promise.race([
+            Promise.resolve(current.getIdToken()).then(() => current.uid),
+            new Promise((_resolve, reject) => {
+                setTimeout(() => {
+                    const err = new Error('AUTH_TIMEOUT');
+                    err.code = 'timeout';
+                    reject(err);
+                }, ms);
+            }),
+        ]);
+    }
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            const err = new Error('AUTH_TIMEOUT');
+            err.code = 'timeout';
+            reject(err);
+        }, ms);
+        firebase.auth().signInAnonymously()
+            .then((cred) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                const user = cred && cred.user ? cred.user : auth.currentUser;
+                if (user && user.uid) resolve(user.uid);
+                else {
+                    const err = new Error('AUTH_NO_UID');
+                    err.code = 'unauthenticated';
+                    reject(err);
+                }
+            })
+            .catch((err) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(err);
+            });
+    });
+};
