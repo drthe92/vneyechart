@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-36673cf6';
+self.APP_CACHE = 'vision-emr-app-fd8b96bf';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -187,5 +187,8 @@ self.PRECACHE_ISHIHARA = [
 
 self.PRECACHE_VENDOR = [
   '/js/vendor/chart.umd.min.js',
+  '/js/vendor/firebase-app-compat.js',
+  '/js/vendor/firebase-auth-compat.js',
+  '/js/vendor/firebase-firestore-compat.js',
   '/js/vendor/qrcode-generator.js',
 ];

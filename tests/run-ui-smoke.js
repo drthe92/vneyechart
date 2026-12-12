@@ -305,6 +305,42 @@ async function dismissCalibrationGate(page) {
   return false;
 }
 
+/**
+ * [B6] Đọc manifest precache + tên 4 cache bucket từ CHÍNH mã nguồn SW.
+ *
+ * - `sw-precache.js` do `scripts/gen-sw-manifest.js` sinh (npm run sw:gen).
+ * - `sw.js` khai báo tên bucket STATIC/ISHIHARA/VENDOR.
+ *
+ * Test B6 assert số file + nội dung cache theo manifest thật này, KHÔNG
+ * hardcode 103/42/25/2: khi thêm/bớt file mà chạy lại `npm run sw:gen`,
+ * test tự theo manifest mới (đúng tinh thần plan §1.2).
+ */
+function readSwExpectations() {
+  const vm = require('vm');
+  const manifestCtx = { self: {} };
+  vm.createContext(manifestCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw-precache.js'), 'utf8'), manifestCtx);
+  const manifest = manifestCtx.self;
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const pick = (name) => {
+    const m = new RegExp(`const\\s+${name}\\s*=\\s*'([^']+)'`).exec(swSrc);
+    return m ? m[1] : null;
+  };
+  return {
+    version: manifest.PRECACHE_VERSION,
+    appCache: manifest.APP_CACHE,
+    appShell: manifest.PRECACHE_APP_SHELL.slice(),
+    staticAssets: manifest.PRECACHE_STATIC_ASSETS.slice(),
+    ishihara: manifest.PRECACHE_ISHIHARA.slice(),
+    vendor: manifest.PRECACHE_VENDOR.slice(),
+    cacheNames: {
+      static: pick('STATIC_ASSET_CACHE'),
+      ishihara: pick('ISHIHARA_ASSET_CACHE'),
+      vendor: pick('VENDOR_CACHE'),
+    },
+  };
+}
+
 (async () => {
   fs.mkdirSync(ARTIFACTS, { recursive: true });
   let server = null;
@@ -8689,6 +8725,818 @@ async function dismissCalibrationGate(page) {
         `poll=${badgeWanDrop.attempts}/${Math.round(badgeWanDrop.settleMs)}ms`);
     } finally {
       await b5Ctx.close();
+    }
+
+    // ================================================================
+    // B6 — PWA Offline end-to-end (plan §5.1 B6 + tiêu chí §5.2 mục 1–2)
+    // Context MỚI với Service Worker THẬT (không stub navigator.serviceWorker,
+    // không TEST_CACHE_BUST): cần Cache Storage + IndexedDB thật để chứng minh
+    // app mở được khi mất mạng, outbox xả đúng và không ghi trùng.
+    //
+    // An toàn dữ liệu: route chặn Firebase thật; `window.db` được thay bằng
+    // stub Firestore trong init script (chạy lại sau mỗi reload) để ĐẾM document
+    // đã ghi / kiểm tra timestamp + chống trùng — không ghi dữ liệu thật.
+    // Bệnh nhân thử nghiệm dùng mã SMOKE_B6 / SĐT 0900000006, không phải người thật.
+    // ================================================================
+    const swExpect = readSwExpectations();
+    const b6Ctx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      // serviceWorkers mặc định 'allow' — nhánh test offline cần SW thật.
+    });
+    try {
+      await b6Ctx.route('**/firestore.googleapis.com/**', (r) => r.abort());
+      await b6Ctx.route('**/identitytoolkit.googleapis.com/**', (r) => r.abort());
+      await b6Ctx.route('**/securetoken.googleapis.com/**', (r) => r.abort());
+
+      // Instrumentation: hiệu chuẩn sẵn (không chặn mở bài/game), stub Firestore
+      // đếm document + auth giả, và ghi lại toast để kiểm tra toast sẵn sàng offline.
+      await b6Ctx.addInitScript(() => {
+        try {
+          localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+          localStorage.setItem('vision_distance_far_m', '4');
+          localStorage.setItem('vision_distance_near_m', '0.4');
+          sessionStorage.setItem('vision-demo-uncalibrated', '1');
+
+          // Toast container có thể được tạo muộn (lần đầu showGlobalToast) →
+          // theo dõi body tới khi gắn được observer vào container.
+          window.__b6Toasts = [];
+          document.addEventListener('DOMContentLoaded', () => {
+            let attached = false;
+            const attach = () => {
+              if (attached) return true;
+              const cont = document.getElementById('global-toast-container');
+              if (!cont) return false;
+              attached = true;
+              const record = () => {
+                const text = (cont.innerText || '').trim();
+                if (text) window.__b6Toasts.push(text);
+              };
+              record();
+              try {
+                new MutationObserver(record).observe(cont, {
+                  childList: true, subtree: true, characterData: true,
+                });
+              } catch (e) { /* ignore */ }
+              return true;
+            };
+            if (attach()) return;
+            try {
+              const bodyObs = new MutationObserver(() => {
+                if (attach()) bodyObs.disconnect();
+              });
+              bodyObs.observe(document.body, { childList: true, subtree: true });
+            } catch (e) { /* ignore */ }
+          });
+
+          // Stub Firestore chỉ trong context test: patients/sessions/order/setCalls.
+          // setCalls đếm MỌI lần set() để phát hiện ghi trùng khi flush lặp.
+          window.__b6Mock = { patients: {}, sessions: {}, order: [], setCalls: [] };
+          window.__b6TsToMs = (v) => {
+            if (v && typeof v.toMillis === 'function') return v.toMillis();
+            if (v && typeof v.__ms === 'number') return v.__ms;
+            if (v && typeof v.seconds === 'number') return v.seconds * 1000;
+            return v;
+          };
+          // Từ B6-FIX1 SDK Firebase 9.23.0 đã vendor nên nạp được CẢ khi offline →
+          // js/firebase_config.js chạy hết và gán lại window.db + window.__ensureFirebaseAuth
+          // (bản thật). Ghim 2 stub bằng accessor: outbox flush vẫn đi vào mock,
+          // tuyệt đối không chạm Firestore/Auth thật trong test.
+          const b6EnsureAuthStub = () => Promise.resolve('b6-test-uid');
+          Object.defineProperty(window, '__ensureFirebaseAuth', {
+            configurable: true,
+            get: () => b6EnsureAuthStub,
+            set: () => { /* app không được ghi đè stub test */ },
+          });
+          const b6MockDb = {
+            collection: () => ({
+              doc: (pid) => ({
+                get: () => Promise.resolve({ exists: !!window.__b6Mock.patients[pid] }),
+                set: (payload) => {
+                  window.__b6Mock.patients[pid] = {
+                    phone: payload.phone,
+                    patientName: payload.patientName,
+                    yob: payload.yob,
+                  };
+                  window.__b6Mock.order.push({ kind: 'patient', id: pid });
+                  window.__b6Mock.setCalls.push('patient:' + pid);
+                  return Promise.resolve();
+                },
+                collection: () => ({
+                  doc: (docId) => ({
+                    get: () => Promise.resolve({
+                      exists: !!window.__b6Mock.sessions[pid + '/' + docId],
+                    }),
+                    set: (payload) => {
+                      const key = pid + '/' + docId;
+                      window.__b6Mock.sessions[key] = {
+                        gameName: payload.gameName,
+                        test_id: payload.test_id,
+                        timestampMs: window.__b6TsToMs(payload.timestamp),
+                      };
+                      window.__b6Mock.order.push({ kind: 'session', id: key });
+                      window.__b6Mock.setCalls.push('session:' + key);
+                      return Promise.resolve();
+                    },
+                  }),
+                }),
+              }),
+            }),
+          };
+          Object.defineProperty(window, 'db', {
+            configurable: true,
+            get: () => b6MockDb,
+            set: () => { /* app không được ghi đè stub test */ },
+          });
+        } catch (e) { /* không chặn app nếu init script lỗi */ }
+      });
+
+      const b6Page = await b6Ctx.newPage();
+      const b6Errors = [];
+      b6Page.on('console', (m) => {
+        if (m.type() !== 'error') return;
+        let loc = '';
+        try { loc = (m.location() && m.location().url) || ''; } catch (e) { /* ignore */ }
+        b6Errors.push({ text: m.text().slice(0, 200), loc });
+      });
+      b6Page.on('pageerror', (e) => {
+        b6Errors.push({ pageerror: String((e && e.message) || e).slice(0, 200), loc: '' });
+      });
+
+      // ---------- 1. Online: SW active + đủ 4 bucket theo manifest ----------
+      await b6Page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await b6Page.waitForFunction(() => window.__pwaReady === true, null, { timeout: 120000 });
+
+      const b6Sw = await b6Page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        return {
+          ready: window.__pwaReady === true,
+          controller: !!navigator.serviceWorker.controller,
+          activeState: reg && reg.active ? reg.active.state : null,
+          toasts: (window.__b6Toasts || []).join(' | '),
+        };
+      });
+      check('B6 online: SW active thật + controller + __pwaReady + toast "sẵn sàng ngoại tuyến"',
+        b6Sw.ready === true && b6Sw.controller === true && b6Sw.activeState === 'activated' &&
+        /sẵn sàng hoạt động ngoại tuyến/.test(b6Sw.toasts),
+        `ready=${b6Sw.ready}, controller=${b6Sw.controller}, active=${b6Sw.activeState}, ` +
+        `toasts="${b6Sw.toasts.slice(0, 90)}"`);
+
+      const b6Cache = await b6Page.evaluate(async () => {
+        const out = {};
+        const names = await caches.keys();
+        for (const name of names) {
+          const cache = await caches.open(name);
+          out[name] = (await cache.keys()).map((req) => new URL(req.url).pathname);
+        }
+        return out;
+      });
+      const b6VisionNames = Object.keys(b6Cache).filter((n) => n.startsWith('vision-emr-')).sort();
+      const b6ExpectedNames = [
+        swExpect.appCache,
+        swExpect.cacheNames.static,
+        swExpect.cacheNames.ishihara,
+        swExpect.cacheNames.vendor,
+      ].filter(Boolean).sort();
+      const b6Bucket = (name) => b6Cache[name] || [];
+      const b6Counts = {
+        app: b6Bucket(swExpect.appCache).length,
+        static: b6Bucket(swExpect.cacheNames.static).length,
+        ishihara: b6Bucket(swExpect.cacheNames.ishihara).length,
+        vendor: b6Bucket(swExpect.cacheNames.vendor).length,
+      };
+      const b6ExpectedCounts = {
+        app: swExpect.appShell.length,
+        static: swExpect.staticAssets.length,
+        ishihara: swExpect.ishihara.length,
+        vendor: swExpect.vendor.length,
+      };
+      check('B6 cache: đủ 4 bucket APP/STATIC/ISHIHARA/VENDOR, số file khớp sw-precache.js',
+        JSON.stringify(b6VisionNames) === JSON.stringify(b6ExpectedNames) &&
+        b6Counts.app === b6ExpectedCounts.app &&
+        b6Counts.static === b6ExpectedCounts.static &&
+        b6Counts.ishihara === b6ExpectedCounts.ishihara &&
+        b6Counts.vendor === b6ExpectedCounts.vendor,
+        `buckets=${b6VisionNames.join(',') || 'none'}, ` +
+        `cache=${b6Counts.app}/${b6Counts.static}/${b6Counts.ishihara}/${b6Counts.vendor}, ` +
+        `manifest=${b6ExpectedCounts.app}/${b6ExpectedCounts.static}/${b6ExpectedCounts.ishihara}/${b6ExpectedCounts.vendor} ` +
+        `(assert theo sw-precache.js v${swExpect.version}, không hardcode)`);
+
+      const b6SameSet = (actual, expected) => {
+        const a = new Set(actual);
+        const b = new Set(expected);
+        if (a.size !== b.size) return false;
+        for (const v of b) if (!a.has(v)) return false;
+        return true;
+      };
+      const b6KeysOk =
+        b6SameSet(b6Bucket(swExpect.appCache), swExpect.appShell) &&
+        b6SameSet(b6Bucket(swExpect.cacheNames.static), swExpect.staticAssets) &&
+        b6SameSet(b6Bucket(swExpect.cacheNames.ishihara), swExpect.ishihara) &&
+        b6SameSet(b6Bucket(swExpect.cacheNames.vendor), swExpect.vendor);
+      check('B6 cache: danh sách file từng bucket khớp 100% manifest (không thiếu/thừa)',
+        b6KeysOk === true,
+        `app=${b6Bucket(swExpect.appCache).length} khóa, static=${b6Bucket(swExpect.cacheNames.static).length}, ` +
+        `ishihara=${b6Bucket(swExpect.cacheNames.ishihara).length}, vendor=${b6Bucket(swExpect.cacheNames.vendor).length}`);
+
+      // ---------- 2. setOffline(true) → reload app từ cache ----------
+      await b6Ctx.setOffline(true);
+      await b6Page.waitForFunction(() => navigator.onLine === false, null, { timeout: 8000 });
+
+      const b6OfflineT0 = Date.now();
+      let b6NavError = null;
+      try {
+        await b6Page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      } catch (err) {
+        b6NavError = String((err && err.message) || err).slice(0, 200);
+      }
+      let b6OfflineMs = null;
+      try {
+        await b6Page.waitForFunction(() => {
+          const pill = document.getElementById('pwa-network-pill');
+          return !!document.getElementById('display-board') &&
+            !!window.NetworkMonitor &&
+            !!pill &&
+            /^\u25cf Ngoại tuyến/.test(pill.textContent || '');
+        }, null, { timeout: 15000 });
+        b6OfflineMs = Date.now() - b6OfflineT0;
+      } catch (err) {
+        b6OfflineMs = null;
+      }
+
+      const b6OfflineBoot = await b6Page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const pill = document.getElementById('pwa-network-pill');
+        return {
+          title: document.title,
+          board: !!document.getElementById('display-board'),
+          bodyLen: (document.body.innerText || '').trim().length,
+          pillText: pill ? pill.textContent.trim() : '',
+          pillState: pill ? pill.dataset.state : '',
+          online: window.NetworkMonitor ? window.NetworkMonitor.isOnline() : null,
+          navOnline: navigator.onLine,
+          controller: !!navigator.serviceWorker.controller,
+          activeState: reg && reg.active ? reg.active.state : null,
+          pwaReady: window.__pwaReady === true,
+          // SDK Firebase phải nạp được từ precache khi offline (vendored).
+          firebaseDefined: typeof window.firebase !== 'undefined',
+          firebaseApp: !!(window.firebase && typeof window.firebase.app === 'function'),
+          firebaseFirestore: !!(window.firebase && typeof window.firebase.firestore === 'function'),
+          firebaseAuth: !!(window.firebase && typeof window.firebase.auth === 'function'),
+        };
+      });
+      // Lỗi phát sinh ngay lúc boot offline (vd CDN ngoài không precache) được
+      // ghi lại để báo cáo; phép đo "không lỗi console" của bước mở 7 bài bên
+      // dưới chỉ tính lỗi phát sinh trong lúc mở bài.
+      const b6BootErrors = b6Errors.slice();
+      const b6BootPageErrors = b6BootErrors.filter((e) => !!e.pageerror).map((e) => e.pageerror);
+      // [B6-FIX1] SDK Firebase đã vendor vào /js/vendor → boot offline KHÔNG được
+      // còn pageerror "firebase is not defined" (CDN gstatic trước đây không precache).
+      const b6FirebaseUndefinedErrors = b6BootPageErrors.filter((e) => /firebase is not defined/i.test(e));
+
+      check('B6 offline reload: app mở từ cache, không ERR_INTERNET_DISCONNECTED/không trắng trang ' +
+        '(<10s ngưỡng máy dev; plan kiosk <2s), KHÔNG lỗi "firebase is not defined" ' +
+        'và SDK Firebase nạp được từ vendor precache',
+        b6NavError === null && b6OfflineMs !== null && b6OfflineMs < 10000 &&
+        b6OfflineBoot.board === true && b6OfflineBoot.title === 'Eye Chart Cầu vồng' &&
+        b6OfflineBoot.bodyLen > 40 &&
+        b6FirebaseUndefinedErrors.length === 0 &&
+        b6OfflineBoot.firebaseDefined === true && b6OfflineBoot.firebaseApp === true &&
+        b6OfflineBoot.firebaseFirestore === true && b6OfflineBoot.firebaseAuth === true,
+        `navError=${b6NavError || 'none'}, open=${b6OfflineMs}ms, board=${b6OfflineBoot.board}, ` +
+        `bodyLen=${b6OfflineBoot.bodyLen}, bootPageErrors=${b6BootPageErrors.length}` +
+        (b6BootPageErrors.length ? ` [${b6BootPageErrors.join(' | ')}]` : '') +
+        `, firebaseUndefined=${b6FirebaseUndefinedErrors.length}` +
+        `, firebase=${b6OfflineBoot.firebaseDefined}/app=${b6OfflineBoot.firebaseApp}` +
+        `/firestore=${b6OfflineBoot.firebaseFirestore}/auth=${b6OfflineBoot.firebaseAuth}`);
+
+      check('B6 offline: pill "● Ngoại tuyến" + SW controller active + __pwaReady (navigator.onLine=false)',
+        b6OfflineBoot.pillText === '\u25cf Ngoại tuyến' && b6OfflineBoot.pillState === 'offline' &&
+        b6OfflineBoot.online === false && b6OfflineBoot.navOnline === false &&
+        b6OfflineBoot.controller === true && b6OfflineBoot.activeState === 'activated' &&
+        b6OfflineBoot.pwaReady === true,
+        `pill="${b6OfflineBoot.pillText}" (${b6OfflineBoot.pillState}), online=${b6OfflineBoot.online}, ` +
+        `controller=${b6OfflineBoot.controller}, active=${b6OfflineBoot.activeState}, ready=${b6OfflineBoot.pwaReady}`);
+
+      await b6Page.waitForTimeout(500);
+      await dismissCalibrationGate(b6Page);
+      await b6Page.waitForTimeout(300);
+
+      // Từ đây đo lỗi console CHỈ trong lúc mở 7 bài offline.
+      b6Errors.length = 0;
+
+      const openB6Test = async (testId) => {
+        await b6Page.evaluate((tid) => {
+          const mod = window.__getTestModule && window.__getTestModule(window.__state.currentTest);
+          if (mod && typeof mod.cleanup === 'function') { try { mod.cleanup(); } catch (e) { /* ignore */ } }
+          document.querySelector(`[data-test="${tid}"]`).click();
+        }, testId);
+        await b6Page.waitForTimeout(900);
+        await dismissCalibrationGate(b6Page);
+        await b6Page.waitForTimeout(450);
+      };
+
+      // ---------- 3. Mở 7 bài offline, assert phần tử đặc trưng ----------
+      await openB6Test('far-vision-etdrs');
+      const b6Etdrs = await b6Page.evaluate(() => ({
+        test: window.__state ? window.__state.currentTest : null,
+        svg: document.querySelectorAll('#display-board svg').length,
+        letters: document.querySelectorAll('.etdrs-letter').length,
+      }));
+      check('B6 offline ETDRS: render chữ Sloan từ cache (không lỗi tải optotype)',
+        b6Etdrs.test === 'far-vision-etdrs' && b6Etdrs.svg > 0 && b6Etdrs.letters > 0,
+        `test=${b6Etdrs.test}, svg=${b6Etdrs.svg}, letters=${b6Etdrs.letters}`);
+
+      await openB6Test('far-vision-snellen');
+      const b6Snellen = await b6Page.evaluate(() => ({
+        test: window.__state ? window.__state.currentTest : null,
+        svg: document.querySelectorAll('#display-board svg').length,
+        stage: !!document.querySelector('[data-test="va-chart-stage"]'),
+      }));
+      check('B6 offline Snellen: bảng chữ render từ cache',
+        b6Snellen.test === 'far-vision-snellen' && b6Snellen.svg > 0 && b6Snellen.stage,
+        `test=${b6Snellen.test}, svg=${b6Snellen.svg}, stage=${b6Snellen.stage}`);
+
+      await openB6Test('far-vision-unified');
+      const b6Auckland = await b6Page.evaluate(async () => {
+        const btn = document.querySelector('[data-test="va-chart-toolbar"] button[data-action="opt-auckland"]');
+        if (btn) btn.click();
+        const started = performance.now();
+        let glyphs = 0;
+        let optotype = '';
+        while (performance.now() - started < 8000) {
+          const toolbar = document.querySelector('[data-test="va-chart-toolbar"]');
+          glyphs = document.querySelectorAll('#display-board .va-optotype-glyph').length;
+          optotype = (toolbar && toolbar.dataset.optotype) || '';
+          if (optotype === 'auckland' && glyphs > 0) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        return {
+          test: window.__state ? window.__state.currentTest : null,
+          optotype,
+          glyphs,
+          assetErrors: document.querySelectorAll('[data-test="va-asset-error"]').length,
+          hudOptotype: (document.querySelector('[data-test="va-hud-optotype"]') || {}).textContent || '',
+        };
+      });
+      check('B6 offline Bảng thị lực xa (Auckland): đủ hình Auckland render từ cache, 0 lỗi asset',
+        b6Auckland.test === 'far-vision-unified' && b6Auckland.optotype === 'auckland' &&
+        b6Auckland.glyphs > 0 && b6Auckland.assetErrors === 0 &&
+        /Auckland/.test(b6Auckland.hudOptotype),
+        `test=${b6Auckland.test}, optotype=${b6Auckland.optotype}, glyphs=${b6Auckland.glyphs}, ` +
+        `assetErrors=${b6Auckland.assetErrors}, hud="${b6Auckland.hudOptotype}"`);
+
+      await openB6Test('retina-ishihara');
+      const b6Ishihara = await b6Page.evaluate(async () => {
+        const sel = document.getElementById('ishihara-preset');
+        if (sel && sel.value !== 'full24') {
+          sel.value = 'full24';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        const toggle = document.querySelector('[data-test="ishihara-view-toggle"]');
+        if (toggle && /Lưới/.test(toggle.textContent || '')) {
+          toggle.click();
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        const started = performance.now();
+        let imgs = [];
+        let loaded = 0;
+        while (performance.now() - started < 15000) {
+          imgs = Array.from(document.querySelectorAll('#display-board img'));
+          loaded = imgs.filter((img) => img.complete && img.naturalWidth > 0).length;
+          if (imgs.length === 24 && loaded === 24) break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return {
+          test: window.__state ? window.__state.currentTest : null,
+          preset: sel ? sel.value : '',
+          grid: !!document.querySelector('[data-test="ishihara-grid"]'),
+          imgCount: imgs.length,
+          loaded,
+          plateImgs: imgs.filter((img) => /ishihara_color_test\/plate_/.test(img.getAttribute('src') || '')).length,
+        };
+      });
+      check('B6 offline Ishihara: đủ 24 đĩa (preset full24) tải + render từ cache',
+        b6Ishihara.test === 'retina-ishihara' && b6Ishihara.preset === 'full24' &&
+        b6Ishihara.grid === true && b6Ishihara.imgCount === 24 &&
+        b6Ishihara.loaded === 24 && b6Ishihara.plateImgs === 24,
+        `test=${b6Ishihara.test}, preset=${b6Ishihara.preset}, grid=${b6Ishihara.grid}, ` +
+        `img=${b6Ishihara.loaded}/${b6Ishihara.imgCount} loaded, plate=${b6Ishihara.plateImgs}`);
+
+      await openB6Test('color-vision-d15');
+      const b6D15 = await b6Page.evaluate(async () => {
+        const pretest = !!document.querySelector('[data-test="d15-pretest"]');
+        document.querySelector('[data-test="d15-lum-pass"]')?.click();
+        document.querySelectorAll('[data-test^="d15-check-"]').forEach((el) => {
+          if (!el.checked) el.click();
+        });
+        const btn = document.getElementById('d15-start-btn');
+        const started = performance.now();
+        while (btn && btn.disabled && performance.now() - started < 3000) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const enabled = !!(btn && !btn.disabled);
+        if (btn) btn.click();
+        const startedTest = performance.now();
+        while (!document.querySelector('[data-test="d15-test"]') && performance.now() - startedTest < 5000) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return {
+          test: window.__state ? window.__state.currentTest : null,
+          pretest,
+          enabled,
+          testView: !!document.querySelector('[data-test="d15-test"]'),
+          trayCaps: document.querySelectorAll('[data-test="d15-tray"] [data-d15-cap]').length,
+        };
+      });
+      check('B6 offline D-15: pretest render + vào được bàn xếp 15 mảnh màu',
+        b6D15.test === 'color-vision-d15' && b6D15.pretest === true && b6D15.enabled === true &&
+        b6D15.testView === true && b6D15.trayCaps === 15,
+        `test=${b6D15.test}, pretest=${b6D15.pretest}, startEnabled=${b6D15.enabled}, ` +
+        `testView=${b6D15.testView}, trayCaps=${b6D15.trayCaps}`);
+
+      await openB6Test('far-vision-auto-distance-va');
+      const b6AutoVa = await b6Page.evaluate(async () => {
+        const intro = !!document.querySelector('[data-test="auto-va-distance-intro"]');
+        document.querySelector('[data-test="auto-va-distance-start"]')?.click();
+        const startedPrep = performance.now();
+        while (!document.querySelector('[data-test="auto-va-distance-prep"]') && performance.now() - startedPrep < 5000) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const prep = !!document.querySelector('[data-test="auto-va-distance-prep"]');
+        document.querySelector('[data-test="auto-va-distance-prep-start"]')?.click();
+        const startedScreen = performance.now();
+        let stageSvg = 0;
+        while (performance.now() - startedScreen < 5000) {
+          stageSvg = document.querySelectorAll('[data-test="auto-va-distance-stage"] svg').length;
+          if (stageSvg > 0) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return {
+          test: window.__state ? window.__state.currentTest : null,
+          intro,
+          prep,
+          screen: !!document.querySelector('[data-test="auto-va-distance-screen"]'),
+          stageSvg,
+        };
+      });
+      check('B6 offline Auto Distance VA: intro → prep → màn đo Tumbling E render từ cache',
+        b6AutoVa.test === 'far-vision-auto-distance-va' && b6AutoVa.intro === true &&
+        b6AutoVa.prep === true && b6AutoVa.screen === true && b6AutoVa.stageSvg > 0,
+        `test=${b6AutoVa.test}, intro=${b6AutoVa.intro}, prep=${b6AutoVa.prep}, ` +
+        `screen=${b6AutoVa.screen}, stageSvg=${b6AutoVa.stageSvg}`);
+
+      const b6M1 = await b6Page.evaluate(async () => {
+        window.startTherapyModule('M1');
+        const started = performance.now();
+        while (performance.now() - started < 8000) {
+          if (document.getElementById('therapeutic-lobby') && document.getElementById('btn-start-fullscreen')) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        const lobby = document.getElementById('therapeutic-lobby');
+        return {
+          lobby: !!lobby,
+          split: !!document.querySelector('.therapy-lobby-split'),
+          startBtn: !!document.getElementById('btn-start-fullscreen'),
+          weakEye: !!document.querySelector('#catch-weak-eye, #align-weak-eye'),
+          lobbyText: lobby ? (lobby.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '',
+        };
+      });
+      check('B6 offline M1: lobby game Huấn luyện render từ cache (chọn mắt nhược thị + nút bắt đầu)',
+        b6M1.lobby === true && b6M1.split === true && b6M1.startBtn === true &&
+        b6M1.weakEye === true && b6M1.lobbyText.length > 20,
+        `lobby=${b6M1.lobby}, split=${b6M1.split}, startBtn=${b6M1.startBtn}, ` +
+        `weakEye=${b6M1.weakEye}, text="${b6M1.lobbyText.slice(0, 60)}"`);
+      // Đóng lobby (chưa vào game: cần phiên khám để canvas khởi động — kiểm ở bước sau).
+      await b6Page.evaluate(() => { try { document.getElementById('btn-close-lobby')?.click(); } catch (e) { /* ignore */ } });
+      await b6Page.waitForTimeout(400);
+
+      const b6SeriousModuleErrors = b6Errors.filter((e) => {
+        const loc = e.loc || '';
+        // Nhiễu mạng dự kiến khi offline: CDN ngoài không precache + probe /version.json.
+        if (/gstatic\.com|cdnjs\.cloudflare\.com|firebasejs|html2pdf/.test(loc)) return false;
+        if (/\/version\.json/.test(loc)) return false;
+        return true;
+      });
+      check('B6 offline: mở 7 bài (ETDRS/Snellen/Auckland/Ishihara/D-15/AutoVA/M1) không lỗi console nghiêm trọng',
+        b6SeriousModuleErrors.length === 0,
+        b6SeriousModuleErrors.length
+          ? b6SeriousModuleErrors.slice(0, 2).map((e) => e.pageerror || e.text).join(' | ')
+          : 'sạch');
+
+      // ---------- 4. Phiên khám offline + 1 kết quả qua addTherapyRecord ----------
+      const b6Exam1 = await b6Page.evaluate(async () => {
+        document.getElementById('start-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 250));
+        document.getElementById('patient-name').value = 'Bệnh Nhân Kiểm Thử B6';
+        document.getElementById('input_phone').value = '0900000006';
+        document.getElementById('patient-yob').value = '1990';
+        const startedAt = performance.now();
+        document.getElementById('start-exam-form').requestSubmit();
+        const started = await new Promise((resolve) => {
+          const tick = () => {
+            if (window.__currentExam && window.__currentExam.patientId) return resolve(true);
+            if (performance.now() - startedAt > 6000) return resolve(false);
+            setTimeout(tick, 50);
+          };
+          tick();
+        });
+        return {
+          started,
+          ms: Math.round(performance.now() - startedAt),
+          patientId: window.__currentExam ? window.__currentExam.patientId : null,
+        };
+      });
+      check('B6 offline: mở phiên khám cho bệnh nhân thử nghiệm SMOKE_B6 không treo (<6s)',
+        b6Exam1.started === true && b6Exam1.ms < 6000 &&
+        /^0900000006_/.test(b6Exam1.patientId || ''),
+        `started=${b6Exam1.started}, ${b6Exam1.ms}ms, patientId=${b6Exam1.patientId}`);
+
+      const b6Rec1 = await b6Page.evaluate(async () => {
+        const ts = Date.now();
+        const ok = window.examSessionManager.addTherapyRecord({
+          id: 'B6-ETDRS-1',
+          timestamp: ts,
+          gameName: 'ETDRS Distance VA',
+          test_id: 'far-vision-etdrs',
+          durationSeconds: 12,
+          metrics: { customData: { 'OD (Mắt phải)': 0.1 } },
+          opticalSettings: 'N/A',
+        });
+        const started = performance.now();
+        let raw = [];
+        while (performance.now() - started < 8000) {
+          raw = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('vt_sync_db_v1', 1);
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('outbox', 'readonly');
+              const all = tx.objectStore('outbox').getAll();
+              all.onsuccess = () => resolve(all.result || []);
+              all.onerror = () => reject(all.error);
+            };
+            req.onerror = () => reject(req.error);
+          });
+          if (raw.length >= 2) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        // Pill cập nhật qua sync:status-changed (async sau refreshStatus) → poll
+        // trạng thái thay vì đọc 1 lần (bài học race probe dedupe B5-fix1).
+        const pillStarted = performance.now();
+        let pill = document.getElementById('pwa-network-pill');
+        let pillText = pill ? pill.textContent.trim() : '';
+        const expectedPill = '\u25cf Ngoại tuyến · Chờ đồng bộ: 2';
+        while (performance.now() - pillStarted < 5000 && pillText !== expectedPill) {
+          await new Promise((r) => setTimeout(r, 100));
+          pill = document.getElementById('pwa-network-pill');
+          pillText = pill ? pill.textContent.trim() : '';
+        }
+        return {
+          ts,
+          ok,
+          raw,
+          pillText,
+          pillState: pill ? pill.dataset.state : '',
+        };
+      });
+      const b6Rec1Sessions = b6Rec1.raw.filter((i) => i && i.kind === 'session_create');
+      const b6Rec1Patients = b6Rec1.raw.filter((i) => i && i.kind === 'patient_upsert');
+      const b6Pid = b6Exam1.patientId;
+      const b6Doc1 = b6Rec1Sessions[0] && b6Rec1Sessions[0].docId;
+      check('B6 outbox: 1 session_create đúng kind/docId/opId/clientTimestampMs + 1 patient_upsert dedupe',
+        b6Rec1.ok === true && b6Rec1Sessions.length === 1 && b6Rec1Patients.length === 1 &&
+        b6Doc1 === 'B6-ETDRS-1' &&
+        b6Rec1Sessions[0].opId === `session:${b6Pid}:B6-ETDRS-1` &&
+        b6Rec1Sessions[0].status === 'pending' &&
+        b6Rec1Sessions[0].patientId === b6Pid &&
+        b6Rec1Sessions[0].clientTimestampMs === b6Rec1.ts &&
+        b6Rec1Sessions[0].payload &&
+        b6Rec1Sessions[0].payload.timestamp === b6Rec1.ts &&
+        b6Rec1Sessions[0].payload.test_id === 'far-vision-etdrs' &&
+        b6Rec1Patients[0].patientId === b6Pid,
+        `ok=${b6Rec1.ok}, items=${b6Rec1.raw.length}, sessions=${b6Rec1Sessions.length}/${b6Doc1}, ` +
+        `patients=${b6Rec1Patients.length}, ts=${b6Rec1.ts}/${b6Rec1Sessions[0] && b6Rec1Sessions[0].clientTimestampMs}`);
+
+      check('B6 offline: pill hiển thị đúng "● Ngoại tuyến · Chờ đồng bộ: 2"',
+        b6Rec1.pillText === '\u25cf Ngoại tuyến · Chờ đồng bộ: 2' && b6Rec1.pillState === 'offline',
+        `pill="${b6Rec1.pillText}" (${b6Rec1.pillState})`);
+
+      const b6Close1 = await b6Page.evaluate(async () => {
+        document.getElementById('end-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 150));
+        document.getElementById('view-results-btn').click();
+        await new Promise((r) => setTimeout(r, 200));
+        document.getElementById('reset-session-btn').click();
+        await new Promise((r) => setTimeout(r, 350));
+        return {
+          examClosed: window.__currentExam === null,
+          blocking: !!document.querySelector('.global-dialog-overlay .global-dialog-confirm'),
+          overlays: document.querySelectorAll('.global-dialog-overlay').length,
+        };
+      });
+      check('B6 offline: đóng phiên khám KHÔNG bị modal cảnh báo chặn',
+        b6Close1.examClosed === true && b6Close1.blocking === false && b6Close1.overlays === 0,
+        `closed=${b6Close1.examClosed}, confirmModal=${b6Close1.blocking}, overlays=${b6Close1.overlays}`);
+
+      // ---------- 5. Đo lặp lần 2 cùng bệnh nhân khi vẫn offline ----------
+      const b6Rec2 = await b6Page.evaluate(async () => {
+        document.getElementById('start-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 250));
+        document.getElementById('patient-name').value = 'Bệnh Nhân Kiểm Thử B6';
+        document.getElementById('input_phone').value = '0900000006';
+        document.getElementById('patient-yob').value = '1990';
+        const startedAt = performance.now();
+        document.getElementById('start-exam-form').requestSubmit();
+        const started = await new Promise((resolve) => {
+          const tick = () => {
+            if (window.__currentExam && window.__currentExam.patientId) return resolve(true);
+            if (performance.now() - startedAt > 6000) return resolve(false);
+            setTimeout(tick, 50);
+          };
+          tick();
+        });
+        const ts = Date.now();
+        const ok = started ? window.examSessionManager.addTherapyRecord({
+          id: 'B6-ETDRS-2',
+          timestamp: ts,
+          gameName: 'ETDRS Distance VA',
+          test_id: 'far-vision-etdrs',
+          durationSeconds: 9,
+          metrics: { customData: { 'OS (Mắt trái)': 0.2 } },
+          opticalSettings: 'N/A',
+        }) : false;
+        const pollStarted = performance.now();
+        let raw = [];
+        while (performance.now() - pollStarted < 8000) {
+          raw = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('vt_sync_db_v1', 1);
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('outbox', 'readonly');
+              const all = tx.objectStore('outbox').getAll();
+              all.onsuccess = () => resolve(all.result || []);
+              all.onerror = () => reject(all.error);
+            };
+            req.onerror = () => reject(req.error);
+          });
+          if (raw.filter((i) => i.kind === 'session_create').length >= 2) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        // Poll pill tới N=3 (cùng lý do race async ở lần 1).
+        const pillStarted = performance.now();
+        let pill = document.getElementById('pwa-network-pill');
+        let pillText = pill ? pill.textContent.trim() : '';
+        const expectedPill = '\u25cf Ngoại tuyến · Chờ đồng bộ: 3';
+        while (performance.now() - pillStarted < 5000 && pillText !== expectedPill) {
+          await new Promise((r) => setTimeout(r, 100));
+          pill = document.getElementById('pwa-network-pill');
+          pillText = pill ? pill.textContent.trim() : '';
+        }
+        return {
+          started,
+          patientId: window.__currentExam ? window.__currentExam.patientId : null,
+          ts,
+          ok,
+          raw,
+          pillText,
+          pillState: pill ? pill.dataset.state : '',
+        };
+      });
+      const b6Rec2Sessions = b6Rec2.raw.filter((i) => i && i.kind === 'session_create');
+      const b6Rec2Patients = b6Rec2.raw.filter((i) => i && i.kind === 'patient_upsert');
+      const b6Doc2 = b6Rec2Sessions.map((i) => i.docId).find((id) => id !== b6Doc1);
+      check('B6 offline lần 2: outbox tăng đúng 1 item (2→3), docId KHÁC lần 1, patient vẫn dedupe 1',
+        b6Rec2.started === true && b6Rec2.patientId === b6Pid && b6Rec2.ok === true &&
+        b6Rec2.raw.length === 3 && b6Rec2Sessions.length === 2 &&
+        b6Rec2Patients.length === 1 &&
+        new Set(b6Rec2Sessions.map((i) => i.docId)).size === 2 &&
+        b6Doc2 === 'B6-ETDRS-2' && b6Doc2 !== b6Doc1 &&
+        b6Rec2.ts > b6Rec1.ts,
+        `started=${b6Rec2.started}, pid=${b6Rec2.patientId}, items=${b6Rec2.raw.length}, ` +
+        `sessions=${b6Rec2Sessions.length}, docIds=${b6Doc1}/${b6Doc2}, patients=${b6Rec2Patients.length}, ` +
+        `ts=${b6Rec1.ts}→${b6Rec2.ts}`);
+
+      check('B6 offline lần 2: pill tăng đúng "● Ngoại tuyến · Chờ đồng bộ: 3"',
+        b6Rec2.pillText === '\u25cf Ngoại tuyến · Chờ đồng bộ: 3' && b6Rec2.pillState === 'offline',
+        `pill="${b6Rec2.pillText}" (${b6Rec2.pillState})`);
+
+      // ---------- 6. Online lại: tự flush ≤30s, đúng document, không trùng ----------
+      const b6Expected = b6Rec2.raw.map((i) => ({
+        opId: i.opId,
+        kind: i.kind,
+        docId: i.docId,
+        patientId: i.patientId,
+        clientTimestampMs: i.clientTimestampMs,
+      }));
+      const b6FlushT0 = Date.now();
+      await b6Ctx.setOffline(false);
+      await b6Page.waitForFunction(() => window.NetworkMonitor.isOnline() === true, null, { timeout: 15000 });
+      const b6Flush = await b6Page.evaluate(async () => {
+        const started = performance.now();
+        let stats = await window.OfflineSyncQueue.getStats();
+        while (performance.now() - started < 30000 && (stats.pendingCount > 0 || stats.failedCount > 0)) {
+          await new Promise((r) => setTimeout(r, 250));
+          stats = await window.OfflineSyncQueue.getStats();
+        }
+        const mock = window.__b6Mock;
+        const setCalls = mock.setCalls.slice();
+        const pill = document.getElementById('pwa-network-pill');
+        return {
+          queueMs: Math.round(performance.now() - started),
+          stats,
+          patientKeys: Object.keys(mock.patients),
+          sessionKeys: Object.keys(mock.sessions),
+          sessionVals: mock.sessions,
+          setCalls,
+          distinctSetCalls: new Set(setCalls).size,
+          order: mock.order.slice(),
+          pillInDom: !!pill,
+          pillText: pill ? pill.textContent.trim() : '',
+        };
+      });
+      const b6FlushTotalMs = Date.now() - b6FlushT0;
+      const b6ExpectedSessionKeys = b6Expected
+        .filter((i) => i.kind === 'session_create')
+        .map((i) => i.patientId + '/' + i.docId)
+        .sort();
+      const b6ActualSessionKeys = b6Flush.sessionKeys.slice().sort();
+      const b6OrderOk = b6Flush.order.length === 3 &&
+        b6Flush.order[0].kind === 'patient' &&
+        b6Flush.order.slice(1).every((o) => o.kind === 'session');
+      check('B6 online lại: tự động xả hết outbox (pending 0) ≤30s, đúng 1 patient + 2 session, patient trước session',
+        b6Flush.stats.pendingCount === 0 && b6Flush.stats.failedCount === 0 &&
+        b6FlushTotalMs <= 30000 &&
+        b6Flush.patientKeys.length === 1 && b6Flush.patientKeys[0] === b6Pid &&
+        JSON.stringify(b6ActualSessionKeys) === JSON.stringify(b6ExpectedSessionKeys) &&
+        b6Flush.setCalls.length === 3 && b6Flush.distinctSetCalls === 3 &&
+        b6OrderOk === true && b6Flush.pillInDom === false,
+        `pending=${b6Flush.stats.pendingCount}, failed=${b6Flush.stats.failedCount}, ` +
+        `autoFlush=${b6FlushTotalMs}ms (queue=${b6Flush.queueMs}ms), ` +
+        `patients=${b6Flush.patientKeys.length}, sessions=${b6Flush.sessionKeys.length}, ` +
+        `setCalls=${b6Flush.setCalls.length}/distinct=${b6Flush.distinctSetCalls}, ` +
+        `order=${b6Flush.order.map((o) => o.kind).join('>')}, pillInDom=${b6Flush.pillInDom}`);
+
+      const b6TsPreserved = b6Expected
+        .filter((i) => i.kind === 'session_create')
+        .every((i) => {
+          const saved = b6Flush.sessionVals[i.patientId + '/' + i.docId];
+          return !!saved && saved.timestampMs === i.clientTimestampMs &&
+            Number(saved.timestampMs) > 1700000000000;
+        });
+      check('B6 online lại: timestamp giữ đúng giờ đo lúc offline (không phải giờ đồng bộ), 0 bản ghi trùng',
+        b6TsPreserved === true &&
+        new Set(b6ActualSessionKeys).size === b6ActualSessionKeys.length &&
+        b6Flush.sessionKeys.length === 2,
+        `ts=${b6Expected.filter((i) => i.kind === 'session_create').map((i) => i.clientTimestampMs).join('/')}, ` +
+        `saved=${b6Flush.sessionKeys.map((k) => b6Flush.sessionVals[k].timestampMs).join('/')}`);
+
+      const b6Idem = await b6Page.evaluate(async () => {
+        await window.OfflineSyncQueue.flush();
+        await window.OfflineSyncQueue.flush();
+        return {
+          setCalls: window.__b6Mock.setCalls.length,
+          sessions: Object.keys(window.__b6Mock.sessions).length,
+          patients: Object.keys(window.__b6Mock.patients).length,
+          pending: (await window.OfflineSyncQueue.getStats()).pendingCount,
+        };
+      });
+      check('B6 chống trùng: flush thêm 2 lần → 0 document mới (idempotent)',
+        b6Idem.setCalls === 3 && b6Idem.sessions === 2 && b6Idem.patients === 1 && b6Idem.pending === 0,
+        `setCalls=${b6Idem.setCalls}, sessions=${b6Idem.sessions}, patients=${b6Idem.patients}, pending=${b6Idem.pending}`);
+
+      // ---------- 7. Remote QR khi offline trong context SW thật ----------
+      await b6Ctx.setOffline(true);
+      await b6Page.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 10000 });
+      const b6Remote = await b6Page.evaluate(async () => {
+        const logs = [];
+        const orig = window.showGlobalToast;
+        window.showGlobalToast = (message, type, options) => {
+          logs.push(String(message));
+          return orig ? orig.call(window, message, type, options) : undefined;
+        };
+        const started = performance.now();
+        document.getElementById('remote-qr-btn').click();
+        await new Promise((r) => setTimeout(r, 150));
+        const ms = performance.now() - started;
+        const debug = window.__remoteHost && window.__remoteHost.getDebugInfo
+          ? window.__remoteHost.getDebugInfo()
+          : null;
+        window.showGlobalToast = orig;
+        return {
+          ms: Math.round(ms),
+          logs,
+          debug,
+          panel: !!document.getElementById('remote-panel-overlay'),
+        };
+      });
+      check('B6 offline Remote QR (context SW thật): báo ngay cần mạng <1.5s, không tạo room/panel',
+        b6Remote.ms < 1500 &&
+        b6Remote.logs.some((m) => /Remote điện thoại qua Internet tạm không khả dụng khi mất mạng/.test(m)) &&
+        b6Remote.debug === null && b6Remote.panel === false,
+        `ms=${b6Remote.ms}, toast="${(b6Remote.logs[0] || '').slice(0, 60)}", ` +
+        `room=${b6Remote.debug ? b6Remote.debug.roomId : 'null'}, panel=${b6Remote.panel}`);
+    } finally {
+      await b6Ctx.close();
     }
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
