@@ -9,7 +9,7 @@
 ```sh
 npm run serve       # http://localhost:8080
 npm run test:ui     # smoke 316 check, artifact tests/artifacts/ui-smoke.png
-npm run audit:ui    # audit 28 bài + 13 game + 33 asset + 3 viewport + 1 regression + z-index
+npm run audit:ui    # audit 27 bài + 13 game + 33 asset + 3 viewport + 1 regression + z-index
 ```
 
 Trên server headless thiếu `libglib-2.0.so.0`, chạy kèm:

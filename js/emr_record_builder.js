@@ -213,7 +213,6 @@
         'near-vision-npoint',
         'astigmatism',
         'binocular',
-        'binocular-stereo',
         'accommodation',
         'jcc-simulation',
         'dynamic-vergence',
@@ -404,7 +403,7 @@
         }
     }
 
-    // Bảng phủ 28 testId menu — nguồn sự thật cho test B7 và chống rơi bài.
+    // Bảng phủ 27 testId menu — nguồn sự thật cho test B7 và chống rơi bài.
     const _b7TherapyIds = new Set(
         Object.values(VISION_TYPE_TO_TEST_ID).concat(Object.values(COLOR_VISION_TYPE_TO_TEST_ID))
     );

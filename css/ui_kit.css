@@ -1858,3 +1858,134 @@
     display: none;
   }
 }
+
+/* ============================================================
+   ĐỢT 3 — AUTO STEREO RANDOM DOT (Anaglyph RDS) — Bước 4
+   Điểm vào Stereo DUY NHẤT sau khi gộp (SPEC-STEREO-MERGE): intro
+   .vt-intro → Khuôn A (HUD + stage canvas) → trang kết quả chuẩn.
+   Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px.
+   CSS này KHÔNG chạm màu đỏ/xanh kính, công thức disparity px, kích
+   thước hạt nhiễu 4 arcmin, bán kính thị tiêu 100 px, thang arcsec hay
+   payload EMR — phần đó do modules/auto_stereo_random_dot.js quyết định
+   và phải giữ nguyên bất biến lâm sàng.
+   ============================================================ */
+
+.as-intro {
+  gap: var(--vt-gap-sm, 8px);
+}
+
+/* Nhắc kính: đỏ = mắt phải, xanh = mắt trái (đúng quy ước toàn app). */
+.as-eyewear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-xs, 6px);
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--vt-text-soft, #475569);
+}
+
+.as-eyewear__od { color: var(--vt-danger, #dc2626); }
+.as-eyewear__os { color: var(--vt-teal-hover, #0f766e); }
+.as-eyewear__sep { color: var(--vt-text-muted, #64748b); }
+
+/* 3 dòng luật đo: gọn, không cạnh tranh với nút Bắt đầu. */
+.as-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--vt-text-soft, #475569);
+}
+
+.as-facts li {
+  padding: 4px 12px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface-muted, #f8fafc);
+}
+
+.as-shell {
+  background: var(--vt-surface, #ffffff);
+}
+
+/* HUD mỏng: đủ thông số KTV cần, nhường tối đa chiều cao cho vùng đo. */
+.as-hud {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border-bottom: 1px solid var(--vt-border, #e2e8f0);
+}
+
+.as-title {
+  flex: 1 1 100%;
+  font-size: 0.95rem;
+  line-height: 1.25;
+  text-align: left;
+}
+
+/* Số mức đo (arcsec) là chỉ số chính: đọc nhanh, không nhảy ngang. */
+.as-hud #auto-stereo-arcsec {
+  font-variant-numeric: tabular-nums;
+  color: var(--vt-primary, #2563eb);
+  font-weight: 800;
+}
+
+/* Vùng quang học: canvas phủ kín, không thanh cuộn/viền đè lên nhiễu RDS. */
+.as-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  align-items: stretch;
+  justify-content: stretch;
+  background: #ffffff;
+}
+
+.as-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Dải nhắc dưới stage: hướng dẫn 1 dòng, không đè lên hình mục tiêu. */
+.as-hint {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border-top: 1px solid var(--vt-border, #e2e8f0);
+  background: var(--vt-surface, #ffffff);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--vt-text-soft, #475569);
+}
+
+@media (max-width: 600px) {
+  .as-hud {
+    padding: 6px var(--vt-gap-sm, 8px);
+  }
+
+  .as-title {
+    font-size: 0.88rem;
+  }
+
+  .as-hint {
+    font-size: 0.72rem;
+    padding: 6px var(--vt-gap-sm, 8px);
+  }
+
+  .as-facts {
+    font-size: 0.8rem;
+  }
+}

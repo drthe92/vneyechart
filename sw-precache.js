@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-6bb1ac95';
+self.APP_CACHE = 'vision-emr-app-0275b85f';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -114,7 +114,6 @@ self.PRECACHE_APP_SHELL = [
   '/modules/schober_test.js',
   '/modules/shape_alignment.js',
   '/modules/snellen_chart.js',
-  '/modules/stereo_anaglyph.js',
   '/modules/therapeutic_menu_controller.js',
   '/modules/va_chart_unified.js',
   '/modules/vergence_tracker_game.js',

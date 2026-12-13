@@ -36,7 +36,6 @@ import neuroOknModule from '../modules/neuro_okn.js';
 import redDesatModule from '../modules/red_desat.js';
 import duochromeModule from '../modules/duochrome_test.js';
 import jccSimulationModule from '../modules/astigmatism_jcc.js';
-import stereoAnaglyphModule from '../modules/stereo_anaglyph.js';
 import autoStereoRandomDotModule from '../modules/auto_stereo_random_dot.js';
 import schoberTestModule from '../modules/schober_test.js';
 import dynamicFixationModule from '../modules/dynamic_fixation.js';
@@ -266,7 +265,7 @@ const TEST_DISTANCE_GROUPS = {
   'near-vision-auto-near-va': 'NEAR',
   'neuro-okn': 'NEAR',
   'binocular-auto-stereo-random-dot': 'NEAR',
-  // Schober, Stereo Anaglyph, Red Desaturation đều đo ở cự ly gần 40cm.
+  // Schober, Stereo (auto), Red Desaturation đều đo ở cự ly gần 40cm.
   // Schober/Stereo đọc distanceM để đổi prism→mm và disparity → nếu để FAR 4m
   // số liệu sẽ lệch 10 lần.
   'schober-heterophoria': 'NEAR',
@@ -316,6 +315,8 @@ const DISTANCE_INDICATOR_IDS = new Set([
   // hoặc cần ghi nhận đúng cự ly đã đo → hiện chip "Đo tại: X m".
   'dynamic-vergence',
   'binocular-stereo',
+  // Điểm vào Stereo duy nhất (alias 'binocular-stereo' vẫn trỏ về engine này).
+  'binocular-auto-stereo-random-dot',
   'retina-ishihara',
   'neuro-red-desat',
   'color-vision-d15',
@@ -756,8 +757,10 @@ registerTestModule(autoNearVaModule);        // id: 'near-vision-auto-near-va'
 // ----- Other modules -----
 registerTestModule(worth4dot);             // id: 'binocular'
 registerTestModule(astigmatism);           // id: 'astigmatism'
-registerTestModule(stereoAnaglyphModule);  // id: 'binocular-stereo'
 registerTestModule(autoStereoRandomDotModule); // id: 'binocular-auto-stereo-random-dot'
+// Gộp stereo (SPEC-STEREO-MERGE): 1 engine duy nhất. Alias testId cũ
+// 'binocular-stereo' → cùng module để deep-link / bản ghi EMR cũ không gãy.
+testModules['binocular-stereo'] = autoStereoRandomDotModule;
 
 // ----- Retina sub‑modules -----
 registerTestModule(amslerGrid);            // id: 'retina-amsler'
@@ -1088,7 +1091,7 @@ function setupCalibrator() {
   }
 
   window.__calibrator = calibrator;
-  window.__ccCal = ccCal;  // Expose for cross-module access (e.g., stereo_anaglyph warning)
+  window.__ccCal = ccCal;  // Expose for cross-module access (e.g., Schober/Stereo warning)
 
   // Tự động khôi phục (hydrate) PPI từ hiệu chuẩn thẻ tín dụng khi tải lại trang
   const savedCcPxPerMm = localStorage.getItem('vision-therapy-cc-pxpermm');

@@ -639,11 +639,9 @@
             Worth4DotRender();
         }
 
-        // Stereo Anaglyph: check if canvas is visible
-        const stereoCanvas = document.getElementById('stereo-canvas');
-        if (stereoCanvas && stereoCanvas.offsetParent !== null && typeof StereoAnaglyphRefresh === 'function') {
-            StereoAnaglyphRefresh();
-        }
+        // Stereo random-dot: đã gộp về engine Auto Stereo (menu chỉ còn 1 mục);
+        // engine đó vẽ kênh đỏ/xanh cố định, không đọc __anaglyphColors.
+        // (Khối refresh Stereo Anaglyph cũ đã bỏ cùng module stereo_anaglyph.js.)
 
         // Dynamic Vergence: cập nhật màu 2 lớp anaglyph theo cài đặt mới.
         const dvSidebar = document.getElementById('dv-sidebar');

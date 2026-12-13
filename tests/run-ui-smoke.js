@@ -1725,61 +1725,71 @@ function readSwExpectations() {
       Math.abs(schoberEmr.clinical_metrics?.horizontal_prism - 25) < 0.01,
       `test_type=${schoberEmr?.test_type}, distance=${schoberSaved}m, horizontal=${schoberEmr?.clinical_metrics?.horizontal_prism}Δ`);
 
-    await openTest('binocular-stereo');
+    await openTest('binocular-auto-stereo-random-dot');
+    await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-auto-stereo-random-dot');
+      mod._startTest();
+    });
+    await waitForUi(page, 'Stereo: RDS vẽ xong (có _lastRender)', () => {
+      const m = window.__getTestModule('binocular-auto-stereo-random-dot');
+      return !!(m && m._lastRender);
+    }, null, 8000);
     const stereoAt = await page.evaluate(() => {
       const cal = window.__calibrator;
-      const mod = window.__getTestModule('binocular-stereo');
-      const r = mod._renderer;
-      const out = {
+      const mod = window.__getTestModule('binocular-auto-stereo-random-dot');
+      const alias = window.__getTestModule('binocular-stereo');
+      const last = mod._lastRender || {};
+      return {
         active: cal.distanceM,
         chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
-        hasRenderer: !!r,
-        hasGL: !!(r && r.gl && r.program),
+        aliasSame: alias === mod,
+        canvas: !!document.getElementById('auto-stereo-canvas'),
+        arcsec: last.arcsec,
+        drawDistanceM: last.distanceM,
+        ppi: last.ppi,
+        deltaXPx: last.deltaXPx,
+        cellPx: last.cellPx,
       };
-      if (out.hasGL) {
-        r.renderFrame();
-        out.arcsec = r.arcsecSteps[r.currentStep];
-        out.dpr = window.devicePixelRatio || 1;
-        out.pxPerMm = cal.pxPerMm;
-        out.disparityPx = r.gl.getUniform(r.program, r.uLocs.disparityPx);
-        out.dotSizePx = r.gl.getUniform(r.program, r.uLocs.dotSize);
-        const radians = (out.arcsec / 3600) * (Math.PI / 180);
-        out.expectedDisparity = Math.tan(radians) * 400 * out.pxPerMm * out.dpr;
-        out.expectedDot = Math.max(Math.tan((4 / 60) * (Math.PI / 180)) * 400 * out.pxPerMm * out.dpr, 1);
-        out.hud = (document.getElementById('stereo-hud')?.textContent || '').replace(/\s+/g, ' ').trim();
-      }
-      return out;
     });
-    check('Stereo distance: mở bài → distanceM 0.4m + chip 0.4m',
+    check('Stereo distance: mở bài → distanceM 0.4m + chip 0.4m + alias binocular-stereo cùng engine',
       Math.abs(stereoAt.active - 0.4) < 1e-6 &&
-      /Đo tại:\s*0\.4\s*m/.test(stereoAt.chip),
-      `active=${stereoAt.active}m, chip="${stereoAt.chip}", hasGL=${stereoAt.hasGL}`);
-    check('Stereo distance: disparity + dot size tính ở 0.4m (không lấy 4m, lệch 10 lần)',
-      stereoAt.hasGL &&
-      Math.abs(stereoAt.disparityPx - stereoAt.expectedDisparity) < 0.01 &&
-      Math.abs(stereoAt.dotSizePx - stereoAt.expectedDot) < 0.01 &&
-      stereoAt.expectedDisparity > 0 &&
-      /Độ lệch vi thể:\s*\d+\.\d+\s*px/.test(stereoAt.hud),
-      `arcsec=${stereoAt.arcsec}, disparity=${stereoAt.disparityPx?.toFixed(3)}px (0.4m=${stereoAt.expectedDisparity?.toFixed(3)}, 4m=${(stereoAt.expectedDisparity * 10)?.toFixed(3)}), dot=${stereoAt.dotSizePx?.toFixed(3)}px (0.4m=${stereoAt.expectedDot?.toFixed(3)}), hud="${stereoAt.hud}"`);
+      Math.abs(stereoAt.drawDistanceM - 0.4) < 1e-6 &&
+      /Đo tại:\s*0\.4\s*m/.test(stereoAt.chip) &&
+      stereoAt.aliasSame && stereoAt.canvas,
+      `active=${stereoAt.active}m, draw=${stereoAt.drawDistanceM}m, chip="${stereoAt.chip}", ` +
+      `alias=${stereoAt.aliasSame}, canvas=${stereoAt.canvas}`);
+
+    const stereoExpected = {
+      delta: (stereoAt.arcsec / 3600) * (Math.PI / 180) * 400 * (stereoAt.ppi / 25.4),
+      cell: Math.max(1.5, (4 / 60) * (Math.PI / 180) * 400 * (stereoAt.ppi / 25.4)),
+    };
+    check('Stereo distance: disparity + hạt nhiễu tính ở 0.4m (không lấy 4m, lệch 10 lần)',
+      stereoAt.arcsec === 800 &&
+      Math.abs(stereoAt.deltaXPx - stereoExpected.delta) < 1e-9 &&
+      Math.abs(stereoAt.cellPx - stereoExpected.cell) < 1e-9 &&
+      stereoAt.deltaXPx > 0,
+      `arcsec=${stereoAt.arcsec}, delta=${stereoAt.deltaXPx?.toFixed(3)}px ` +
+      `(0.4m=${stereoExpected.delta.toFixed(3)}, 4m=${(stereoExpected.delta * 10).toFixed(3)}), ` +
+      `cell=${stereoAt.cellPx?.toFixed(3)}px (0.4m=${stereoExpected.cell.toFixed(3)})`);
 
     const stereoEmr = await page.evaluate(() => {
       window.__stereoCaps = [];
       document.addEventListener('visionTestCompleted', (e) => {
-        if (e.detail && e.detail.test_type === 'Stereo Anaglyph') {
+        if (e.detail && e.detail.test_type === 'Auto Stereo Random Dot') {
           window.__stereoCaps.push(JSON.parse(JSON.stringify(e.detail)));
         }
       });
-      const r = window.__getTestModule('binocular-stereo')._renderer;
-      r.testStartTime = new Date();
-      r.testHistory = [{ result: 'correct', level: 400 }];
-      r._completeTest();
+      const mod = window.__getTestModule('binocular-auto-stereo-random-dot');
+      mod._currentIndex = 2;
+      mod._finishTest();
       return window.__stereoCaps[0] || null;
     });
-    const stereoSaved = stereoEmr?.clinical_metrics?.['Khoảng cách (m)'];
-    check('Stereo distance: payload EMR ghi cự ly 0.4m',
-      !!stereoEmr && Number(stereoSaved) === 0.4 &&
-      /arcsec/.test(stereoEmr.clinical_metrics?.['Stereo (Độ nổi)'] || ''),
-      `test_type=${stereoEmr?.test_type}, distance=${stereoSaved}m`);
+    check('Stereo: payload EMR giữ nguyên (test_type + 1 khoá clinical_metrics), mức báo đúng arcsec',
+      !!stereoEmr && stereoEmr.is_manual_entry === false &&
+      Object.keys(stereoEmr.clinical_metrics || {}).join(',') === 'Stereo (Hình nổi)' &&
+      stereoEmr.clinical_metrics['Stereo (Hình nổi)'] === 'Có (400 giây cung)',
+      `test_type=${stereoEmr?.test_type}, keys=${Object.keys(stereoEmr?.clinical_metrics || {}).join(',')}, ` +
+      `value=${stereoEmr?.clinical_metrics?.['Stereo (Hình nổi)']}`);
 
     await openTest('retina-ishihara');
     const ishiharaAt = await page.evaluate(() => ({
@@ -3371,7 +3381,8 @@ function readSwExpectations() {
 
     const vaMenu = await page.evaluate(() => {
       const ids = ['far-vision-numbers', 'far-vision-lea', 'far-vision-landolt',
-        'far-vision-tumbling-e', 'far-vision-hotv', 'far-vision-auckland', 'near-vision-lea'];
+        'far-vision-tumbling-e', 'far-vision-hotv', 'far-vision-auckland', 'near-vision-lea',
+        'binocular-stereo'];
       const labelOf = (id) => (document.querySelector(`[data-test="${id}"] .menu-item-label`)?.textContent || '').trim();
       const items = Array.from(document.querySelectorAll('.menu-item'));
       const divider = document.querySelector('[data-test="menu-divider-auto"]');
@@ -3395,10 +3406,11 @@ function readSwExpectations() {
       };
     });
     // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
-    // nhóm data-group="auto" ở CUỐI menu. Tổng menu vẫn 28 (không thêm/bớt bài);
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 27 sau khi gộp Stereo
+    // (SPEC-STEREO-MERGE: bỏ mục manual, giữ alias testId 'binocular-stereo');
     // nhóm thủ công Xa/Gần còn 3 + 2 = 5 mục.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 5 mục Xa/Gần thủ công, 28 menu, alias cũ hoạt động',
-      vaMenu.count === 28 && vaMenu.vaItems.length === 5 && vaMenu.aliasesOk &&
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 5 mục Xa/Gần thủ công, 27 menu, alias cũ hoạt động',
+      vaMenu.count === 27 && vaMenu.vaItems.length === 5 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -9956,7 +9968,7 @@ function readSwExpectations() {
       await b7Page.waitForTimeout(300);
       await dismissCalibrationGate(b7Page);
 
-      // --- 28 testId đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
+      // --- 27 testId menu đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
       const b7Registry = await b7Page.evaluate(() => {
         const menu = Array.from(document.querySelectorAll('.menu-item[data-test]'))
           .map((el) => el.dataset.test).filter(Boolean);
@@ -9982,8 +9994,8 @@ function readSwExpectations() {
       const b7RegSet = new Set(Object.keys(b7Registry.routes));
       const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
         Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
-      check('B7 registry: đủ 28 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
-        b7Registry.menuCount === 28 && b7Registry.registered === 28 &&
+      check('B7 registry: đủ 27 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 27 && b7Registry.registered === 27 &&
         b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
         b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
         `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +

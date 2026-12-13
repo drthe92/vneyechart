@@ -7,9 +7,33 @@
  * - Đảo ngược kênh màu: MẮT PHẢI (OD) = Kính ĐỎ, MẮT TRÁI (OS) = Kính XANH.
  * - Hybrid Staircase đảo ngược theo ARCSEC_STEPS, Bức tường 3 lỗi.
  * - Click trúng hình trong 15 giây = Đúng, ngược lại (trượt / hết giờ) = Sai.
+ *
+ * Wave 3 / Bước 4 — gộp đường vào Stereo theo specs_md/SPEC-STEREO-MERGE.md:
+ * đây là ĐIỂM VÀO DUY NHẤT cho stereo random-dot (module cũ
+ * `stereo_anaglyph.js` đã bỏ khỏi menu/luồng chạy). Alias testId cũ
+ * `binocular-stereo` được đăng ký trong js/main.js → deep-link và bản ghi EMR
+ * cũ vẫn mở đúng engine này.
+ *
+ * Vỏ giao diện theo ngôn ngữ thiết kế Đợt 0–2 (token --vt-*, nút ≥ 44×44 px,
+ * một màn hình một việc): intro .vt-intro → Khuôn A (HUD + stage RDS) →
+ * trang kết quả chuẩn.
+ *
+ * BẤT BIẾN (không đổi trong bước này):
+ * - Màu đỏ/xanh kính: nền trắng trừ màu — OD giảm kênh Đỏ (mực Cyan),
+ *   OS giảm kênh Xanh-Lục (mực Đỏ), đúng quy ước OD Đỏ – OS Xanh toàn app.
+ * - Công thức disparity px và kích thước hạt nhiễu 4 arcmin theo ppi + cự ly.
+ * - Thang đo ARCSEC_STEPS [800…40], cầu thang 1-down/1-up, tường 3 lỗi,
+ *   timeout 15 giây/lượt, bán kính thị tiêu HIT_RADIUS_PX.
+ * - Payload EMR `visionTestCompleted` (test_type / is_manual_entry /
+ *   clinical_metrics) và cách tính cự ly đo (`getActiveNearDistanceM`).
+ * - Giao thức Remote: không tham chiếu module này.
  */
 
 import { getActiveNearDistanceM } from '../js/calibration.js';
+import {
+  renderAutoVaResultPage,
+  setSaveButtonState,
+} from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -19,6 +43,13 @@ const MODULE_ID = 'binocular-auto-stereo-random-dot';
 const ARCSEC_STEPS = [800, 600, 400, 200, 100, 60, 40];
 const RESPONSE_TIMEOUT_MS = 15000;
 const HIT_RADIUS_PX = 100;
+
+/** test_type giữ nguyên chuỗi cũ — báo cáo/Combo/B7 đọc theo đúng chuỗi này. */
+const PAYLOAD_TEST_TYPE = 'Auto Stereo Random Dot';
+const RESULT_METRIC_KEY = 'Stereo (Hình nổi)';
+
+/** Tiền tố data-test của trang kết quả chuẩn. */
+const RESULT_TEST_ID = 'auto-stereo';
 
 const SHAPES = [
   { name: 'Tròn', draw: (x, y, cx, cy, r) => {
@@ -107,16 +138,23 @@ const autoStereoRandomDotModule = {
   _cx: 0,
   _cy: 0,
   _timer: null,
+  _drawTimer: null,
   _lastTouchAt: 0,
   _boundClick: null,
   _boundTouchEnd: null,
   _resultText: null,
+  _payload: null,
+  _saved: false,
+  _lastRender: null,
 
   render(_idx) {
     this._state = 'intro';
     this._currentIndex = 0;
     this._mistakesMap = {};
     this._resultText = null;
+    this._payload = null;
+    this._saved = false;
+    this._lastRender = null;
     this._renderIntro();
   },
 
@@ -128,6 +166,10 @@ const autoStereoRandomDotModule = {
       clearTimeout(this._timer);
       this._timer = null;
     }
+    if (this._drawTimer) {
+      clearTimeout(this._drawTimer);
+      this._drawTimer = null;
+    }
     const canvas = document.getElementById('auto-stereo-canvas');
     if (canvas) {
       if (this._boundClick) canvas.removeEventListener('click', this._boundClick);
@@ -135,25 +177,50 @@ const autoStereoRandomDotModule = {
     }
     this._boundClick = null;
     this._boundTouchEnd = null;
+
+    const board = document.getElementById('display-board');
+    if (board) board.style.background = '';
   },
+
+  // ----------------------------------------------------------------
+  //  Cổng vào (intro) — .vt-intro: 1 việc, 1 nút chính
+  // ----------------------------------------------------------------
 
   _renderIntro() {
     const board = document.getElementById('display-board');
     if (!board) return;
 
+    const distanceM = getActiveNearDistanceM();
+
+    board.style.background = '#FFFFFF';
     board.innerHTML = `
-      <div class="bcva-intro" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; height:100%; padding:32px; box-sizing:border-box;">
-        <h1 style="margin:0 0 8px; font-size:1.6em; color:#111;">🔬 Auto Stereo Random Dot (40cm)</h1>
-        <p style="max-width:640px; margin:4px 0; color:#333; line-height:1.7;">
-          Bài test 2 mắt đánh giá thị giác hình nổi. Yêu cầu <strong>MẮT PHẢI đeo kính ĐỎ</strong>,
-          <strong>MẮT TRÁI đeo kính XANH</strong>. Vui lòng tinh chỉnh kính lọc màu trên thanh Top Menu
-          (Settings) trước khi khám.
+      <section class="vt-intro as-intro" data-test="auto-stereo-intro">
+        <h1 class="vt-intro__title">🔬 Auto Stereo Random Dot</h1>
+        <p class="vt-intro__text">
+          Bài test 2 mắt đánh giá <strong>thị giác hình nổi</strong> (stereoacuity)
+          ở cự ly gần <strong>${distanceM} m</strong>. Hình mục tiêu ẩn trong nhiễu
+          ngẫu nhiên và xuất hiện ở vị trí bất kỳ trên màn hình.
         </p>
-        <button id="bcva-start-btn" style="margin-top:24px; padding:12px 36px; font-size:1.05em; cursor:pointer; border:none; border-radius:8px; background:#0056b3; color:#fff;">
-          ▶ Bắt đầu
-        </button>
-      </div>
+
+        <p class="as-eyewear">
+          <span class="as-eyewear__od">ĐỎ — MẮT PHẢI</span>
+          <span class="as-eyewear__sep">·</span>
+          <span class="as-eyewear__os">XANH — MẮT TRÁI</span>
+        </p>
+
+        <ul class="as-facts">
+          <li><strong>7 mức:</strong> 800 → 40 giây cung</li>
+          <li><strong>Mỗi lượt:</strong> chạm / click đúng hình nổi trong 15 giây</li>
+          <li><strong>Hình:</strong> Tròn / Vuông / Tam giác, vị trí ngẫu nhiên</li>
+        </ul>
+
+        <div class="vt-intro__actions">
+          <button type="button" id="bcva-start-btn" class="vt-btn vt-btn--primary"
+            data-test="auto-stereo-start">▶ Bắt đầu</button>
+        </div>
+      </section>
     `;
+
     const btn = board.querySelector('#bcva-start-btn');
     if (btn) btn.addEventListener('click', () => this._startTest());
 
@@ -165,7 +232,58 @@ const autoStereoRandomDotModule = {
     this._currentIndex = 0;
     this._mistakesMap = {};
     this._state = 'test';
+    this._payload = null;
+    this._saved = false;
+    this._renderTestScreen();
     this._nextTrial();
+  },
+
+  // ----------------------------------------------------------------
+  //  Màn đo — Khuôn A: HUD (thông số) + Stage (RDS) + dải nhắc
+  // ----------------------------------------------------------------
+
+  /** Dựng khung đo 1 lần; các lượt sau chỉ thay canvas trong stage. */
+  _renderTestScreen() {
+    const board = document.getElementById('display-board');
+    if (!board) return;
+    if (document.getElementById('auto-stereo-root')) return;
+
+    board.style.background = '#FFFFFF';
+    board.innerHTML = `
+      <div id="auto-stereo-root" class="vt-shell vt-shell--vertical as-shell"
+        data-test="auto-stereo-root">
+        <div class="vt-hud as-hud" role="group" aria-label="Thông số bài đo"
+          data-test="auto-stereo-hud">
+          <h1 class="vt-hud__title as-title">Auto Stereo Random Dot</h1>
+
+          <span class="vt-hud__chip">
+            <span class="vt-hud__label">Mức hiện tại</span>
+            <span class="vt-hud__value" id="auto-stereo-arcsec"
+              data-test="auto-stereo-arcsec">--</span>
+          </span>
+          <span class="vt-hud__chip">
+            <span class="vt-hud__label">Hình</span>
+            <span class="vt-hud__value" id="auto-stereo-shape">--</span>
+          </span>
+          <span class="vt-hud__chip">
+            <span class="vt-hud__label">Sai tại mức</span>
+            <span class="vt-hud__value" id="auto-stereo-wrong"
+              data-test="auto-stereo-wrong">0/3</span>
+          </span>
+          <span class="vt-hud__chip">
+            <span class="vt-hud__label">Tiến độ</span>
+            <span class="vt-hud__value" id="auto-stereo-step">1/${ARCSEC_STEPS.length}</span>
+          </span>
+        </div>
+
+        <div id="auto-stereo-stage" class="vt-stage as-stage" data-test="auto-stereo-stage"></div>
+
+        <p class="as-hint" data-test="auto-stereo-hint">
+          Chạm / click đúng hình nổi trong <strong>15 giây</strong>
+          · Mắt phải kính <strong>ĐỎ</strong> · Mắt trái kính <strong>XANH</strong>
+        </p>
+      </div>
+    `;
   },
 
   _nextTrial() {
@@ -173,58 +291,24 @@ const autoStereoRandomDotModule = {
       clearTimeout(this._timer);
       this._timer = null;
     }
-    this._randomizeTarget();
     this._renderTrial();
   },
 
-  _randomizeTarget() {
-    const board = document.getElementById('display-board');
-    let maxW = 800, maxH = 600;
-    if (board) {
-      const rect = board.getBoundingClientRect();
-      maxW = Math.max(rect.width, 200);
-      maxH = Math.max(rect.height, 200);
-    }
-    const margin = HIT_RADIUS_PX + 20;
-    const shapes = shuffle([0, 1, 2]);
-    this._shapeType = shapes[0];
-    this._cx = margin + Math.random() * Math.max(1, maxW - margin * 2);
-    this._cy = margin + Math.random() * Math.max(1, maxH - margin * 2);
-  },
-
   _renderTrial() {
-    const board = document.getElementById('display-board');
-    if (!board) return;
+    let stage = document.getElementById('auto-stereo-stage');
+    if (!stage) {
+      this._renderTestScreen();
+      stage = document.getElementById('auto-stereo-stage');
+    }
+    if (!stage) return;
 
-    const arcsec = ARCSEC_STEPS[this._currentIndex];
-    const shapeName = SHAPES[this._shapeType].name;
-    const wrongCount = this._mistakesMap[this._currentIndex] || 0;
-
-    board.innerHTML = `
-      <div style="position:relative; width:100%; height:100%; background:#FFFFFF;">
-        <canvas id="auto-stereo-canvas" style="width:100%; height:100%; display:block; cursor:pointer;"></canvas>
-        <div style="position:absolute; top:16px; left:16px; background:rgba(255,255,255,.92); padding:10px 14px; border-radius:8px; border:1px solid #ddd; font-size:0.9em; color:#333;">
-          <strong>Mức hiện tại:</strong> <span style="color:#0056b3;">${arcsec} arcsec</span><br>
-          <strong>Hình:</strong> ${shapeName} &nbsp;|&nbsp; <strong>Sai tại mức này:</strong> ${wrongCount}/3
-        </div>
-        <div style="position:absolute; bottom:16px; left:50%; transform:translateX(-50%); background:rgba(255,255,255,.92); padding:8px 16px; border-radius:8px; border:1px solid #ddd; font-size:0.85em; color:#555; white-space:nowrap;">
-          Click vào hình nổi trong <strong>15 giây</strong> — Mắt phải: kính ĐỎ · Mắt trái: kính XANH
-        </div>
-      </div>
-    `;
-
-    const canvas = board.querySelector('#auto-stereo-canvas');
+    stage.innerHTML = '<canvas id="auto-stereo-canvas" class="as-canvas"></canvas>';
+    const canvas = stage.querySelector('#auto-stereo-canvas');
     if (!canvas) return;
 
-    // Hiển thị text loading tạm thời — tránh block UI
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#666';
-    ctx.font = '20px Arial';
-    ctx.fillText('Đang tạo hình nổi...', 20, 40);
-
-    setTimeout(() => {
-      this._renderRDS(canvas);
-    }, 15);
+    // Vị trí/hình chọn trong đúng vùng vẽ (bán kính thị tiêu không đổi).
+    this._randomizeTarget(stage);
+    this._updateHud();
 
     this._boundClick = (e) => this._onCanvasClick(e);
     this._boundTouchEnd = (e) => this._onCanvasTouchEnd(e);
@@ -237,6 +321,66 @@ const autoStereoRandomDotModule = {
       this._timer = null;
       this._handleResponse(false);
     }, RESPONSE_TIMEOUT_MS);
+
+    if (this._drawTimer) clearTimeout(this._drawTimer);
+    this._drawTimer = setTimeout(() => {
+      this._drawTimer = null;
+      if (this._state === 'test') this._renderRDS(canvas);
+    }, 15);
+  },
+
+  _randomizeTarget(stage) {
+    const rect = stage ? stage.getBoundingClientRect() : { width: 800, height: 600 };
+    const maxW = Math.max(rect.width, 200);
+    const maxH = Math.max(rect.height, 200);
+    const margin = HIT_RADIUS_PX + 20;
+    const shapes = shuffle([0, 1, 2]);
+    this._shapeType = shapes[0];
+    this._cx = margin + Math.random() * Math.max(1, maxW - margin * 2);
+    this._cy = margin + Math.random() * Math.max(1, maxH - margin * 2);
+  },
+
+  _updateHud() {
+    const arcsec = ARCSEC_STEPS[this._currentIndex];
+    const shapeName = SHAPES[this._shapeType].name;
+    const wrongCount = this._mistakesMap[this._currentIndex] || 0;
+
+    const arcsecEl = document.getElementById('auto-stereo-arcsec');
+    if (arcsecEl) arcsecEl.textContent = `${arcsec} arcsec`;
+
+    const shapeEl = document.getElementById('auto-stereo-shape');
+    if (shapeEl) shapeEl.textContent = shapeName;
+
+    const wrongEl = document.getElementById('auto-stereo-wrong');
+    if (wrongEl) wrongEl.textContent = `${wrongCount}/3`;
+
+    const stepEl = document.getElementById('auto-stereo-step');
+    if (stepEl) stepEl.textContent = `${this._currentIndex + 1}/${ARCSEC_STEPS.length}`;
+  },
+
+  /**
+   * PPI hiển thị: ưu tiên Credit-card calibration, sau đó calibrator.
+   * Giữ nguyên thứ tự nguồn của bản trước chuẩn hóa.
+   */
+  _getPpi() {
+    let ppi = 96;
+    const ccPxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+    if (!isNaN(ccPxPerMm) && ccPxPerMm > 0) {
+      ppi = ccPxPerMm * 25.4;
+    } else if (window.__calibrator && window.__calibrator.ppi > 0) {
+      ppi = window.__calibrator.ppi;
+    }
+    return ppi;
+  },
+
+  /** Δx = (arcsec/3600) × (π/180) × (distanceMm) × (ppi/25.4). */
+  _computeDisparityPx(arcsec, distanceM, ppi) {
+    return (arcsec / 3600) * (Math.PI / 180) * (distanceM * 1000) * (ppi / 25.4);
+  },
+
+  /** Kích thước hạt nhiễu: 4 arcmin tại khoảng cách đang đo (sàn 1.5 px). */
+  _computeCellPx(distanceM, ppi) {
+    return Math.max(1.5, (4 / 60) * (Math.PI / 180) * (distanceM * 1000) * (ppi / 25.4));
   },
 
   _renderRDS(canvas) {
@@ -245,25 +389,26 @@ const autoStereoRandomDotModule = {
     canvas.width = Math.max(1, Math.round(rect.width));
     canvas.height = Math.max(1, Math.round(rect.height));
 
-    // PPI ưu tiên từ Credit-card calibration
-    let ppi = 96;
-    const ccPxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
-    if (!isNaN(ccPxPerMm) && ccPxPerMm > 0) {
-      ppi = ccPxPerMm * 25.4;
-    } else if (window.__calibrator && window.__calibrator.ppi > 0) {
-      ppi = window.__calibrator.ppi;
-    }
+    const ppi = this._getPpi();
 
     // Khoảng cách Nhìn Gần do main.js chuyển đổi (nhóm NEAR) qua window.__calibrator
     const distanceM = getActiveNearDistanceM();
 
-    // Độ lệch pixel: Δx = (arcsec/3600) × (π/180) × (distanceM×1000) × (ppi/25.4)
     const arcsec = ARCSEC_STEPS[this._currentIndex];
-    const deltaXPx = (arcsec / 3600) * (Math.PI / 180) * (distanceM * 1000) * (ppi / 25.4);
-
-    // Kích thước hạt nhiễu: 4 arcmin tại khoảng cách đang đo
-    const cellPx = Math.max(1.5, (4 / 60) * (Math.PI / 180) * (distanceM * 1000) * (ppi / 25.4));
+    const deltaXPx = this._computeDisparityPx(arcsec, distanceM, ppi);
+    const cellPx = this._computeCellPx(distanceM, ppi);
     const halfShiftCells = (deltaXPx / 2) / cellPx;
+
+    // Số đo thật của lần vẽ (dùng cho kiểm chứng công thức ở test:ui).
+    this._lastRender = {
+      arcsec,
+      distanceM,
+      ppi,
+      deltaXPx,
+      cellPx,
+      width: canvas.width,
+      height: canvas.height,
+    };
 
     const cols = Math.ceil(canvas.width / cellPx);
     const rows = Math.ceil(canvas.height / cellPx);
@@ -393,11 +538,15 @@ const autoStereoRandomDotModule = {
   },
 
   _finishTest() {
-    this._state = 'done';
     if (this._timer) {
       clearTimeout(this._timer);
       this._timer = null;
     }
+    if (this._drawTimer) {
+      clearTimeout(this._drawTimer);
+      this._drawTimer = null;
+    }
+    this._state = 'done';
     this.cleanup();
 
     const idx = this._currentIndex;
@@ -407,24 +556,101 @@ const autoStereoRandomDotModule = {
       this._resultText = `Có (${ARCSEC_STEPS[idx]} giây cung)`;
     }
 
+    // Payload giữ NGUYÊN từng trường so với bản trước khi gộp.
     const payload = {
-      test_type: 'Auto Stereo Random Dot',
+      test_type: PAYLOAD_TEST_TYPE,
       is_manual_entry: false,
       clinical_metrics: {
-        'Stereo (Hình nổi)': this._resultText
+        [RESULT_METRIC_KEY]: this._resultText
       }
     };
+    this._payload = payload;
+    this._saved = false;
 
-    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    // Có phiên khám → lưu ngay như luồng cũ; chưa có phiên → giữ số đo trên
+    // màn hình kết quả và cho lưu lại sau khi mở phiên (không báo lưu giả).
+    if (window.__currentExam) {
+      document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+      this._saved = true;
+    }
 
+    this._renderResult();
+  },
+
+  _renderResult() {
     const board = document.getElementById('display-board');
     if (!board) return;
-    board.innerHTML = `
-      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;text-align:center;">
-        <h2 style="color:#111;">✅ Hoàn thành bài test</h2>
-        <p><strong>Stereo (Hình nổi):</strong> ${this._resultText}</p>
-      </div>
-    `;
+
+    const distanceM = getActiveNearDistanceM();
+
+    board.style.background = '#FFFFFF';
+    board.innerHTML = renderAutoVaResultPage({
+      testId: RESULT_TEST_ID,
+      title: 'Hoàn thành · Auto Stereo Random Dot',
+      metrics: [
+        { label: 'Stereo (Hình nổi)', value: this._resultText, test: 'auto-stereo-result-value' },
+        { label: 'Cự ly đo', value: `${distanceM} m` },
+        { label: 'Thang đo', value: `${ARCSEC_STEPS[0]} → ${ARCSEC_STEPS[ARCSEC_STEPS.length - 1]} arcsec` },
+      ],
+      saved: this._saved,
+      sessionBannerId: 'auto-stereo-no-session',
+      sessionStartButtonId: 'auto-stereo-start-exam-btn',
+      restartId: 'auto-stereo-restart-btn',
+      saveId: 'auto-stereo-save-btn',
+      disclaimer: 'Ngưỡng càng nhỏ càng tốt; kết quả chỉ có giá trị khi đã hiệu chuẩn màn hình và đeo đúng kính Đỏ/Xanh.',
+    });
+
+    const saveBtn = board.querySelector('#auto-stereo-save-btn');
+    if (saveBtn) {
+      setSaveButtonState(saveBtn, this._saved ? 'saved' : 'idle');
+      saveBtn.addEventListener('click', () => this._saveResults());
+    }
+
+    const restartBtn = board.querySelector('#auto-stereo-restart-btn');
+    if (restartBtn) restartBtn.addEventListener('click', () => this.render(0));
+
+    const startBtn = board.querySelector('#auto-stereo-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+  },
+
+  /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
+  _saveResults() {
+    if (this._saved || !this._payload) return;
+
+    if (!window.__currentExam) {
+      const wrap = document.querySelector('[data-test="auto-stereo-session-banner"]');
+      if (wrap) wrap.hidden = false;
+      const banner = document.getElementById('auto-stereo-no-session');
+      if (banner) banner.hidden = false;
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Auto Stereo chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: this._payload, bubbles: true }));
+    this._saved = true;
+
+    const saveBtn = document.getElementById('auto-stereo-save-btn');
+    if (saveBtn) setSaveButtonState(saveBtn, 'saved');
+
+    const badge = document.querySelector('[data-test="auto-stereo-save-state"]');
+    if (badge) {
+      badge.textContent = 'Đã lưu ✓';
+      badge.classList.remove('vt-result-page__badge--invalid');
+      badge.classList.add('vt-result-page__badge--normal');
+    }
+
+    const wrap = document.querySelector('[data-test="auto-stereo-session-banner"]');
+    if (wrap) wrap.hidden = true;
+
+    const restartBtn = document.getElementById('auto-stereo-restart-btn');
+    if (restartBtn) restartBtn.focus();
   },
 };
 
