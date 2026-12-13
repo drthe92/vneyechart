@@ -1096,3 +1096,160 @@
     grid-template-columns: repeat(3, minmax(44px, 1fr));
   }
 }
+
+/* ============================================================
+   ĐỢT 3 — WORTH 4 DOT (W4D)
+   Khuôn B: stage quang học (SVG 4 điểm) + sidepanel điều khiển.
+   Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px.
+   CSS này KHÔNG chạm màu anaglyph / hình học 4 điểm — phần đó do
+   modules/worth4dot.js vẽ và phải giữ nguyên bất biến lâm sàng.
+   ============================================================ */
+
+.w4d-shell {
+  background: var(--vt-surface, #ffffff);
+}
+
+/* Vùng đo: SVG giữ đúng viewBox 1000×1000, co giãn đều (meet). */
+.w4d-stage {
+  padding: 0;
+  background: var(--vt-surface, #ffffff);
+}
+
+.w4d-stage .worth4dot-svg {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+}
+
+.w4d-panel {
+  text-align: left;
+}
+
+.w4d-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.w4d-title {
+  font-size: 1rem;
+}
+
+.w4d-flicker-state {
+  white-space: nowrap;
+}
+
+.w4d-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.w4d-instruction {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+.w4d-legend {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.w4d-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.w4d-section-label {
+  margin: 0 0 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* 4 lựa chọn kết quả: nhãn dài → căn trái, xuống dòng, vẫn ≥ 44 px. */
+.w4d-res-btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.35;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+}
+
+.w4d-res-btn.is-active,
+.w4d-res-btn[aria-pressed="true"] {
+  background: var(--vt-primary-soft, #eff6ff);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary-hover, #1d4ed8);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--vt-primary, #2563eb);
+}
+
+.w4d-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  margin-top: auto;
+}
+
+.w4d-actions > .vt-btn {
+  width: 100%;
+}
+
+/* Nhấp nháy là thiết bị phụ trợ: trạng thái Bật nói bằng chữ + màu teal. */
+.w4d-flicker-btn[aria-pressed="true"] {
+  background: var(--vt-teal-hover, #0f766e);
+  border-color: var(--vt-teal-hover, #0f766e);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.w4d-status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.w4d-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+.w4d-kbd {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.w4d-kbd kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+@media (max-width: 900px) {
+  .w4d-panel {
+    max-height: 52vh;
+  }
+}
+
