@@ -526,6 +526,98 @@ function readSwExpectations() {
       null, 15000);
     await dismissCalibrationGate(page);
 
+    // [UX 13/12] Bàn phím menu: mở menu bằng ~ / Home / ContextMenu / nút chuột
+    // phụ phải bắt đầu tại ô đang sáng (bài đang mở) hoặc vị trí gần nhất —
+    // KHÔNG nhảy về bánh răng "Cài đặt" (index 0 của nhóm .nav-btn trên header).
+    const menuFocusState = () => page.evaluate(() => {
+      const el = document.activeElement;
+      const belongs = el && typeof el.closest === 'function'
+        ? el.closest('.menu-item, .module-card, .nav-btn, [data-nav]')
+        : null;
+      const activeItem = document.querySelector('.menu-item.active');
+      return {
+        activeTest: activeItem ? activeItem.dataset.test || null : null,
+        focusedId: el ? el.id || null : null,
+        focusedTest: belongs && belongs.dataset ? belongs.dataset.test || null : null,
+        focusedNav: belongs && belongs.dataset ? belongs.dataset.nav || null : null,
+        rings: document.querySelectorAll('.menu-focus').length,
+      };
+    });
+    const hideMenuAndBlur = () => page.evaluate(() => {
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar) sidebar.classList.add('sidebar-hidden');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+
+    await hideMenuAndBlur();
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Backquote'); // đóng menu default, giữ trạng thái sạch
+    await page.waitForTimeout(300);
+
+    // Mở sẵn một bài KHÔNG phải bài đầu tiên để chắc chắn không phải "may mắn"
+    // trùng index 0 (bánh răng Cài đặt) hay trùng bài mặc định ETDRS.
+    await page.evaluate(() => document.querySelector('[data-test="near-vision-logmar"]').click());
+    await page.waitForTimeout(600);
+    await dismissCalibrationGate(page);
+    await page.waitForFunction(
+      () => !!document.querySelector('.menu-item.active[data-test="near-vision-logmar"]'),
+      null, { timeout: 5000 }
+    );
+
+    await hideMenuAndBlur();
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(400);
+    const openAtActive = await menuFocusState();
+    check('BƯỚC 1 Mục 3: mở menu bằng phím ~ bắt đầu tại bài đang mở, không nhảy về bánh răng Cài đặt',
+      openAtActive.activeTest === 'near-vision-logmar' &&
+      openAtActive.focusedTest === openAtActive.activeTest &&
+      openAtActive.focusedId !== 'settings-btn' && openAtActive.rings === 1,
+      `active=${openAtActive.activeTest}, focusId=${openAtActive.focusedId}, ` +
+      `focusTest=${openAtActive.focusedTest}, rings=${openAtActive.rings}`);
+
+    // Đi sang ô bên cạnh → đóng → mở lại: phải ở đúng "vị trí gần nhất", không reset.
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(250);
+    let movedFocus = await menuFocusState();
+    if (!movedFocus.focusedTest || movedFocus.focusedTest === openAtActive.activeTest) {
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForTimeout(250);
+      movedFocus = await menuFocusState();
+    }
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(400);
+    const reopenedFocus = await menuFocusState();
+    check('BƯỚC 1 Mục 3: đóng rồi mở lại menu bằng phím vẫn ở vị trí gần nhất (không reset về đầu)',
+      !!movedFocus.focusedTest && reopenedFocus.focusedTest === movedFocus.focusedTest &&
+      reopenedFocus.focusedId !== 'settings-btn',
+      `moved=${movedFocus.focusedTest || movedFocus.focusedNav}, ` +
+      `reopened=${reopenedFocus.focusedTest || reopenedFocus.focusedNav}`);
+
+    // 390×844: menu overlay toàn màn hình vẫn phải bắt đầu đúng bài đang mở.
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(300);
+    // Bấm lại đúng bài đang mở = đưa "vị trí gần nhất" về ô active một cách xác định.
+    await page.evaluate(() => document.querySelector('[data-test="near-vision-logmar"]').click());
+    await page.waitForTimeout(400);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await hideMenuAndBlur();
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(400);
+    const open390 = await menuFocusState();
+    check('BƯỚC 1 Mục 3 @390×844: mở menu bằng phím ~ vẫn bắt đầu tại bài đang mở',
+      open390.activeTest === 'near-vision-logmar' &&
+      open390.focusedTest === open390.activeTest &&
+      open390.focusedId !== 'settings-btn',
+      `active=${open390.activeTest}, focusId=${open390.focusedId}, focusTest=${open390.focusedTest}`);
+    await page.keyboard.press('Backquote');
+    await page.waitForTimeout(300);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
+
     const boot = await page.evaluate(() => ({
       title: document.title,
       menuItems: document.querySelectorAll('.menu-item').length,

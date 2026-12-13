@@ -11,6 +11,12 @@
  *      5 phút; cờ window.__pwaReady.
  *   2. Khóa Back/Forward: history lock + chặn nút chuột 4/5 + chặn vuốt mép.
  *
+ * Chống kẹt cập nhật: "kiosk bận" chỉ tính phiên khám THẬT đang dùng. Phiên
+ * khám ẩn danh hoặc phiên cũ/quá hạn (khôi phục từ localStorage, mở máy nhiều
+ * ngày) không chặn cập nhật vô hạn — chính sách nằm ở js/pwa_update_policy.js
+ * (có unit test). Phiên thật vẫn tuyệt đối không bị reload cắt ngang; chỉ hiện
+ * banner nhắc định kỳ để bác sĩ tự tải lại ở điểm an toàn.
+ *
  * Không chứa logic đo/chấm điểm, schema EMR, optotype hay Remote.
  */
 
@@ -23,6 +29,7 @@
     const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 phút khi tab đang mở
     const IDLE_BEFORE_AUTO_RELOAD_MS = 60000;        // kiosk rảnh 60s mới tự cập nhật
     const RELOAD_LOOP_GUARD_MS = 5 * 60 * 1000;      // không tự reload quá 1 lần/5 phút
+    const UPDATE_REMINDER_INTERVAL_MS = 10 * 60 * 1000; // nhắc lại khi phiên khám thật đang mở
 
     // [FIX "LOAD 2 LẦN"] Page CHỈ reload khi CÓ CỜ CẤP PHÉP: người dùng bấm
     // Update Toast, hoặc kiosk đã rảnh đủ 60 giây / vừa kết thúc phiên khám và
@@ -35,7 +42,25 @@
     let __pwaReadyAnnounced = false;
     let __pwaIdleWatcher = null;
     let __pwaIdleSince = 0;
+    let __pwaReminderWatcher = null;
     const __pwaWatchedWorkers = new WeakSet();
+
+    /**
+     * Phiên khám hiện tại có phải "phiên thật đang dùng" không.
+     * Fail-safe: thiếu module chính sách hoặc lỗi bất ngờ → coi như ĐANG KHÁM
+     * (không tự reload), thà kẹt còn hơn cắt ngang phiên đo.
+     */
+    function examBlocksUpdate() {
+        const exam = window.__currentExam;
+        if (!exam) return false;
+        try {
+            const policy = window.PwaUpdatePolicy;
+            if (policy && typeof policy.shouldBlockAutoUpdate === 'function') {
+                return !!policy.shouldBlockAutoUpdate(exam);
+            }
+        } catch (err) { /* rơi xuống fail-safe bên dưới */ }
+        return true;
+    }
 
     // --- Toast helper: delegate về showGlobalToast DUY NHẤT ---
     function showPwaToast(message, options = {}) {
@@ -89,7 +114,8 @@
     }
 
     function isKioskBusy() {
-        if (window.__currentExam != null) return true;
+        // Chỉ phiên khám THẬT đang dùng mới chặn; phiên ẩn danh/quá hạn coi như rảnh.
+        if (examBlocksUpdate()) return true;
         if (window.currentTherapy != null) return true;
         if (hasOpenModal()) return true;
         if (outboxWriteInFlight()) return true;
@@ -155,6 +181,35 @@
         }, 5000);
     }
 
+    function stopUpdateReminder() {
+        if (__pwaReminderWatcher) {
+            clearInterval(__pwaReminderWatcher);
+            __pwaReminderWatcher = null;
+        }
+    }
+
+    /**
+     * Banner nhắc định kỳ khi bản mới đang chờ nhưng phiên khám thật đang mở.
+     * Tự cập nhật khi rảnh vẫn do idle watcher lo; nhắc để tình trạng "kẹt"
+     * không im lặng: bác sĩ chủ động tải lại ở điểm an toàn (hết một bài đo).
+     */
+    function startUpdateReminder() {
+        if (__pwaReminderWatcher) return;
+        __pwaReminderWatcher = setInterval(() => {
+            if (!__pwaPendingWorker) {
+                stopUpdateReminder();
+                return;
+            }
+            if (reloadedRecently()) return;
+            if (!examBlocksUpdate()) return;
+            showPwaToast('Có phiên bản mới — kết thúc phiên khám rồi bấm Tải lại', {
+                duration: 8000,
+                actionText: 'Tải lại',
+                onAction: () => { postSkipWaiting('user'); },
+            });
+        }, UPDATE_REMINDER_INTERVAL_MS);
+    }
+
     function onNewWorker(worker) {
         if (!worker) return;
         if (__pwaPendingWorker !== worker) {
@@ -162,6 +217,7 @@
             __pwaUpdateToastShown = false;
         }
         startIdleWatcher();
+        startUpdateReminder();
 
         if (__pwaUpdateToastShown) return;
         __pwaUpdateToastShown = true;

@@ -51,6 +51,11 @@ function setupSidebar(deps) {
       const testId = el.dataset.test;
       if (!testId) return;
 
+      // Ghi nhớ vị trí menu gần nhất: lần mở menu bằng bàn phím kế tiếp phải
+      // bắt đầu tại đây thay vì nhảy về nút đầu tiên (bánh răng Cài đặt).
+      const clickedIndex = getMenuItems().indexOf(el);
+      if (clickedIndex !== -1) menuFocusIndex = clickedIndex;
+
       // Clicking the currently active test: just close the menu to reveal
       // the running test without resetting its progress.
       if (testId === getState().currentTest) {
@@ -152,6 +157,62 @@ function setupSidebar(deps) {
   const getMenuItems = () => Array.from(
     document.querySelectorAll('.menu-item, .module-card, .nav-btn, [data-nav]')
   );
+
+  /** Phần tử menu thực sự đang hiển thị (workspace khác bị display:none). */
+  function isMenuItemVisible(el) {
+    if (!el || !el.isConnected || el.offsetParent === null) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  }
+
+  /**
+   * Chỉ số khởi đầu khi mở menu bằng bàn phím / nút chuột phụ / phím ~.
+   *
+   * Trước đây mọi lần mở đều đặt menuFocusIndex = 0, mà getMenuItems() xếp
+   * .nav-btn của #sidebar-header TRƯỚC .menu-item → mũi tên luôn bắt đầu ở
+   * bánh răng "Cài đặt" dù bác sĩ đang mở ETDRS. Nay ưu tiên:
+   *   1. ô đang có focus (nếu nằm trong danh sách),
+   *   2. vị trí điều hướng gần nhất (menuFocusIndex — còn hiển thị),
+   *   3. ô đang sáng .menu-focus còn sót lại,
+   *   4. bài đang mở (.menu-item.active),
+   *   5. ô bảng thị lực / module huấn luyện đầu tiên đang hiển thị,
+   *   6. ô hiển thị đầu tiên.
+   */
+  function resolveMenuStartIndex(items) {
+    if (!items || items.length === 0) return -1;
+
+    const activeEl = document.activeElement;
+    const activeElIndex = activeEl ? items.indexOf(activeEl) : -1;
+    if (activeElIndex !== -1 && isMenuItemVisible(items[activeElIndex])) {
+      return activeElIndex;
+    }
+
+    if (menuFocusIndex >= 0 && menuFocusIndex < items.length
+      && isMenuItemVisible(items[menuFocusIndex])) {
+      return menuFocusIndex;
+    }
+
+    const lastFocusedIndex = items.findIndex(
+      (el) => el.classList.contains('menu-focus') && isMenuItemVisible(el)
+    );
+    if (lastFocusedIndex !== -1) return lastFocusedIndex;
+
+    const openTestIndex = items.findIndex(
+      (el) => el.classList.contains('menu-item')
+        && el.classList.contains('active')
+        && isMenuItemVisible(el)
+    );
+    if (openTestIndex !== -1) return openTestIndex;
+
+    const firstChartIndex = items.findIndex(
+      (el) => (el.classList.contains('menu-item') || el.classList.contains('module-card'))
+        && isMenuItemVisible(el)
+    );
+    if (firstChartIndex !== -1) return firstChartIndex;
+
+    const firstVisibleIndex = items.findIndex(isMenuItemVisible);
+    return firstVisibleIndex !== -1 ? firstVisibleIndex : 0;
+  }
 
   function updateMenuFocus() {
     // Guard Clause: nếu có Modal đang mở (exam-modal hiển thị hoặc nội dung modal
@@ -807,7 +868,7 @@ function setupSidebar(deps) {
       e.preventDefault();
       toggleSidebar();
       if (isMenuVisible()) {
-        menuFocusIndex = 0;
+        menuFocusIndex = resolveMenuStartIndex(getMenuItems());
         updateMenuFocus();
       }
       return;
@@ -853,7 +914,7 @@ function setupSidebar(deps) {
       if (e.key === 'Tab') {
         e.preventDefault();
         if (menuFocusIndex === -1) {
-          menuFocusIndex = 0;
+          menuFocusIndex = resolveMenuStartIndex(items);
           updateMenuFocus();
           return;
         }
@@ -872,9 +933,9 @@ function setupSidebar(deps) {
 
       if (direction) {
         e.preventDefault();
-        // If nothing is focused yet, start at the first element
+        // If nothing is focused yet, start at the active/nearest item
         if (menuFocusIndex === -1) {
-          menuFocusIndex = 0;
+          menuFocusIndex = resolveMenuStartIndex(items);
           updateMenuFocus();
           return;
         }
@@ -894,7 +955,7 @@ function setupSidebar(deps) {
       e.preventDefault();
       toggleSidebar();
       if (isMenuVisible()) {
-        menuFocusIndex = 0;
+        menuFocusIndex = resolveMenuStartIndex(getMenuItems());
         updateMenuFocus();
       }
     }
@@ -913,7 +974,7 @@ function setupSidebar(deps) {
       e.preventDefault();
       toggleSidebar();
       if (isMenuVisible()) {
-        menuFocusIndex = 0;
+        menuFocusIndex = resolveMenuStartIndex(getMenuItems());
         updateMenuFocus();
       }
     }

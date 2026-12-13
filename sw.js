@@ -1,4 +1,4 @@
-// SW_BUILD: 061dd2ba9cec
+// SW_BUILD: ac17533b9276
 /* sw.js — Service Worker cho PWA Vision EMR (plan PWA offline §1.3)
  *
  * 4 cache bucket độc lập:
@@ -9,8 +9,9 @@
  *   - VENDOR_CACHE        Thư viện nội bộ /js/vendor/ (bất biến).
  *
  * Chiến lược: App Shell Cache-First (không trộn 2 phiên bản), navigation trả
- * cache trong 0 ms, asset Cache-First, install nguyên tử (lỗi 1 file critical
- * → hủy install, giữ nguyên SW + cache bản cũ đang chạy ổn định trên kiosk).
+ * cache trong 0 ms, asset Cache-First, install nguyên tử (sau khi thử lại có
+ * backoff, lỗi 1 file critical → hủy install, giữ nguyên SW + cache bản cũ
+ * đang chạy ổn định trên kiosk).
  *
  * Dữ liệu EMR nằm ở localStorage/IndexedDB — SW tuyệt đối không cache API
  * Firestore (xem danh sách bypass bên dưới).
@@ -32,6 +33,18 @@ const PRECACHE_VENDOR = self.PRECACHE_VENDOR || [];
 
 const OFFLINE_URL = '/offline.html';
 const NAV_TIMEOUT_MS = 4000;
+
+/* Precache chịu mạng chập chờn (kiosk AOpen):
+ *  - mỗi file có timeout riêng để một request treo không giữ install vô hạn;
+ *  - thử lại có backoff trước khi kết luận file critical hỏng;
+ *  - giới hạn request song song để không dội hàng trăm request lên đường
+ *    truyền yếu (nguyên nhân hỏng lẻ tẻ trước đây);
+ *  - ngân sách thời gian cho cả install: quá hạn → hủy, giữ nguyên bản cũ. */
+const PRECACHE_MAX_ATTEMPTS = 3;          // 1 lần gốc + 2 lần thử lại
+const PRECACHE_BACKOFF_MS = 400;          // 400ms → 800ms giữa các lần thử
+const PRECACHE_FETCH_TIMEOUT_MS = 20000;  // 1 file không được treo quá 20s
+const PRECACHE_CONCURRENCY = 10;          // số request song song tối đa
+const PRECACHE_BUDGET_MS = 3 * 60 * 1000; // toàn bộ install tối đa 3 phút
 
 /* Host API động: SW phải để trình duyệt/SDK tự xử lý (kể cả lỗi mạng),
  * tránh respondWith() trả undefined làm nhiễu cơ chế retry của Firestore. */
@@ -64,19 +77,59 @@ function isLanHost(hostname) {
   return false;
 }
 
-/** Fetch bỏ qua HTTP cache của trình duyệt/CDN — luôn lấy bản mới trên server. */
+/** Fetch bỏ qua HTTP cache của trình duyệt/CDN — luôn lấy bản mới trên server.
+ *  Có timeout: mạng chập chờn không được giữ install treo vô hạn. */
 async function fetchReload(url) {
-  const response = await fetch(new Request(url, { cache: 'reload', credentials: 'same-origin' }));
-  if (!response || !response.ok) {
-    const status = response ? `HTTP ${response.status}` : 'không có response';
-    throw new Error(`Precache thất bại: ${url} (${status})`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PRECACHE_FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(new Request(url, {
+      cache: 'reload',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    }));
+    if (!response || !response.ok) {
+      const status = response ? `HTTP ${response.status}` : 'không có response';
+      throw new Error(`Precache thất bại: ${url} (${status})`);
+    }
+    return response;
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      throw new Error(`Precache quá hạn ${PRECACHE_FETCH_TIMEOUT_MS}ms: ${url}`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  return response;
 }
 
-/** File Critical: luôn tải lại và lưu; lỗi → throw để hủy install. */
+function waitForRetry(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Thử lại có backoff trước khi coi file critical là hỏng thật. */
+async function fetchReloadWithRetry(url) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= PRECACHE_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      return await fetchReload(url);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= PRECACHE_MAX_ATTEMPTS) break;
+      await waitForRetry(PRECACHE_BACKOFF_MS * (2 ** (attempt - 1)));
+    }
+  }
+  const reason = lastError && lastError.message ? lastError.message : String(lastError);
+  const error = new Error(
+    `Precache thất bại sau ${PRECACHE_MAX_ATTEMPTS} lần thử: ${url} (${reason})`
+  );
+  error.cause = lastError;
+  throw error;
+}
+
+/** File Critical: tải lại (có retry) và lưu; hết lượt thử → throw để hủy install. */
 async function precacheRequired(cache, url) {
-  const response = await fetchReload(url);
+  const response = await fetchReloadWithRetry(url);
   await cache.put(url, response);
 }
 
@@ -85,32 +138,77 @@ async function precacheIfMissing(cache, url) {
   const key = new Request(url);
   const hit = await cache.match(key, { ignoreSearch: true });
   if (hit) return;
-  const response = await fetchReload(url);
+  const response = await fetchReloadWithRetry(url);
   await cache.put(key, response);
 }
 
+/**
+ * Chạy tác vụ precache với giới hạn song song + dừng sớm khi lỗi/ quá ngân sách.
+ * Chờ TẤT CẢ runner kết thúc trước khi throw để không còn cache.put() nào
+ * đang bay khi installAtomic() xóa cache dở dang (giữ tính nguyên tử).
+ */
+async function precacheAll(urls, worker, budget) {
+  if (!urls || urls.length === 0) return;
+
+  const stopAt = budget && budget.stopAt ? budget.stopAt : Infinity;
+  let cursor = 0;
+  let firstError = null;
+  const runners = [];
+  const runnerCount = Math.min(PRECACHE_CONCURRENCY, urls.length);
+
+  for (let i = 0; i < runnerCount; i += 1) {
+    runners.push((async () => {
+      while (!firstError && cursor < urls.length) {
+        if (Date.now() > stopAt) {
+          firstError = new Error('Precache vượt ngân sách thời gian — hủy install, giữ bản cũ');
+          return;
+        }
+        const url = urls[cursor];
+        cursor += 1;
+        try {
+          await worker(url);
+        } catch (error) {
+          if (!firstError) firstError = error;
+        }
+      }
+    })());
+  }
+
+  await Promise.all(runners);
+  if (firstError) throw firstError;
+}
+
 async function installAtomic() {
+  const budget = { stopAt: Date.now() + PRECACHE_BUDGET_MS };
+  /* Ghi nhận cache này có sẵn từ release trước hay không — quyết định việc xóa
+   * khi install hỏng (xem catch bên dưới). */
+  const appCacheExisted = await caches.has(APP_CACHE);
   const appCache = await caches.open(APP_CACHE);
   try {
     /* Nhóm Critical 1 — App Shell (trừ /docs/ là tài liệu phụ). */
     const shellCritical = PRECACHE_APP_SHELL.filter((url) => !url.startsWith('/docs/'));
-    await Promise.all(shellCritical.map((url) => precacheRequired(appCache, url)));
+    await precacheAll(shellCritical, (url) => precacheRequired(appCache, url), budget);
 
     /* Nhóm Critical 2 — Vendor lõi (same-origin, không CDN). */
     const vendorCache = await caches.open(VENDOR_CACHE);
-    await Promise.all(PRECACHE_VENDOR.map((url) => precacheRequired(vendorCache, url)));
+    await precacheAll(PRECACHE_VENDOR, (url) => precacheRequired(vendorCache, url), budget);
 
     /* Nhóm Critical 3 — Optotype SVG + icons (chỉ tải file còn thiếu). */
     const staticCache = await caches.open(STATIC_ASSET_CACHE);
-    await Promise.all(PRECACHE_STATIC_ASSETS.map((url) => precacheIfMissing(staticCache, url)));
+    await precacheAll(PRECACHE_STATIC_ASSETS, (url) => precacheIfMissing(staticCache, url), budget);
 
     /* Bộ đĩa Ishihara — bucket riêng, cũng chỉ tải file còn thiếu. */
     const ishiharaCache = await caches.open(ISHIHARA_ASSET_CACHE);
-    await Promise.all(PRECACHE_ISHIHARA.map((url) => precacheIfMissing(ishiharaCache, url)));
+    await precacheAll(PRECACHE_ISHIHARA, (url) => precacheIfMissing(ishiharaCache, url), budget);
   } catch (error) {
-    /* Atomic: bất kỳ file critical nào lỗi → xóa cache dở dang rồi hủy install.
-     * Kiosk giữ nguyên 100% SW + cache phiên bản cũ. */
-    await caches.delete(APP_CACHE);
+    /* Atomic: file critical lỗi sau khi đã thử lại → xóa cache dở dang rồi hủy
+     * install. Kiosk giữ nguyên 100% SW + cache phiên bản cũ.
+     * CHỈ xóa khi APP_CACHE do lần cài này tạo: nếu tên trùng cache đang được
+     * SW cũ phục vụ (ví dụ chỉ sw.js đổi byte, nội dung shell y nguyên) thì
+     * xóa đi sẽ làm kiosk mất luôn khả năng offline hiện tại. */
+    if (!appCacheExisted) {
+      await caches.delete(APP_CACHE);
+    }
     throw error;
   }
 
