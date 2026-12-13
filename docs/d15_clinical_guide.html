@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hướng dẫn lâm sàng Farnsworth–Munsell D-15</title>
+    <link rel="stylesheet" href="css/docs.css">
+    <style>
+        .d15g .lead {
+            font-size: 15.5px;
+            color: var(--doc-text-soft);
+        }
+        .d15g h3 {
+            font-size: 16.5px;
+            margin: 26px 0 8px;
+            color: var(--doc-text);
+        }
+        .d15g .callout {
+            border-radius: 8px;
+            padding: 14px 18px;
+            margin: 16px 0;
+            border-left: 4px solid var(--doc-accent);
+            background: var(--doc-accent-soft);
+        }
+        .d15g .callout p:last-child { margin-bottom: 0; }
+        .d15g .callout-amber {
+            border-left-color: #d97706;
+            background: #fffbeb;
+        }
+        .d15g .callout-red {
+            border-left-color: #dc2626;
+            background: #fef2f2;
+        }
+        .d15g .callout-slate {
+            border-left-color: #475569;
+            background: #f1f5f9;
+        }
+        .d15g .table-wrap {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            margin: 14px 0;
+            border: 1px solid var(--doc-border);
+            border-radius: 8px;
+        }
+        .d15g table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13.5px;
+            min-width: 0;
+        }
+        .d15g thead th {
+            background: #eef2ff;
+            text-align: left;
+            font-weight: 700;
+            color: var(--doc-text);
+        }
+        .d15g th,
+        .d15g td {
+            padding: 9px 11px;
+            border-bottom: 1px solid var(--doc-border);
+            vertical-align: top;
+            overflow-wrap: break-word;
+        }
+        .d15g code { overflow-wrap: anywhere; }
+        .d15g th:first-child,
+        .d15g td:first-child { min-width: 72px; }
+        .d15g tbody tr:nth-child(even) { background: #fafbfc; }
+        .d15g tbody tr:last-child td { border-bottom: 0; }
+        .d15g .seq {
+            display: block;
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+            font-size: 12.5px;
+            line-height: 1.7;
+            background: #f1f5f9;
+            border: 1px solid var(--doc-border);
+            border-radius: 6px;
+            padding: 8px 10px;
+            margin: 6px 0 10px;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            color: var(--doc-text);
+        }
+        .d15g .case {
+            border: 1px solid var(--doc-border);
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin: 20px 0;
+            background: #fbfdff;
+        }
+        .d15g .case > h3 { margin-top: 0; }
+        .d15g .case-tag {
+            display: inline-block;
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #1d4ed8;
+            background: #dbeafe;
+            border-radius: 4px;
+            padding: 3px 8px;
+            margin-bottom: 8px;
+        }
+        .d15g .note {
+            font-size: 13px;
+            color: var(--doc-text-muted);
+        }
+        .d15g .back-link { margin-top: 4px; }
+        .d15g .toc {
+            background: #f8fafc;
+            border: 1px solid var(--doc-border);
+            border-radius: 8px;
+            padding: 14px 18px 12px;
+            margin: 18px 0 26px;
+        }
+        .d15g .toc ol { margin: 6px 0 0; }
+        .d15g .toc li { margin-bottom: 3px; }
+        @media (max-width: 640px) {
+            .d15g .case { padding: 14px; }
+            .d15g table { font-size: 12.5px; }
+            .d15g th, .d15g td { padding: 7px 8px; }
+            .d15g .seq { font-size: 11.5px; }
+        }
+    </style>
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content d15g">
+
+        <header class="doc-header">
+            <span class="badge" style="background:#eff6ff;color:#2563eb;">Sắc giác lâm sàng</span>
+            <h1>Hướng dẫn lâm sàng Farnsworth–Munsell D-15</h1>
+            <p class="docs-subtitle">
+                Chỉ định – quy trình đo – chấm điểm – diễn giải – ghi hồ sơ,
+                bám sát hành vi thực tế của module D-15 (v2.2) trong ứng dụng.
+            </p>
+            <a class="back-link" href="index.html">← Trung tâm Tài liệu</a>
+        </header>
+
+        <div class="callout callout-slate">
+            <p>
+                <strong>Phân vai hai trang:</strong> trang này là <strong>hướng dẫn thực hành lâm sàng</strong>
+                cho bác sĩ nhãn khoa và kỹ thuật viên (KTV): chỉ định, khẩu lệnh, đọc kết quả, xử trí bẫy
+                và ghi hồ sơ. Dữ liệu màu, quy trình Gate-0 (Bradford C→D65, ΔE2000) và các con số xác minh
+                màu được trình bày ở trang kỹ thuật
+                <a href="d15_color_vision.html">Sắc giác D-15 (Farnsworth–Munsell) — Đánh giá trục</a>.
+            </p>
+            <p>
+                Trang kỹ thuật cũng là nơi tra cứu nhanh thao tác màn hình; nội dung chuyên môn sâu về
+                màu sắc <strong>không lặp lại</strong> ở đây.
+            </p>
+        </div>
+
+        <div class="callout callout-amber">
+            <p>
+                <strong>Miễn trừ y khoa:</strong> D-15 trên màn hình là công cụ <strong>hỗ trợ sàng lọc và
+                theo dõi lâm sàng</strong>. Kết quả <strong>không thay thế</strong> bộ nắp D-15 in chuẩn dưới
+                nguồn sáng chuẩn hóa, <strong>không thay thế</strong> anomaloscope Nagel hay
+                Farnsworth–Munsell 100-Hue, và <strong>không dùng làm căn cứ pháp lý duy nhất</strong> cho
+                giám định nghề nghiệp (hàng không, hàng hải, lái xe, lực lượng vũ trang). Mọi kết luận bất
+                thường cần được bác sĩ nhãn khoa xác nhận bằng phương pháp chuẩn.
+            </p>
+        </div>
+
+        <div class="toc">
+            <strong>Nội dung</strong>
+            <ol>
+                <li><a href="#m1">Mục đích, chỉ định và chống chỉ định</a></li>
+                <li><a href="#m2">Nguyên lý test</a></li>
+                <li><a href="#m3">Chuẩn bị và quy trình đo trên ứng dụng</a></li>
+                <li><a href="#m4">Chấm điểm và diễn giải</a></li>
+                <li><a href="#m5">Bẫy thường gặp tại phòng khám</a></li>
+                <li><a href="#m6">Ghi hồ sơ, xuất kết quả và in ấn</a></li>
+                <li><a href="#m7">Ba ca mô phỏng ẩn danh</a></li>
+                <li><a href="#m8">Tài liệu tham khảo</a></li>
+            </ol>
+        </div>
+
+        <!-- ================= 1 ================= -->
+        <h2 id="m1">1. Mục đích, chỉ định và chống chỉ định / giới hạn của D-15</h2>
+
+        <p class="lead">
+            Farnsworth–Munsell D-15 là nghiệm pháp <strong>sắp xếp màu</strong> gồm 15 nắp di động quanh
+            một nắp neo, được thiết kế để trả lời hai câu hỏi: <strong>(1)</strong> người đo có rối loạn sắc
+            giác đủ mức để làm sai lệch sắp xếp hay không, và <strong>(2)</strong> nếu có, rối loạn
+            <strong>định hướng theo trục nào</strong> (Protan / Deutan / Tritan). D-15 <em>không</em> đo
+            ngưỡng phân biệt màu, <em>không</em> định lượng mức độ nặng và <em>không</em> phân biệt
+            anomaly với anopia.
+        </p>
+
+        <h3>1.1. Vị trí của D-15 trong chuỗi sàng lọc sắc giác</h3>
+        <ul>
+            <li><strong>Ishihara (kiểu Ishihara trong ứng dụng):</strong> sàng lọc đầu tay cho rối loạn
+                <strong>Đỏ–Lục</strong>, độ nhạy cao, nhưng <strong>không phát hiện rối loạn Xanh–Vàng
+                (Tritan)</strong> và không phân định rõ trục L/M.</li>
+            <li><strong>HRR-Style:</strong> sàng lọc cả Đỏ–Lục và Xanh–Vàng, có mức gợi ý độ nặng, dùng
+                được ở trẻ nhỏ hơn vì chỉ cần nhận dạng hình học.</li>
+            <li><strong>D-15:</strong> <strong>không phải test sàng lọc đầu tay</strong>. Đây là bước
+                <strong>phân loại trục</strong> và <strong>đánh giá ảnh hưởng chức năng</strong> sau khi
+                đã có dấu hiệu bất thường, hoặc khi cần phát hiện rối loạn mắc phải / bất đối xứng hai mắt.</li>
+        </ul>
+
+        <h3>1.2. Chỉ định</h3>
+        <ol>
+            <li><strong>Sau sàng lọc bất thường:</strong> Ishihara bất thường hoặc ở giới hạn (có thể dùng
+                nút chuyển nhanh <em>“Mở D-15 đánh giá trục sắc giác →”</em> từ module Ishihara), hoặc
+                HRR-Style bất thường <strong>đối xứng hai mắt</strong> — nhằm xác định trục
+                <strong>Protan</strong> hay <strong>Deutan</strong> và mức ảnh hưởng lên sắp xếp màu.</li>
+            <li><strong>Nghi ngờ bệnh lý mắc phải:</strong> võng mạc, thần kinh thị giác, độc tính thuốc,
+                hoặc bệnh nhân than phiền phân biệt màu kém mà Ishihara vẫn bình thường. Khi đó
+                <strong>bắt buộc đo độc lập từng mắt (OD rồi OS)</strong> để tìm trục Tritan và bất đối xứng.</li>
+            <li><strong>Theo dõi dọc:</strong> tiến triển bệnh lý hoặc độc tính thuốc trên <strong>cùng
+                một thiết bị, cùng khoảng cách, cùng điều kiện ánh sáng</strong>; so sánh C-index và số
+                đường cắt lớn theo thời gian.</li>
+            <li><strong>Đánh giá chức năng:</strong> tư vấn nghề nghiệp, sinh hoạt, an toàn giao thông —
+                như một phần của bệnh án, không phải chứng nhận pháp lý.</li>
+        </ol>
+
+        <h3>1.3. Chống chỉ định tương đối và tình huống không phù hợp</h3>
+        <ul>
+            <li><strong>Thị lực nhìn gần quá kém</strong> để phân biệt nắp đường kính danh nghĩa 12 mm
+                (khoảng 1,4°–1,7° ở 40–50 cm). Nếu không phân giải được biên nắp, kết quả là nhiễu, không
+                phải rối loạn sắc giác.</li>
+            <li><strong>Đang đeo kính lọc màu / blue-cut / kính đổi màu / kính râm</strong> mà chưa tháo
+                được: xem mục 5.2 — <strong>yêu cầu tháo</strong>; nếu bắt buộc giữ, phải ghi chú và diễn
+                giải thận trọng.</li>
+            <li><strong>Trẻ chưa hiểu khái niệm “sắp xếp theo mức chuyển màu”</strong>: dùng HRR-Style
+                hoặc hoãn; D-15 không có ngưỡng tuổi cứng nhưng phụ thuộc khả năng hợp tác.</li>
+            <li><strong>Độ tin cậy hiển thị ở mức “Thấp”</strong> (zoom giữa chừng, hoặc vừa chưa hiệu
+                chuẩn thẻ vừa không đạt thang xám): không dùng để kết luận; khắc phục và đo lại.</li>
+            <li><strong>Môi trường không kiểm soát được</strong> (ánh nắng trực tiếp, màn hình TN/VA đổi
+                màu theo góc nhìn, phòng quá tối) — kết quả không có giá trị theo dõi.</li>
+        </ul>
+
+        <h3>1.4. Giới hạn cần nói rõ với người bệnh và đồng nghiệp</h3>
+        <ul>
+            <li><strong>Đạt D-15 không loại trừ rối loạn sắc giác nhẹ:</strong> anomalous trichromacy mức
+                nhẹ có thể vẫn sắp xếp đúng. Muốn sàng lọc Đỏ–Lục nhạy hơn, dùng Ishihara.</li>
+            <li><strong>D-15 không đo độ nặng:</strong> không có bậc nhẹ / trung bình / nặng trong thuật
+                toán. Muốn định lượng độ nặng, dùng FM 100-Hue; muốn phân biệt anomaly/anopia, dùng
+                anomaloscope Nagel.</li>
+            <li><strong>Không thay bộ nắp vật lý:</strong> màn hình phát xạ, gamut và gamma khác vật liệu
+                Munsell phản xạ dưới nguồn sáng chuẩn (xem mục 5.1 và trang kỹ thuật).</li>
+            <li><strong>Không dùng đơn độc cho giám định</strong> nghề nghiệp hay bồi thường — cần bộ test
+                chuẩn hóa và quy trình pháp lý riêng.</li>
+        </ul>
+
+        <!-- ================= 2 ================= -->
+        <h2 id="m2">2. Nguyên lý test (đủ để hiểu diễn giải)</h2>
+
+        <h3>2.1. Cấu trúc 16 nắp và việc loại bỏ manh mối độ sáng</h3>
+        <p>
+            Bộ D-15 gồm <strong>1 nắp neo P (Pilot)</strong> cố định và <strong>15 nắp di động</strong>
+            đánh số 1–15. Trong dữ liệu của ứng dụng (Vingrys &amp; King-Smith 1988, Appendix 2):
+        </p>
+        <ul>
+            <li>Nắp <strong>P</strong> mang ký hiệu Munsell <strong>10B 5/6</strong> (Value 5, Chroma 6).</li>
+            <li><strong>15 nắp 1–15</strong> có Munsell <strong>Value 5 / Chroma 4</strong>, chỉ khác nhau
+                về <strong>hue</strong> (5B, 10BG, 5BG, 10G, 5G, 10GY, 5GY, 5Y, 10YR, 2.5YR, 7.5R, 2.5R,
+                5RP, 10P, 5P).</li>
+            <li>Tất cả nắp có cùng độ sáng <strong>L* = 51,576</strong>, đặt trên nền xám
+                <strong>#777777 (L* = 50)</strong>. Việc giữ L* gần như hằng số loại bỏ manh mối độ sáng,
+                buộc người đo phải dựa vào <strong>sắc độ</strong>.</li>
+        </ul>
+        <p>
+            Người đo xếp 15 nắp thành chuỗi “chuyển màu mượt nhất” bắt đầu từ P. Nắp P chỉ có một nắp kề
+            đúng (nắp 1) và một nắp kề theo chiều ngược (nắp 15), nên chuỗi đúng là
+            <strong>P → 1 → 2 → … → 15</strong> hoặc <strong>P → 15 → 14 → … → 1</strong>.
+        </p>
+
+        <h3>2.2. Vì sao lỗi sắp xếp tạo ra “đường cắt” định hướng</h3>
+        <p>
+            Trên vòng màu, mỗi nắp là một điểm; thứ tự bệnh nhân xếp được nối thành các dây cung. Người
+            bình thường nối các điểm kề nhau, tạo biên tròn đều. Người khiếm khuyết sắc giác nhầm các nắp
+            nằm trên cùng một <strong>đường đồng nhất màu (confusion line)</strong> — các đường này cùng
+            hướng về điểm tụ theo trục nón bị mất/giảm chức năng, nên các dây cung lỗi trên vòng D-15
+            thường <strong>song song hoặc gần song song với trục đó</strong>. Hệ quả là chuỗi xuất hiện các
+            <strong>dây cung dài cắt ngang vòng</strong>:
+        </p>
+        <ul>
+            <li><strong>Trục Protan (nón L):</strong> dây cung nghiêng về phía góc dương.</li>
+            <li><strong>Trục Deutan (nón M):</strong> dây cung nghiêng về phía góc âm.</li>
+            <li><strong>Trục Tritan (nón S):</strong> dây cung gần như thẳng đứng (|góc| ≥ 70°).</li>
+        </ul>
+        <p>
+            Ứng dụng đo <strong>khoảng cách vòng</strong> giữa hai nắp kề trong chuỗi bệnh nhân xếp:
+            Δ<sub>cyc</sub> = 1 là bước hợp lệ, Δ<sub>cyc</sub> = 2 là lỗi nhỏ (một hoán vị kề),
+            <strong>Δ<sub>cyc</sub> ≥ 3 là “đường cắt lớn” (major crossing)</strong>. Cách đếm này độc lập
+            với hình học dây cung, nên chuỗi zích-zắc song song của người dichromat vẫn được ghi nhận đúng
+            dù <strong>không có giao điểm hình học</strong> (xem mục 4.1).
+        </p>
+
+        <div class="callout callout-slate">
+            <p>
+                <strong>Đảo ngược lành tính:</strong> chuỗi <strong>P → 15 → 14 → … → 1</strong> là một cách
+                xếp đúng theo chiều ngược, được thuật toán nhận diện bằng cờ
+                <code>is_reversed_normal</code> và <strong>không bị chấm oan</strong>. Đây là điểm khác biệt
+                quan trọng so với việc chỉ nhìn “thứ tự có tăng dần hay không”.
+            </p>
+        </div>
+
+        <p>
+            Chi tiết dữ liệu màu, phép chuyển đổi không gian màu và các sai số sau lượng tử hóa 8-bit:
+            xem <a href="d15_color_vision.html">trang kỹ thuật D-15</a>.
+        </p>
+
+        <!-- ================= 3 ================= -->
+        <h2 id="m3">3. Chuẩn bị và quy trình đo trên ứng dụng</h2>
+
+        <h3>3.1. Bốn khối tiền kiểm</h3>
+        <p>
+            Module D-15 dùng giao diện tiền kiểm 4 khối riêng (không dùng wizard của HRR). Trong lúc đo,
+            ứng dụng <strong>tạm tắt bộ lọc hiển thị nội bộ</strong> của <code>DisplayManager</code> trên
+            vùng làm bài, hiển thị badge thông báo, <strong>tạm dừng UniversalInput</strong> và theo dõi
+            thay đổi zoom qua <code>devicePixelRatio</code> + <code>visualViewport.scale</code>.
+        </p>
+        <ol>
+            <li>
+                <strong>Hiệu chuẩn kích thước:</strong> đặt thẻ chuẩn 85,60 × 53,98 mm lên màn hình và kéo
+                khung khớp viền thẻ. Nếu bỏ qua, ứng dụng dùng fallback <strong>3,78 px/mm</strong> và ghi
+                nhận <code>calibration_method: fallback</code>; điều này <strong>hạ độ tin cậy</strong>.
+                Chọn khoảng cách nhìn gần: preset <strong>40 cm / 50 cm</strong> hoặc tùy chỉnh
+                <strong>30–80 cm</strong> (mặc định 40 cm, hoặc lấy theo khoảng cách nhìn gần đang hoạt
+                động và kẹp trong 30–80 cm). Kích thước nắp hiển thị được kẹp trong <strong>44–74 px</strong>
+                để còn thao tác được; ở màn hình có mật độ điểm ảnh bất thường, kích thước vật lý có thể
+                lệch khỏi 12 mm — đây là lý do phải ghi lại <code>px_per_mm</code>.
+            </li>
+            <li>
+                <strong>Thang 8 bậc xám:</strong> tám ô xám có bước hẹp
+                <strong>L* = 44, 46, 48, 50, 52, 54, 56, 58</strong> (không phải “từ đen đến trắng”) trên
+                nền L* ≈ 50. Bấm <em>“Phân biệt rõ tất cả các bậc”</em> hoặc
+                <em>“Khó phân biệt / bị dính màu”</em>. Trạng thái này là điều kiện bắt buộc để bật nút
+                bắt đầu và là một thành phần của độ tin cậy.
+            </li>
+            <li>
+                <strong>Checklist môi trường 4 mục:</strong> (a) đã tắt Night Shift / Night Light /
+                True Tone / bộ lọc ánh sáng xanh / Dark Reader; (b) không có ánh nắng hoặc đèn chói phản
+                chiếu trực tiếp; (c) giữ nguyên khoảng cách và không zoom trình duyệt khi làm bài;
+                (d) đã xác nhận mắt khám và tình trạng kính. <strong>Phải tick đủ 4/4</strong>.
+            </li>
+            <li>
+                <strong>Mắt khám và tình trạng kính:</strong> chọn <code>OD</code> / <code>OS</code> /
+                <code>OU</code>; chọn <code>Không kính</code> / <code>Kính gọng</code> /
+                <code>Kính áp tròng</code>. Lưu ý: module D-15 <strong>chưa có mục “kính blue-cut” riêng</strong>
+                (khác HRR-Style) — trách nhiệm hỏi và loại trừ thuộc về KTV (mục 5.2).
+            </li>
+        </ol>
+        <p>
+            Nút <strong>“Bắt đầu làm bài” chỉ bật</strong> khi đã chọn trạng thái thang xám và tick đủ 4 ô
+            checklist. Hiệu chuẩn thẻ <em>không</em> chặn nút bắt đầu nhưng làm giảm độ tin cậy — vì vậy
+            trên thực hành, <strong>luôn hiệu chuẩn trước</strong>.
+        </p>
+
+        <h3>3.2. Thứ tự mắt: OD trước, OS sau</h3>
+        <p>
+            <strong>Khuyến nghị đo OD trước rồi OS</strong>, che mắt không đo bằng miếng che không tì đè
+            nhãn cầu. Sau khi hoàn tất OD, màn hình kết quả có nút
+            <strong>“Tiếp tục đo Mắt trái (OS)”</strong>: bấm vào sẽ tự xáo khay mới, giữ kết quả OD trong
+            phiên và khi OS xong sẽ hiện bảng <strong>So sánh OD vs OS</strong>.
+        </p>
+        <p>
+            <strong>Chỉ dùng OU khi sàng lọc định hướng nhanh, không nghi bệnh lý mắc phải.</strong>
+            Kết quả OU <strong>không tham gia</strong> bảng so sánh OD–OS và không thể hiện bất đối xứng.
+            Nếu bắt đầu bằng OS, sau khi có kết quả OS ứng dụng không hiện nút chuyển sang OD; muốn đo
+            OD phải thoát và mở lại module rồi chọn OD — vì vậy quy ước OD → OS giúp tránh sót mắt.
+        </p>
+
+        <h3>3.3. Khẩu lệnh và thao tác xếp nắp</h3>
+        <ul>
+            <li>Khay dưới chứa 15 nắp đã xáo bằng Fisher–Yates; <strong>nắp không hiển thị số</strong>
+                trong lúc làm. Số 1–15 chỉ là <strong>vị trí ô đích</strong>.</li>
+            <li>Khẩu lệnh mẫu: <em>“Hãy chọn mảnh màu giống nhất với mảnh liền trước, nối tiếp từ mảnh
+                neo P. Không nhìn số, không đoán theo tên màu.”</em> Không gợi ý vị trí, không đọc tên màu,
+                không so sánh với bảng mẫu.</li>
+            <li>Hai cách thao tác song song: <strong>kéo–thả</strong> (Pointer Events; kéo từ khay lên ô,
+                kéo hoán đổi hai ô, kéo trả về khay) và <strong>chạm-chọn</strong> (chọn nắp rồi chọn ô
+                đích; chọn nắp đã xếp rồi chọn nắp khác để hoán đổi). Với người cao tuổi, trẻ nhỏ hoặc màn
+                hình cảm ứng, <strong>ưu tiên chạm-chọn</strong>.</li>
+            <li>Có nút <strong>“Hoàn tác bước vừa xếp”</strong> (lưu tối đa khoảng 30 bước) và
+                <strong>“Xáo trộn khay”</strong>.</li>
+            <li>Nút <strong>“Hoàn tất bài test”</strong> chỉ bật khi đủ 15/15 ô.</li>
+        </ul>
+
+        <h3>3.4. Nút “Kiểm tra lại thứ tự” — cảnh báo bắt buộc</h3>
+        <div class="callout callout-red">
+            <p>
+                Khi đã đủ 15/15 ô, nút <strong>“Kiểm tra lại thứ tự”</strong> sẽ
+                <strong>viền đỏ các ô có bước chuyển lớn (Δ<sub>cyc</sub> ≥ 3)</strong>, viền cảnh báo nhẹ
+                hơn cho bước Δ<sub>cyc</sub> = 2, và báo số bước chuyển lớn / số hoán vị kề. Đây là công cụ
+                <strong>rà soát thao tác</strong>, <strong>không phải gợi ý đáp án</strong>.
+            </p>
+            <p>
+                <strong>KTV không được bấm hộ, không được hướng dẫn bệnh nhân “sửa chỗ viền đỏ”.</strong>
+                Nếu bệnh nhân sửa theo viền đỏ, bài test bị “làm sạch” một cách giả tạo và có thể
+                <strong>âm tính giả</strong>. Chỉ nên dùng khi nghi ngờ lỗi bấm nhầm (kéo trượt, chạm nhầm
+                ô), và nếu đã dùng thì ghi vào hồ sơ; khi cần kết quả sạch, <strong>đo lại một lượt không
+                dùng nút này</strong>.
+            </p>
+        </div>
+
+        <h3>3.5. Thời gian và thoát bài an toàn</h3>
+        <p>
+            Ứng dụng ghi nhận <code>duration_ms</code> tự động và <strong>không áp giới hạn thời gian
+            cứng</strong>. EyeWiki ghi nhận Panel D-15 thường hoàn tất trong khoảng <strong>3–5 phút</strong>;
+            trên thực hành, nên nhắc bệnh nhân <strong>không vội</strong> nhưng cũng không nhìn chằm chằm
+            quá lâu gây mỏi và thích nghi sắc độ. Khi đang xếp dở, phím <strong>Escape</strong> mở hộp thoại
+            xác nhận trước khi rời bài để tránh mất kết quả.
+        </p>
+
+        <h3>3.6. Điều chỉnh cho trẻ em, người cao tuổi và thị lực kém</h3>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nhóm</th>
+                        <th>Điểm cần điều chỉnh</th>
+                        <th>Lưu ý</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Trẻ em</strong></td>
+                        <td>Chỉ áp dụng khi trẻ hiểu khái niệm “giống nhất / chuyển màu dần”. Dùng
+                            chạm-chọn; cho trẻ làm thử 2–3 nắp ngoài bài nếu cần; giữ khẩu lệnh ngắn.</td>
+                        <td>Không có ngưỡng tuổi cứng trong tài liệu. Nếu trẻ chưa hiểu, chuyển sang
+                            <a href="hrr_color_vision.html">HRR-Style</a> (chỉ cần nhận dạng hình) hoặc hoãn.
+                            Kết quả chỉ dùng khi độ tin cậy đạt.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Người cao tuổi</strong></td>
+                        <td>Đảm bảo kính nhìn gần đúng tại 40–50 cm; ưu tiên chạm-chọn; cho nghỉ ngắn giữa
+                            hai mắt; kiểm tra thang xám kỹ trước khi bắt đầu.</td>
+                        <td>Đục/ngả vàng thể thủy tinh có thể gây lỗi hướng Xanh–Vàng (giống Tritan) —
+                            không quy kết bệnh lý thần kinh chỉ từ một lần đo.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Thị lực kém</strong></td>
+                        <td>Đưa khoảng cách về <strong>30 cm</strong> (nắp 12 mm ≈ 2,29°) để tăng kích
+                            thước góc; đảm bảo hiệu chỉnh khúc xạ nhìn gần; tăng thời gian, chia nhỏ lượt.</td>
+                        <td><strong>Không zoom trình duyệt</strong> để “nhìn cho rõ”: zoom làm cờ
+                            <code>zoom_changed_during_test</code> bật và hạ độ tin cậy xuống
+                            <strong>Thấp</strong>. Nếu vẫn không phân giải nắp, D-15 không phù hợp —
+                            ghi nhận và dùng phương pháp khác.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- ================= 4 ================= -->
+        <h2 id="m4">4. Chấm điểm và diễn giải</h2>
+
+        <p>
+            Toàn bộ chỉ số dưới đây do <code>scoreD15()</code> trả về và hiển thị trên màn hình kết quả.
+            Có <strong>hai họ chỉ số khác nhau</strong> cần phân biệt rõ: họ <strong>khoảng cách vòng</strong>
+            (step error, major crossings) và họ <strong>moment quán tính</strong> của Vingrys &amp;
+            King-Smith (C-index, S-index, Angle, TES). Chỉ số Bowman CCI là họ thứ ba (chênh lệch màu).
+        </p>
+
+        <h3>4.1. Bảng chỉ số</h3>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Chỉ số</th>
+                        <th>Ý nghĩa / cách tính trong ứng dụng</th>
+                        <th>Cách đọc</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Step error</strong><br><code>step_error_score</code></td>
+                        <td>Σ max(0, Δ<sub>cyc</sub> − 1) trên 15 cạnh của chuỗi. Δ<sub>cyc</sub> là khoảng
+                            cách vòng giữa hai nắp kề (P = 0, tối đa 8).</td>
+                        <td>0 = không có bước thừa. Càng lớn càng nhiều bước nhảy. <strong>Không phải
+                            TES</strong> và không có ngưỡng đạt/không đạt riêng.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Major crossings</strong><br><code>major_crossings_count</code></td>
+                        <td>Số cạnh có Δ<sub>cyc</sub> ≥ 3 (trường <code>major_jumps_count</code> bằng đúng
+                            giá trị này).</td>
+                        <td>Tiêu chí đường cắt lâm sàng. <strong>≥ 2 là ngưỡng bất thường</strong>; 0–1 vẫn
+                            có thể đạt.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Minor errors</strong><br><code>minor_errors</code></td>
+                        <td>Đếm theo cặp cạnh Δ<sub>cyc</sub> = 2, chia 2 — tức số hoán vị hai nắp liền kề.</td>
+                        <td>1 hoán vị kề đơn lẻ thường là lỗi thao tác, vẫn xếp loại bình thường.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Đảo ngược lành tính</strong><br><code>is_reversed_normal</code></td>
+                        <td>Đúng khi chuỗi là 15, 14, …, 1 (xếp đúng theo chiều ngược).</td>
+                        <td>Không tính lỗi; không được đọc là bất thường.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>C-index</strong><br><code>c_index</code></td>
+                        <td>Bán kính lớn của moment quán tính chia hằng số 9,234669 (bán kính của một xếp
+                            đúng hoàn hảo).</td>
+                        <td><strong>1,00 khi xếp đúng; ≥ 1,60 là bất thường.</strong> Phản ánh độ lớn lỗi
+                            sắp xếp theo màu, không phải “số lỗi”.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>S-index</strong><br><code>s_index</code></td>
+                        <td>Tỉ số bán kính lớn / bán kính nhỏ của cùng phân tích moment.</td>
+                        <td><strong>≈ 1,38 khi bình thường; ≥ 1,80 gợi ý lỗi có định hướng trục</strong>
+                            (chọn lọc theo một trục). S-index cao không đồng nghĩa nặng hơn.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Góc trục</strong><br><code>confusion_angle_deg</code></td>
+                        <td>Hướng trục chính, chuẩn hóa về [−90°, +90°) để tránh lỗi bọc góc 0°/180°.</td>
+                        <td>Chỉ <strong>được diễn giải khi kết quả đã bất thường</strong>. Dải áp dụng:
+                            Protan +1°…+18°; Deutan −20°…−1°; Tritan |α| ≥ 70°.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>TES</strong><br><code>tes</code></td>
+                        <td>√(bán kính lớn² + bán kính nhỏ²) — <em>tổng sai số theo moment</em>, nhân hệ số
+                            CIELUV của dữ liệu màu.</td>
+                        <td>Xếp đúng hoàn hảo ≈ 11,42. Tăng theo độ lệch chuỗi. <strong>Khác hoàn toàn
+                            step error</strong>: TES không phải tổng các bước thừa.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Bowman CCI</strong><br><code>cci</code></td>
+                        <td>Tổng chênh lệch màu ΔE*ab (CIE76, CIELAB dưới Illuminant C) của chuỗi bệnh
+                            nhân chia cho chuỗi chuẩn.</td>
+                        <td>1,00 = như chuỗi chuẩn; &gt; 1 = chuỗi “đắt màu” hơn. Phụ thuộc dữ liệu màu nên
+                            dùng để so sánh tương đối, không phải thang nặng.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Độ tập trung R</strong><br><code>axis_concentration_r</code></td>
+                        <td>Độ tập trung hướng của các vector lỗi Δ<sub>cyc</sub> ≥ 2, trọng số Euclid trên
+                            (u′, v′), dùng thống kê vòng 2θ.</td>
+                        <td><strong>Chỉ tin khi có ≥ 2 major crossings và R ≥ 0,55</strong>; dưới ngưỡng thì
+                            hiển thị ghi chú “chưa đủ major crossings để tin”.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Số giao điểm hình học</strong><br><code>crossing_count</code></td>
+                        <td>Đếm giao điểm giữa 15 dây cung trên vòng 16 mốc.</td>
+                        <td><strong>Chỉ là chỉ số kỹ thuật, không dùng để chấm Đạt/Không đạt.</strong> Chuỗi
+                            zích-zắc song song của dichromat có thể cho 0 giao điểm.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3>4.2. Năm kết quả phân loại và quy tắc</h3>
+        <ol>
+            <li>
+                <strong>Bình thường / lỗi nhẹ (<code>normal_or_mild</code>):</strong> khi
+                <strong>major crossings ≤ 1 VÀ C-index &lt; 1,60</strong>. Bao gồm xếp đúng, một hoán vị
+                kề, hoặc đảo ngược lành tính. <strong>Đạt D-15 không loại trừ rối loạn sắc giác nhẹ.</strong>
+            </li>
+            <li>
+                <strong>Bất thường:</strong> khi <strong>major crossings ≥ 2 HOẶC C-index ≥ 1,60</strong>.
+            </li>
+            <li>
+                <strong>Có định hướng trục:</strong> khi bất thường VÀ
+                (<strong>S-index ≥ 1,80</strong> HOẶC <strong>major crossings ≥ 2 và R ≥ 0,55</strong>).
+                Góc trục rơi vào dải nào thì gán:
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Trục</th><th>Dải góc (α)</th><th>Tâm</th><th>Gợi ý cơ chế</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>Protan</strong></td><td>+1° … +18°</td><td>+9°</td><td>Nón L (đỏ)</td></tr>
+                            <tr><td><strong>Deutan</strong></td><td>−20° … −1°</td><td>−9°</td><td>Nón M (lục)</td></tr>
+                            <tr><td><strong>Tritan</strong></td><td>|α| ≥ 70°</td><td>−87°</td><td>Nón S (xanh–vàng)</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </li>
+            <li>
+                <strong>Không đặc hiệu / hỗn hợp (<code>nonspecific_or_mixed</code>):</strong> khi bất
+                thường nhưng <strong>không đủ định hướng</strong> (S &lt; 1,80 và R không đạt), hoặc góc
+                rơi vào vùng xám <strong>−1°…+1°, +18°…+70°, −70°…−20°</strong>. Đây không phải “bình
+                thường”, mà là <strong>kết quả bất thường chưa quy được trục</strong>.
+            </li>
+            <li>
+                <strong>Góc chỉ có nghĩa khi bất thường:</strong> mắt bình thường vẫn có một giá trị góc
+                (ví dụ xếp đúng cho góc khoảng 62°). <strong>Không đọc góc của mắt bình thường như dấu hiệu
+                bệnh lý.</strong>
+            </li>
+        </ol>
+
+        <h3>4.3. Mức độ nặng: chỉ định tính, không có bảng mốc</h3>
+        <p>
+            Module D-15 <strong>không gắn nhãn nhẹ / trung bình / nặng</strong> và không có ngưỡng số cho
+            các bậc này. Nhận định độ nặng chỉ mang tính <strong>gợi ý</strong>:
+        </p>
+        <ul>
+            <li><strong>C-index càng cao</strong> và <strong>càng nhiều major crossings</strong> →
+                càng gợi ý ảnh hưởng chức năng nhiều hơn.</li>
+            <li><strong>Step error và TES tăng</strong> cùng chiều với độ lệch chuỗi, nhưng TES phụ thuộc
+                dữ liệu màu và hệ số chuyển đổi nên <strong>không dùng như thang lâm sàng</strong>.</li>
+            <li><strong>CCI tăng</strong> cho biết chuỗi “tốn chênh lệch màu” hơn chuỗi chuẩn, hữu ích khi
+                so sánh cùng một người theo thời gian.</li>
+            <li>D-15 là test <strong>phân loại</strong>: muốn định lượng độ nặng, dùng FM 100-Hue; muốn
+                phân biệt anomaly/anopia, dùng anomaloscope. <strong>Không suy độ nặng từ một chỉ số
+                duy nhất.</strong></li>
+        </ul>
+
+        <h3>4.4. Độ tin cậy hiển thị</h3>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Mức</th><th>Điều kiện theo <code>evaluateReliability()</code></th><th>Hệ quả</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Cao</strong></td><td>Đã hiệu chuẩn thẻ + thang xám đạt + đủ checklist
+                        + không đổi zoom trong lúc đo.</td><td>Được dùng để diễn giải và lưu hồ sơ.</td></tr>
+                    <tr><td><strong>Trung bình</strong></td><td>Thiếu một trong hai điều kiện: đã hiệu
+                        chuẩn thẻ, hoặc thang xám đạt (ví dụ chưa hiệu chuẩn thẻ nhưng thang xám đạt,
+                        hoặc đã hiệu chuẩn nhưng thang xám cảnh báo).</td>
+                        <td>Diễn giải thận trọng; nêu rõ điều kiện thiếu trong hồ sơ.</td></tr>
+                    <tr><td><strong>Thấp</strong></td><td>Đổi zoom giữa chừng, HOẶC vừa chưa hiệu chuẩn thẻ
+                        vừa không đạt thang xám.</td><td><strong>Không kết luận</strong>; khắc phục và đo lại.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Độ tin cậy hiển thị trên màn hình tiền kiểm chỉ là <strong>dự kiến</strong> (chưa tính zoom);
+            giá trị cuối cùng được tính khi bấm hoàn tất và có thể tụt xuống Thấp nếu người đo zoom giữa
+            chừng.
+        </p>
+
+        <h3>4.5. Bất đối xứng OD–OS: đọc đúng cờ cảnh báo</h3>
+        <p>
+            Khi đã có cả OD và OS, ứng dụng hiện bảng so sánh và bật cảnh báo bất đối xứng nếu xảy ra một
+            trong ba điều kiện:
+        </p>
+        <ul>
+            <li>Một mắt <strong>bình thường</strong>, mắt kia <strong>bất thường</strong>;</li>
+            <li>Cả hai bất thường nhưng <strong>khác loại trục</strong>;</li>
+            <li><strong>Lệch góc &gt; 20°</strong> sau khi chuẩn hóa chênh lệch về khoảng −90°…+90°.</li>
+        </ul>
+        <div class="callout callout-amber">
+            <p>
+                <strong>Cẩn trọng:</strong> điều kiện lệch góc &gt; 20° <strong>có thể bật ngay cả khi cả
+                hai mắt đều bình thường</strong>, vì góc của một chuỗi gần đúng/đảo ngược không mang ý
+                nghĩa trục bệnh lý. Trước khi kết luận bất đối xứng, <strong>phải nhìn
+                <code>classification</code> và C-index của từng mắt trước</strong>. Ví dụ định lượng ở
+                mục 7 (ca 3, biến thể đảo ngược lành tính): hai mắt đều “Bình thường / lỗi nhẹ” nhưng
+                chênh góc 30° vẫn làm bật cảnh báo.
+            </p>
+        </div>
+        <p>
+            Phân loại bẩm sinh thường <strong>đối xứng, ổn định</strong>; mắc phải thường
+            <strong>bất đối xứng, tiến triển</strong> (AAO EyeWiki). Khi cảnh báo bất đối xứng phù hợp với
+            phân loại, hướng đánh giá thêm gồm: RAPD, red desaturation, Amsler, soi đáy mắt, thị trường,
+            OCT (hoàng điểm và RNFL). Lưu ý <strong>kết quả OU không tham gia</strong> bảng so sánh này.
+        </p>
+
+        <h3>4.6. Câu diễn giải mẫu (dùng trong hồ sơ)</h3>
+        <div class="callout">
+            <p>
+                “D-15 mắt <strong>[OD/OS]</strong>, khoảng cách <strong>[…] cm</strong>, hiệu chỉnh
+                <strong>[…]</strong>, độ tin cậy <strong>[Cao/Trung bình/Thấp]</strong>:
+                phân loại <strong>[…]</strong>, C-index <strong>[…]</strong>, S-index <strong>[…]</strong>,
+                góc trục <strong>[…]°</strong>, <strong>[…]</strong> major crossings, step error
+                <strong>[…]</strong>. Diễn giải: <strong>[phù hợp bẩm sinh đối xứng / nghi mắc phải, cần
+                đánh giá thêm …]</strong>. Kết quả chỉ có giá trị hỗ trợ, cần đối chiếu lâm sàng.”
+            </p>
+        </div>
+
+        <!-- ================= 5 ================= -->
+        <h2 id="m5">5. Các bẫy thường gặp tại phòng khám và cách xử lý</h2>
+
+        <h3>5.1. Môi trường và màn hình chưa hiệu chuẩn</h3>
+        <p>
+            Ứng dụng chỉ vô hiệu hóa <strong>bộ lọc CSS nội bộ</strong> của <code>DisplayManager</code>
+            trên vùng làm bài; nó <strong>không đọc và không tắt được</strong> bộ lọc màu của hệ điều hành
+            (Windows Night Light, macOS Night Shift/True Tone, iOS/Android Eye Comfort, Dark Reader ở cấp
+            trình duyệt/hệ thống). Ánh sáng phòng chói, phản xạ trực tiếp lên mặt kính, hoặc tấm nền
+            TN/VA đổi màu theo góc nhìn đều có thể làm sai lệch sắc độ.
+        </p>
+        <p>
+            <strong>Xử lý:</strong> giữ màn hình vuông góc tầm mắt, độ sáng ổn định, không thay đổi giữa
+            chừng; kiểm tra thang 8 bậc xám trước khi đo; nếu thang xám “dính màu” hoặc khó phân biệt, xử
+            lý ánh sáng/góc nhìn rồi kiểm tra lại. Nếu không cải thiện, <strong>không tiếp tục</strong> và
+            ghi nhận lý do.
+        </p>
+
+        <h3>5.2. Kính đeo — đặc biệt kính blue-cut / kính đổi màu</h3>
+        <p>
+            Kính lọc dải sóng ngắn làm thay đổi phổ tới mắt, có thể làm sai lệch phán đoán các cặp
+            Xanh–Vàng và tạo lỗi hướng Tritan giả. Module D-15 chỉ có ba lựa chọn tình trạng kính
+            (<code>Không kính</code>, <code>Kính gọng</code>, <code>Kính áp tròng</code>) và
+            <strong>không tự hạ độ tin cậy</strong> khi bệnh nhân đeo kính blue-cut.
+        </p>
+        <div class="callout callout-amber">
+            <p>
+                <strong>Yêu cầu:</strong> khi đo sắc giác, <strong>bắt buộc tháo kính blue-cut / kính lọc
+                màu / kính đổi màu</strong>; cho bệnh nhân dùng <strong>kính tròng trắng</strong> hoặc
+                <strong>kính thử</strong> đúng số khúc xạ nhìn gần. Nếu bệnh nhân không thể tháo (ví dụ
+                kính áp tròng màu, kính đã dán phim), <strong>ghi rõ trong ghi chú hồ sơ</strong>
+                (<code>clinical_notes</code> mặc định để trống — bác sĩ phải tự ghi) và
+                <strong>diễn giải thận trọng</strong>, đặc biệt với kết quả Tritan hoặc không đặc hiệu.
+            </p>
+        </div>
+
+        <h3>5.3. Bẫy thao tác và hiểu nhầm quy trình</h3>
+        <ul>
+            <li><strong>Hiểu nhầm số 1–15:</strong> số là vị trí ô đích, không phải thứ tự cần xếp. Nhắc
+                lại bằng khẩu lệnh ngắn, không chỉ tay vào ô.</li>
+            <li><strong>Kéo trượt trên màn hình cảm ứng nhỏ:</strong> chuyển sang chạm-chọn; kiểm tra lại
+                các ô trống trước khi bấm hoàn tất.</li>
+            <li><strong>Zoom giữa chừng:</strong> cờ <code>zoom_changed_during_test</code> bật, độ tin cậy
+                xuống <strong>Thấp</strong>. Nhắc bệnh nhân không chạm hai ngón; nếu đã zoom, đo lại.</li>
+            <li><strong>Lạm dụng “Kiểm tra lại thứ tự”:</strong> xem cảnh báo mục 3.4. Không dùng viền đỏ
+                như đáp án; nếu nghi lỗi bấm nhầm, ghi nhận và đo lại sạch.</li>
+            <li><strong>Chuỗi hỗn loạn ở người thị lực tốt:</strong> hỏi lại cách hiểu, kiểm tra khả năng
+                phân giải nắp, rồi đo lặp một lượt trước khi kết luận “không đặc hiệu”.</li>
+        </ul>
+
+        <h3>5.4. Bẫy sinh lý: mỏi mắt, thích nghi sắc độ, thử quá lâu</h3>
+        <p>
+            Nhìn lâu vào các nắp có độ bão hòa trung bình trên nền xám gây <strong>thích nghi sắc
+            độ</strong> và giảm tập trung, rõ hơn khi chuyển sang mắt thứ hai hoặc ở người cao tuổi, trẻ
+            nhỏ. <strong>Xử lý:</strong> nghỉ ngắn 30–60 giây giữa OD và OS; đảm bảo kính nhìn gần đúng
+            tại 40–50 cm (tránh điều tiết quá mức ở người lão thị làm mờ biên nắp); không kéo dài bài test
+            quá mức cần thiết.
+        </p>
+
+        <!-- ================= 6 ================= -->
+        <h2 id="m6">6. Ghi hồ sơ, xuất kết quả và in ấn</h2>
+
+        <h3>6.1. Lưu vào hồ sơ EMR</h3>
+        <ul>
+            <li><strong>Điều kiện:</strong> phải đã mở phiên khám (<code>window.__currentExam</code>).
+                Nếu chưa, nút <em>“Lưu vào hồ sơ”</em> sẽ nhắc bấm <em>“Bắt đầu khám”</em> và
+                <strong>không lưu giả</strong>.</li>
+            <li><strong>Lưu riêng từng mắt:</strong> bấm lưu sau mỗi mắt; nút tự khóa cho mắt đã lưu để
+                chống lưu trùng.</li>
+            <li><strong>Nhánh dữ liệu riêng:</strong> sự kiện <code>visionTestCompleted</code> với
+                <code>test_type: 'Farnsworth D-15'</code>, <code>is_color_vision: true</code> đi vào
+                nhánh <code>color-vision-d15</code> (<code>gameName: 'Khám sắc giác D-15'</code>,
+                <code>category: 'diagnostic_color'</code>), <strong>tách khỏi Combo Nhược thị và Phần II
+                huấn luyện</strong>; Dashboard theo dõi C-index riêng.</li>
+            <li><strong><code>clinical_metrics</code> (hiển thị ở Phần I báo cáo/PDF):</strong> Mắt,
+                Phân loại, C-index, S-index, Đường cắt lớn, Góc trục (°), Lỗi bước, Độ tin cậy,
+                Tình trạng kính, Khoảng cách (cm), Lưu ý (miễn trừ).</li>
+            <li><strong><code>color_vision_payload</code> (đầy đủ):</strong> <code>session_id</code>,
+                <code>patient_id</code>, <code>clinician_id</code>, <code>recorded_at</code>,
+                <code>eye</code>, <code>correction_used</code>, <code>pretest_context</code>,
+                <code>d15_result</code> (toàn bộ chỉ số + <code>arranged_sequence</code>),
+                <code>screening_result: { performed: false }</code>, <code>clinical_notes</code>,
+                <code>disclaimer_acknowledged: true</code>; đồng bộ lên
+                <code>Patients/{patientId}/Sessions</code>.</li>
+        </ul>
+        <p>
+            <strong><code>clinical_notes</code> mặc định rỗng.</strong> Bác sĩ nên ghi thêm: lý do chỉ
+            định, tình trạng kính (đặc biệt nếu phải giữ kính lọc màu), mắt nào đo trước, có dùng nút
+            “Kiểm tra lại thứ tự” hay không, và các dấu hiệu lâm sàng liên quan (RAPD, red desaturation,
+            tổn thương đáy mắt).
+        </p>
+
+        <h3>6.2. Xuất SVG / PNG</h3>
+        <p>
+            Xuất 100% offline thành <code>d15-{eye}-{timestamp}.svg</code> (vector) hoặc
+            <code>.png</code> (render tối thiểu 2× độ phân giải). Ảnh xuất gồm tiêu đề, biểu đồ vòng 16
+            mốc <strong>giữ đúng trạng thái bật/tắt 3 trục tham chiếu</strong> tại thời điểm xuất, ba dòng
+            tóm tắt (<em>Mắt / Phân loại / Độ tin cậy; C-index / S-index / Angle / Major crossings;
+            Step error / TES / Bowman CCI</em>) và khối <strong>miễn trừ y khoa</strong>. Ảnh
+            <strong>đã ẩn danh</strong>: không in họ tên, số điện thoại hay mã định danh bệnh nhân —
+            an toàn khi đính kèm hoặc trao đổi chuyên môn.
+        </p>
+
+        <h3>6.3. In / PDF</h3>
+        <p>
+            Nút <em>“In / PDF”</em> in trực tiếp màn hình kết quả hiện tại, gồm cả khối So sánh OD vs OS
+            nếu đã đo đủ hai mắt và banner miễn trừ. Trước khi giao bản giấy, KTV cần kiểm tra bản in có
+            hiển thị rõ <strong>Độ tin cậy</strong> và <strong>Miễn trừ y khoa</strong>. Có thể in phiếu
+            khám tổng hợp toàn phiên từ hệ thống EMR (Phần I: Khám &amp; Chẩn đoán).
+        </p>
+
+        <!-- ================= 7 ================= -->
+        <h2 id="m7">7. Ba ca mô phỏng ẩn danh</h2>
+        <div class="callout callout-slate">
+            <p>
+                <strong>Cả ba ca đều là ca mô phỏng 100%</strong>, không lấy từ bệnh nhân thật. Chuỗi xếp
+                là các mẫu Farnsworth điển hình đang dùng trong bộ unit test của dự án; mọi chỉ số dưới
+                đây được tính bằng chính <code>scoreD15()</code> của module. Giả định chung: hiệu chuẩn
+                thẻ đạt, thang xám đạt, checklist 4/4, không zoom, khoảng cách 40 cm, không đeo kính lọc
+                màu → <strong>độ tin cậy Cao</strong>.
+            </p>
+        </div>
+
+        <div class="case">
+            <span class="case-tag">Ca 1 — mô phỏng</span>
+            <h3>Nam 22 tuổi, Ishihara bất thường, hai mắt đối xứng</h3>
+            <p>
+                Sàng lọc Ishihara bất thường ở cả hai mắt, không có triệu chứng thần kinh, thị lực và
+                đáy mắt bình thường. D-15 được chỉ định để định trục.
+            </p>
+            <p><strong>Chuỗi xếp (giống nhau ở OD và OS):</strong></p>
+            <span class="seq">1, 15, 2, 3, 14, 13, 4, 12, 5, 11, 6, 7, 10, 9, 8</span>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Chỉ số</th><th>OD</th><th>OS</th></tr></thead>
+                    <tbody>
+                        <tr><td>Phân loại</td><td>Deutan (lục)</td><td>Deutan (lục)</td></tr>
+                        <tr><td>C-index</td><td>3,86</td><td>3,86</td></tr>
+                        <tr><td>S-index</td><td>4,82</td><td>4,82</td></tr>
+                        <tr><td>Góc trục</td><td>−8,8°</td><td>−8,8°</td></tr>
+                        <tr><td>Major crossings</td><td>8</td><td>8</td></tr>
+                        <tr><td>Step error</td><td>37</td><td>37</td></tr>
+                        <tr><td>TES</td><td>36,37</td><td>36,37</td></tr>
+                        <tr><td>Bowman CCI</td><td>3,15</td><td>3,15</td></tr>
+                        <tr><td>Độ tập trung R</td><td>0,97 (tin được)</td><td>0,97 (tin được)</td></tr>
+                        <tr><td>Giao điểm hình học</td><td>0</td><td>0</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Diễn giải:</strong> bất thường có định hướng trục rõ, <strong>đối xứng hoàn toàn hai
+                mắt</strong>, phù hợp <strong>rối loạn sắc giác Đỏ–Lục bẩm sinh</strong> (Deutan). Góc
+                −8,8° nằm gọn trong dải Deutan (−20°…−1°); S-index 4,82 và R 0,97 xác nhận lỗi có định
+                hướng. C-index 3,86 và 8 major crossings <strong>gợi ý ảnh hưởng chức năng đáng kể</strong>,
+                nhưng <strong>không được quy thành bậc “nặng”</strong> vì D-15 không có thang nặng.</p>
+            <p><strong>Điểm cần nhớ:</strong> <code>crossing_count = 0</code> dù có 8 major crossings —
+                minh họa vì sao chỉ số giao điểm hình học <strong>không dùng để chấm</strong>. Cần phân
+                biệt anomaly/anopia thì chuyển anomaloscope Nagel; tư vấn nghề nghiệp dựa trên đánh giá
+                chức năng, không dựa riêng D-15.</p>
+        </div>
+
+        <div class="case">
+            <span class="case-tag">Ca 2 — mô phỏng</span>
+            <h3>Nữ 58 tuổi, giảm thị lực mắt trái, nghi bệnh lý mắc phải</h3>
+            <p>
+                Nhìn mờ mắt trái vài tuần, than phiền màu “nhạt” ở mắt trái. Đo D-15 độc lập từng mắt,
+                OD trước rồi OS.
+            </p>
+            <p><strong>OD — xếp đúng:</strong></p>
+            <span class="seq">1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15</span>
+            <p><strong>OS — chuỗi nghi Tritan:</strong></p>
+            <span class="seq">1, 2, 3, 4, 5, 6, 7, 15, 8, 14, 9, 13, 10, 11, 12</span>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Chỉ số</th><th>OD</th><th>OS</th></tr></thead>
+                    <tbody>
+                        <tr><td>Phân loại</td><td>Bình thường / lỗi nhẹ</td><td><strong>Tritan (xanh–vàng)</strong></td></tr>
+                        <tr><td>C-index</td><td>1,00</td><td>3,19</td></tr>
+                        <tr><td>S-index</td><td>1,38</td><td>5,29</td></tr>
+                        <tr><td>Góc trục</td><td>62,0°</td><td>−87,0°</td></tr>
+                        <tr><td>Major crossings</td><td>0</td><td>6</td></tr>
+                        <tr><td>Step error</td><td>0</td><td>27</td></tr>
+                        <tr><td>TES</td><td>11,42</td><td>30,02</td></tr>
+                        <tr><td>Bowman CCI</td><td>1,00</td><td>2,36</td></tr>
+                        <tr><td>Độ tập trung R</td><td>0 (không áp dụng)</td><td>0,96 (tin được)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Diễn giải:</strong> OD bình thường; OS bất thường có định hướng <strong>Tritan</strong>
+                (|α| = 87,0° ≥ 70°), S-index 5,29, R 0,96. Cảnh báo bất đối xứng bật vì
+                <strong>khác phân loại</strong> và <strong>lệch góc khoảng 31° (&gt; 20°)</strong>.
+                Bất thường Tritan <strong>một mắt</strong> ở người lớn <strong>rất gợi ý bệnh lý mắc
+                phải</strong> (quy luật Köllner: tổn thương võng mạc/hoàng điểm thường gây rối loạn
+                Xanh–Vàng; tổn thương thần kinh thị giác thường gây Đỏ–Lục) — nhưng D-15 không định khu
+                tổn thương.</p>
+            <p><strong>Chỉ định tiếp theo:</strong> RAPD, red desaturation, Amsler, soi đáy mắt, thị
+                trường, OCT hoàng điểm/RNFL; xem lại thuốc (ví dụ thuốc có thể gây độc võng mạc/thần kinh
+                thị giác) và bệnh nền. Lưu ý thể thủy tinh ngả vàng/đục cũng có thể tạo lỗi hướng
+                Xanh–Vàng — cần đối chiếu lâm sàng trước khi quy kết thần kinh.</p>
+        </div>
+
+        <div class="case">
+            <span class="case-tag">Ca 3 — mô phỏng</span>
+            <h3>Nam 34 tuổi, chuỗi không đặc hiệu và bẫy “đảo ngược lành tính”</h3>
+            <p>
+                Bệnh nhân hợp tác kém, làm bài nhanh, không có bệnh lý đáy mắt rõ. Chuỗi xếp không theo
+                một hướng trục nào.
+            </p>
+            <p><strong>Chuỗi xếp (một mắt):</strong></p>
+            <span class="seq">15, 11, 1, 14, 7, 6, 4, 9, 8, 12, 5, 2, 13, 10, 3</span>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Chỉ số</th><th>Giá trị</th><th>Cách đọc</th></tr></thead>
+                    <tbody>
+                        <tr><td>Phân loại</td><td><strong>Không đặc hiệu / hỗn hợp</strong></td><td>Bất thường nhưng chưa quy được trục</td></tr>
+                        <tr><td>C-index</td><td>3,91</td><td>Vượt ngưỡng 1,60</td></tr>
+                        <tr><td>S-index</td><td>1,72</td><td>&lt; 1,80 → không đủ định hướng</td></tr>
+                        <tr><td>Góc trục</td><td>20,3°</td><td>Rơi vào vùng xám 18°…70°</td></tr>
+                        <tr><td>Major crossings</td><td>11</td><td>Rất nhiều bước nhảy</td></tr>
+                        <tr><td>Step error</td><td>44</td><td>Chuỗi lệch nhiều</td></tr>
+                        <tr><td>Độ tập trung R</td><td>0,36</td><td>&lt; 0,55 → không tin hướng trục</td></tr>
+                        <tr><td>Bowman CCI</td><td>3,49</td><td>Chuỗi “tốn màu” hơn chuẩn</td></tr>
+                        <tr><td>Giao điểm hình học</td><td>25</td><td>Chỉ số kỹ thuật, không dùng chấm</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Diễn giải:</strong> kết quả <strong>bất thường</strong> nhưng <strong>không định
+                hướng</strong>: S &lt; 1,80, R &lt; 0,55, góc nằm ngoài cả ba dải. Trình tự xử trí:
+                (1) loại trừ lỗi hiểu yêu cầu/thao tác và kiểm tra độ tin cậy; (2) đo lặp một lượt sạch
+                (không dùng nút kiểm tra lại); (3) nếu vẫn hỗn hợp, cảnh giác <strong>bệnh lý mắc phải
+                tiến triển (rối loạn đa trục) hoặc giảm thị lực nặng</strong>, và chuyển đánh giá
+                chuyên khoa.</p>
+            <p><strong>Biến thể đối chứng — đảo ngược lành tính:</strong> nếu bệnh nhân xếp
+                <span class="seq" style="display:inline-block;margin:0;">15, 14, 13, …, 1</span>
+                thì thuật toán ghi <code>is_reversed_normal = true</code>, major crossings = 0, step error
+                = 0, C-index 1,35, góc 32,0° → <strong>“Bình thường / lỗi nhẹ” ở mắt đó</strong>. Tuy
+                vậy, nếu OD xếp đúng (góc 62,0°) và OS xếp ngược (góc 32,0°), chênh góc
+                <strong>30,0° &gt; 20°</strong> sẽ <strong>bật cảnh báo bất đối xứng dù cả hai mắt bình
+                thường</strong>. Đây chính là lý do phải đọc <code>classification</code> và C-index trước
+                khi tin cảnh báo góc.</p>
+        </div>
+
+        <p class="note">
+            Ghi chú chung cho cả ba ca: các con số trên là <strong>chỉ số minh họa</strong> do thuật toán
+            tạo ra từ chuỗi xếp, không phải dữ liệu bệnh nhân. Khi dùng để giảng dạy, cần nêu rõ nguồn
+            chuỗi và giả định điều kiện đo.
+        </p>
+
+        <!-- ================= 8 ================= -->
+        <h2 id="m8">8. Tài liệu tham khảo</h2>
+        <ol>
+            <li>
+                Vingrys AJ, King-Smith PE. A quantitative scoring technique for panel tests of color
+                vision. <em>Invest Ophthalmol Vis Sci.</em> 1988;29(1):50–63.
+                <span class="note">— Nguồn thuật toán moment quán tính (C-index, S-index, Angle, TES) và
+                dữ liệu màu 16 nắp (Appendix 2) đang dùng trong module.</span>
+            </li>
+            <li>
+                Bowman KJ. A method for quantitative scoring of the Farnsworth Panel D-15.
+                <em>Acta Ophthalmol.</em> 1982;60(6):907–916. DOI: 10.1111/j.1755-3768.1982.tb00621.x;
+                PMID 6984998.
+                <span class="note">— Nguồn chỉ số Bowman CCI (tổng chênh lệch màu chuẩn hóa).</span>
+            </li>
+            <li>
+                Abramov I, Gordon J. Color vision panel tests: a metric for interpreting numeric analytic
+                indices. <em>Optom Vis Sci.</em> 2009;86(2):146–152. PMID 19156016.
+                <span class="note">— Thảo luận diễn giải các chỉ số phân tích dạng số của panel test;
+                hỗ trợ cách đọc C-index/S-index theo hướng định tính.</span>
+            </li>
+            <li>
+                Farnsworth D. The Farnsworth–Munsell 100-hue and dichotomous tests for color vision.
+                <em>J Opt Soc Am.</em> 1943.
+                <span class="note">— Bài công bố phương pháp; <strong>phân biệt với</strong>
+                <em>Panel D-15 Manual</em> (1947) là tài liệu hướng dẫn sử dụng bộ nắp, không phải bài
+                JOSA.</span>
+            </li>
+            <li>
+                American Academy of Ophthalmology. <em>Color Vision</em>. EyeWiki.
+                <a href="https://eyewiki.aao.org/Color_Vision" target="_blank" rel="noopener">eyewiki.aao.org/Color_Vision</a>.
+                <span class="note">— Phân loại bẩm sinh/mắc phải, quy luật Köllner, nguyên tắc đánh giá;
+                ghi nhận thời gian làm Panel D-15 khoảng 3–5 phút.</span>
+            </li>
+            <li>
+                Tài liệu nội bộ: <code>specs_md/D15-COLOR-VERIFICATION.md</code> (xác minh màu Gate-0),
+                <code>specs_md/PLAN-D15.md</code> (thiết kế module),
+                <a href="d15_color_vision.html">trang kỹ thuật D-15</a>.
+            </li>
+        </ol>
+
+        <h2 id="phuluc">Phụ lục A — Các quyết định biên soạn đã chốt (13/12/2026)</h2>
+        <p>
+            Mục 8 của dàn ý ban đầu là các câu hỏi mở; các câu hỏi này đã được chốt và áp dụng trong
+            trang:
+        </p>
+        <ol>
+            <li><strong>Mức độ nặng chỉ định tính:</strong> chỉ nêu “C-index càng cao / càng nhiều major
+                crossings càng gợi ý nặng hơn”; <strong>không có bảng mốc số</strong> nhẹ–trung bình–nặng.</li>
+            <li><strong>Có tiểu mục riêng</strong> cho trẻ em, người cao tuổi và thị lực kém (mục 3.6).</li>
+            <li><strong>Ba ca mô phỏng ẩn danh 100%</strong> (mục 7), chỉ số tính bằng <code>scoreD15()</code>,
+                có ghi chuỗi xếp.</li>
+            <li><strong>Cảnh báo nút “Kiểm tra lại thứ tự”</strong> (mục 3.4) và <strong>cờ lệch góc
+                &gt; 20° có thể bật khi hai mắt bình thường</strong> (mục 4.5, ca 3).</li>
+            <li><strong>Kính blue-cut:</strong> yêu cầu tháo, dùng kính tròng trắng/kính thử; nếu không
+                tháo được thì ghi chú hồ sơ và diễn giải thận trọng (mục 5.2).</li>
+            <li><strong>Hiệu đính trang kỹ thuật</strong> cùng đợt: Munsell Chroma (P là 10B 5/6; 15 nắp
+                1–15 là Chroma 4), phân biệt TES với step error, thang xám 8 bậc L* = 44–58, Farnsworth
+                1943 (JOSA) so với Panel D-15 Manual 1947.</li>
+        </ol>
+
+        <div class="callout callout-amber">
+            <p>
+                <strong>Miễn trừ y khoa (nhắc lại):</strong> công cụ hỗ trợ sàng lọc và theo dõi lâm sàng —
+                <strong>KHÔNG</strong> thay thế anomaloscope, bộ bảng D-15 in chuẩn hoặc giám định y khoa
+                chính thức. Kết quả phụ thuộc hiệu chuẩn màn hình, ánh sáng phòng và độ tin cậy đã ghi
+                nhận. Bác sĩ nhãn khoa là người chịu trách nhiệm diễn giải cuối cùng.
+            </p>
+        </div>
+
+        <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #d1d5db;">
+            <a href="d15_color_vision.html"
+               style="display:inline-block; background:#2563eb; color:#ffffff; padding:11px 24px; text-decoration:none; border-radius:8px; font-weight:700; font-size:15px;">
+               📐 Trang kỹ thuật D-15 (dữ liệu màu &amp; Gate-0)
+            </a>
+            <a href="../index.html"
+               style="display:inline-block; margin-left:10px; background:#0f766e; color:#ffffff; padding:11px 24px; text-decoration:none; border-radius:8px; font-weight:700; font-size:15px;">
+               🎮 Mở phần mềm
+            </a>
+        </div>
+
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

@@ -36,6 +36,7 @@
             items: [
                 ["ishihara_clinical_guide.html", "Sàng lọc Sắc giác (kiểu Ishihara)"],
                 ["d15_color_vision.html", "Sắc giác D-15 (Farnsworth–Munsell) — Đánh giá trục"],
+                ["d15_clinical_guide.html", "Hướng dẫn Lâm sàng D-15 (Chỉ định & Diễn giải)"],
                 ["hrr_color_vision.html", "Sắc giác HRR (HRR-Style) — Sàng lọc"]
             ]
         },

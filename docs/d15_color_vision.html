@@ -21,12 +21,21 @@
                 chuẩn CIE D65. Mọi kết luận bất thường cần xác nhận bằng phương pháp chuẩn hóa.
             </p>
 
+            <p style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;">
+                <strong>Đang tìm hướng dẫn thực hành?</strong> Xem
+                <a href="d15_clinical_guide.html">Hướng dẫn lâm sàng Farnsworth–Munsell D-15</a>
+                — chỉ định, khẩu lệnh, đọc chỉ số theo kịch bản, xử trí bẫy phòng khám, ghi hồ sơ
+                và ba ca mô phỏng.
+            </p>
+
             <h2>1. Nguyên lý test sắp xếp màu Farnsworth–Munsell D-15</h2>
             <p>
-                Test D-15 (Farnsworth, 1947) gồm <strong>16 nắp màu</strong>: 1 nắp neo
-                <strong>P</strong> cố định + <strong>15 nắp di động</strong> đánh số 1–15.
-                Các nắp có cùng độ sáng và độ bão hòa (Munsell Value 5, Chroma 6), chỉ khác
-                nhau về <strong>sắc độ (hue)</strong> dọc theo vòng màu. Người được đo sắp xếp
+                Test D-15 (Farnsworth, 1943; sổ tay <em>Panel D-15 Manual</em>, 1947) gồm
+                <strong>16 nắp màu</strong>: 1 nắp neo <strong>P</strong> cố định +
+                <strong>15 nắp di động</strong> đánh số 1–15. Nắp neo P mang ký hiệu Munsell
+                <strong>10B 5/6</strong>; 15 nắp 1–15 có <strong>Munsell Value 5 / Chroma 4</strong>
+                và cùng độ sáng <strong>L* = 51,576</strong>, chỉ khác nhau về
+                <strong>sắc độ (hue)</strong> dọc theo vòng màu. Người được đo sắp xếp
                 15 nắp theo thứ tự màu tự nhiên, bắt đầu từ nắp neo P.
             </p>
             <ul>
@@ -58,9 +67,11 @@
                 <li><strong>Hiệu chuẩn bằng thẻ:</strong> đặt thẻ chuẩn (85,60 × 53,98 mm — cỡ
                     thẻ ATM) lên màn hình, kéo khung khớp đúng viền thẻ để tính px/mm. Đây là
                     bước khóa kích thước nắp màu theo đúng chuẩn vật lý.</li>
-                <li><strong>Kiểm tra thang xám 8 bậc:</strong> xác nhận phân biệt được 8 ô xám
-                    từ đen đến trắng — nếu không phân biệt được, màn hình đang bị nén gamma hoặc
-                    độ tương phản sai, không đo được.</li>
+                <li><strong>Kiểm tra thang xám 8 bậc:</strong> xác nhận phân biệt được
+                    <strong>8 bậc xám có bước hẹp L* = 44–58</strong> (bước 2 đơn vị) trên nền
+                    <code>#777777</code> (L* = 50) — đây không phải dải “từ đen đến trắng”. Nếu
+                    không phân biệt được, màn hình đang bị nén gamma, sai độ tương phản hoặc bị
+                    phủ màu; không đo được.</li>
                 <li><strong>Danh mục kiểm tra môi trường (4 mục):</strong> tắt chế độ lọc ánh
                     sáng xanh (Night Shift / True Tone / Eye Comfort / Reading Mode), độ sáng màn
                     hình trung tính (~70–80%), tránh ánh nắng hoặc đèn rọi trực tiếp gây chói,
@@ -105,9 +116,14 @@
                 tọa độ CIELUV u'v':
             </p>
             <ul>
-                <li><strong>Tổng lỗi bước (TES — Total Error Score):</strong>
+                <li><strong>Tổng lỗi bước (step error score):</strong>
                     E<sub>step</sub> = Σ max(0, Δk − 1) theo khoảng cách vòng tròn giữa các nắp
-                    kề nhau trong thứ tự người đo xếp. Thứ tự hoàn hảo → TES = 0.</li>
+                    kề nhau trong thứ tự người đo xếp. Thứ tự hoàn hảo → step error = 0.
+                    <strong>Chỉ số này không phải TES.</strong></li>
+                <li><strong>TES (tổng sai số theo moment):</strong>
+                    TES = √(R<sub>0</sub>² + R<sub>1</sub>²) từ bán kính lớn/nhỏ của phân tích
+                    moment; xếp đúng hoàn hảo ≈ 11,42. TES không phải tổng các bước thừa và
+                    không có ngưỡng đạt/không đạt riêng.</li>
                 <li><strong>Góc nhầm lẫn (Confusion Angle):</strong> trung bình vòng tròn
                     (chu kỳ 180°) của các vector lỗi, trọng số w = Δ − 1. Chỉ tin cậy khi có
                     <strong>≥ 2 bước nhảy lớn</strong>.</li>
@@ -194,9 +210,10 @@
                     for panel tests of color vision. <em>Investigative Ophthalmology &amp;
                     Visual Science, 29</em>(1), 50–63 — nguồn dữ liệu màu 16 nắp (Appendix 2)
                     và phương pháp chấm điểm vector.</li>
-                <li>Farnsworth D. (1947). The Farnsworth–Munsell 100-Hue and Dichotomous Tests
-                    for Color Vision. <em>Journal of the Optical Society of America, 37</em>,
-                    1947 — test D-15 gốc.</li>
+                <li>Farnsworth D. (1943). The Farnsworth–Munsell 100-hue and dichotomous tests
+                    for color vision. <em>Journal of the Optical Society of America</em> — bài công bố
+                    phương pháp; <strong>phân biệt với</strong> <em>Panel D-15 Manual</em> (1947), tài
+                    liệu hướng dẫn sử dụng bộ nắp D-15.</li>
                 <li>Kiểm chứng màu nội bộ: <code>specs_md/D15-COLOR-VERIFICATION.md</code>
                     (Gate-0: 16/16 nắp trong gamut sRGB, ΔE2000 tối đa 0,43, Δh° tối đa
                     1,70°); kế hoạch triển khai <code>specs_md/PLAN-D15.md</code>.</li>

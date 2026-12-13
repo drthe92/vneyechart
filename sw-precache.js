@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-ca9d9aa0';
+self.APP_CACHE = 'vision-emr-app-e9f83356';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -17,6 +17,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/amblyopia_protocol.html',
   '/docs/calibration.html',
   '/docs/css/docs.css',
+  '/docs/d15_clinical_guide.html',
   '/docs/d15_color_vision.html',
   '/docs/etdrs_va.html',
   '/docs/hrr_color_vision.html',
