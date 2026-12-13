@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-c4faa350';
+self.APP_CACHE = 'vision-emr-app-4f571364';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -50,6 +50,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/credit_card_calibration.js',
   '/js/dashboard_controller.js',
   '/js/emr_history_viewer.js',
+  '/js/emr_record_builder.js',
   '/js/exam_session_manager.js',
   '/js/firebase_config.js',
   '/js/main.js',
