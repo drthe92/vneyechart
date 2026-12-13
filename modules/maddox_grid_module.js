@@ -131,7 +131,8 @@ class MaddoxGridModule {
     }
 
     /**
-     * Xây dựng Layout Wrapper với 2 cột: Form/HUD (trái) và Canvas (phải)
+     * Xây dựng vỏ giao diện: canvas lưới đo phủ kín + panel điều khiển nổi
+     * góc dưới-phải (không đổi kích thước/độ phân giải canvas).
      */
     _buildLayout() {
         // 1. Wrapper tràn viền đen tuyệt đối
@@ -146,74 +147,128 @@ class MaddoxGridModule {
         this.canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: auto;';
         this.wrapper.appendChild(this.canvas);
         
-        // 3. Nút Đóng (Tối giản)
-        const closeBtn = document.createElement('button');
-        closeBtn.innerHTML = '✕ ĐÓNG (ESC)';
-        closeBtn.style.cssText = 'position: absolute; top: 15px; right: 20px; z-index: 10; background: rgba(0, 0, 0, 0.5); color: #7f1d1d; border: 1px solid #450a0a; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 11px;';
-        closeBtn.onclick = () => this.stop(true);
-        this.wrapper.appendChild(closeBtn);
+        // 3. Panel điều khiển (Khuôn B tối — phòng khám tối, không chói)
+        //    Chỉ là vỏ giao diện: canvas/lưới đo phía trên giữ nguyên.
+        this.sidebar = document.createElement('aside');
+        this.sidebar.className = 'mdx-panel';
+        this.sidebar.setAttribute('aria-label', 'Bảng điều khiển Maddox');
+        this.sidebar.setAttribute('data-test', 'maddox-panel');
 
-        // 4. HUD Thả nổi góc dưới phải (Siêu tối)
-        this.sidebar = document.createElement('div');
-        this.sidebar.style.cssText = 'position: absolute; bottom: 20px; right: 20px; width: 250px; padding: 12px; background: rgba(5, 5, 5, 0.85); border: 1px solid #1f2937; border-radius: 8px; display: flex; flex-direction: column; gap: 8px; z-index: 10; backdrop-filter: blur(2px); box-shadow: 0 4px 12px rgba(0,0,0,0.8);';
-        
         this.sidebar.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f2937; padding-bottom: 6px;">
-                <h2 style="color: #4b5563; font-size: 12px; margin: 0; letter-spacing: 1px;">MADDOX GRID</h2>
+            <header class="mdx-head">
+                <h2 class="mdx-title">Maddox Grid</h2>
+                <button type="button" id="btn-close-maddox" class="vt-btn vt-btn--ghost mdx-close"
+                        aria-label="Đóng Maddox (ESC)">✕ ĐÓNG (ESC)</button>
+            </header>
+            <div class="mdx-statusbar">
+                <p class="mdx-state" id="maddox-mode-state" data-test="maddox-mode-state">Đang đo: XA 6m</p>
+                <button type="button" id="btn-toggle-maddox-panel" class="vt-btn vt-btn--ghost mdx-toggle"
+                        aria-expanded="true" aria-label="Ẩn bảng để chạm lưới">Ẩn bảng</button>
             </div>
-            
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <label style="font-size: 11px; color: #6b7280;">IPD (mm):</label>
-                    <input type="number" id="maddox-ipd" tabindex="1" style="width: 70px; background:#000; color:#9ca3af; border:1px solid #374151; padding:4px; border-radius:4px; font-size:12px; text-align:center;">
-                </div>
-                
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                    <select id="sel-far-dist" tabindex="2" style="background:#000; color:#3b82f6; border:1px solid #1e3a8a; padding:3px; border-radius:4px; font-size:11px; cursor:pointer; width: 100px;">
+            <p class="mdx-hint">Bệnh nhân nhìn qua que Maddox, báo vạch sáng cắt số nào. Chạm lên lưới để ghi độ lác.</p>
+
+            <section class="mdx-section">
+                <h3 class="mdx-section__label">Khoảng cách khám</h3>
+                <div class="mdx-row">
+                    <select id="sel-far-dist" class="mdx-select" tabindex="2" aria-label="Khoảng cách nhìn xa">
                         <option value="600">Xa (6m)</option>
                         <option value="500">Xa (5m)</option>
                         <option value="400">Xa (4m)</option>
                         <option value="300">Xa (3m)</option>
                     </select>
-                    <button id="btn-mode-far" tabindex="2" style="background: #1e3a8a; color: #bfdbfe; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 10px;">Bật Lưới Xa</button>
+                    <button type="button" id="btn-mode-far" class="vt-btn mdx-mode-btn" tabindex="2" aria-pressed="true">Lưới xa</button>
                 </div>
-                <input type="number" step="0.5" id="maddox-hd" tabindex="3" placeholder="H_d: Eso (+), Exo (-)" style="background:#000; color:#9ca3af; border:1px solid #374151; padding:5px; border-radius:4px; font-size:12px;">
-                
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                    <select id="sel-near-dist" tabindex="4" style="background:#000; color:#10b981; border:1px solid #064e3b; padding:3px; border-radius:4px; font-size:11px; cursor:pointer; width: 100px;">
+                <div class="mdx-row">
+                    <select id="sel-near-dist" class="mdx-select" tabindex="4" aria-label="Khoảng cách nhìn gần">
                         <option value="40">Gần (40cm)</option>
                         <option value="30">Gần (30cm)</option>
                         <option value="50">Gần (50cm)</option>
                         <option value="60">Gần (60cm)</option>
                     </select>
-                    <button id="btn-mode-near" tabindex="4" style="background: #111827; color: #4b5563; border: 1px solid #1f2937; padding: 3px 7px; border-radius: 4px; cursor: pointer; font-size: 10px;">Bật Lưới Gần</button>
+                    <button type="button" id="btn-mode-near" class="vt-btn mdx-mode-btn" tabindex="4" aria-pressed="false">Lưới gần</button>
                 </div>
-                <input type="number" step="0.5" id="maddox-hn" tabindex="5" placeholder="H_n: Eso (+), Exo (-)" style="background:#000; color:#9ca3af; border:1px solid #374151; padding:5px; border-radius:4px; font-size:12px;">
-            </div>
+            </section>
 
-            <div style="margin-top: 4px; padding-top: 8px; border-top: 1px solid #1f2937;">
-                <div style="margin-bottom: 4px; font-size: 10px; color: #6b7280; line-height: 1.35;">
-                    AC/A = IPD(cm) + (H<sub>n</sub> − H<sub>d</sub>)/ΔD<br>
-                    Eso (+), Exo (−); ΔD = 1/gần − 1/xa
+            <section class="mdx-section">
+                <h3 class="mdx-section__label">Số đo</h3>
+                <div class="mdx-grid3">
+                    <label class="mdx-field">
+                        <span class="mdx-field__label">IPD (mm)</span>
+                        <input type="number" id="maddox-ipd" class="mdx-input" tabindex="1">
+                    </label>
+                    <label class="mdx-field">
+                        <span class="mdx-field__label">H<sub>d</sub> xa (Δ)</span>
+                        <input type="number" step="0.5" id="maddox-hd" class="mdx-input" tabindex="3">
+                    </label>
+                    <label class="mdx-field">
+                        <span class="mdx-field__label">H<sub>n</sub> gần (Δ)</span>
+                        <input type="number" step="0.5" id="maddox-hn" class="mdx-input" tabindex="5">
+                    </label>
                 </div>
-                <div style="margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 11px; color: #4b5563;">AC/A: </span>
-                    <span id="maddox-aca-result" style="font-size: 14px; color: #10b981; font-weight: bold;">--</span>
+                <p class="mdx-sign">Eso (+), Exo (−)</p>
+            </section>
+
+            <section class="mdx-section">
+                <h3 class="mdx-section__label">AC/A</h3>
+                <p class="mdx-formula">AC/A = IPD(cm) + (H<sub>n</sub> − H<sub>d</sub>)/ΔD<br>ΔD = 1/gần − 1/xa</p>
+                <div class="mdx-result">
+                    <span class="mdx-result__label">Kết quả</span>
+                    <span id="maddox-aca-result" class="mdx-result__value">--</span>
                 </div>
-                <div id="maddox-aca-interp" style="display:none;margin-bottom:8px;font-size:10.5px;font-weight:700;line-height:1.35;padding:6px 8px;border-radius:5px;"></div>
-                <button id="btn-submit-maddox" tabindex="6" style="width: 100%; background: #064e3b; color: #6ee7b7; border: 1px solid #047857; padding: 6px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold;">LƯU KẾT QUẢ</button>
+                <p id="maddox-aca-interp" class="mdx-interp" hidden></p>
+            </section>
+
+            <div class="mdx-actions">
+                <button type="button" id="btn-submit-maddox" class="vt-btn vt-btn--save" tabindex="6">LƯU KẾT QUẢ</button>
+                <p class="mdx-status" id="maddox-status" role="status" aria-live="polite"></p>
+                <p class="mdx-kbd">ESC: đóng bài</p>
             </div>
         `;
-        
+
         this.wrapper.appendChild(this.sidebar);
-        
+
+        // Phải tìm trong sidebar vừa dựng (chưa gắn vào document nên
+        // getElementById không thấy).
+        const closeBtn = this.sidebar.querySelector('#btn-close-maddox');
+        if (closeBtn) closeBtn.onclick = () => this.stop(true);
+
+        // Ẩn/hiện bảng để chạm được toàn bộ lưới đo khi đang đo.
+        const toggleBtn = this.sidebar.querySelector('#btn-toggle-maddox-panel');
+        if (toggleBtn) {
+            toggleBtn.onclick = () => {
+                const collapsed = this.sidebar.classList.toggle('is-collapsed');
+                toggleBtn.textContent = collapsed ? 'Hiện bảng' : 'Ẩn bảng';
+                toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+            };
+        }
+
         const parent = document.getElementById('display-board') || document.body;
         parent.appendChild(this.wrapper);
         
         this.ctx = this.canvas.getContext('2d');
+        this._applyModeUI();
         this._bindEvents();
         
         setTimeout(() => { this.resize(); }, 100);
+    }
+
+    /**
+     * Đồng bộ trạng thái hiển thị của chế độ đo (chỉ vỏ giao diện).
+     * KHÔNG đọc/ghi isFarMode hay currentDistance — hai biến đó vẫn do
+     * handler nút bấm quyết định như trước.
+     */
+    _applyModeUI() {
+        const farBtn = document.getElementById('btn-mode-far');
+        const nearBtn = document.getElementById('btn-mode-near');
+        if (farBtn) farBtn.setAttribute('aria-pressed', String(this.isFarMode));
+        if (nearBtn) nearBtn.setAttribute('aria-pressed', String(!this.isFarMode));
+
+        const stateEl = document.getElementById('maddox-mode-state');
+        if (!stateEl) return;
+        const mm = this.currentDistance;
+        stateEl.textContent = mm >= 1000
+            ? `Đang đo: XA ${Math.round((mm / 1000) * 10) / 10}m`
+            : `Đang đo: GẦN ${Math.round(mm / 10)}cm`;
     }
 
     /**
@@ -274,7 +329,9 @@ class MaddoxGridModule {
             if (!e.isTrusted) return;
 
             if (e.key === 'Escape' && this.isRunning) {
-                this.stop();
+                // ESC là thao tác của người dùng: đóng đúng luồng như nút ĐÓNG
+                // để main.js quay về bài trước (trước đây để màn hình trống).
+                this.stop(true);
             }
             // KHÔNG xử lý Tab ở đây — để UniversalInput (controller.js) quản lý
         };
@@ -334,11 +391,7 @@ class MaddoxGridModule {
             // Dropdown value is in cm (600 = 6m), convert to mm internally
             this.currentDistance = parseInt(document.getElementById('sel-far-dist').value) * 10;
             
-            const btnFar = document.getElementById('btn-mode-far');
-            btnFar.style.background = '#1e3a8a'; btnFar.style.color = '#bfdbfe'; btnFar.style.border = 'none';
-            
-            const btnNear = document.getElementById('btn-mode-near');
-            btnNear.style.background = '#111827'; btnNear.style.color = '#4b5563'; btnNear.style.border = '1px solid #1f2937';
+            this._applyModeUI();
             
             this.render();
             
@@ -353,11 +406,7 @@ class MaddoxGridModule {
             // Dropdown value is in cm (40 = 40cm), convert to mm internally
             this.currentDistance = parseInt(document.getElementById('sel-near-dist').value) * 10;
             
-            const btnNear = document.getElementById('btn-mode-near');
-            btnNear.style.background = '#064e3b'; btnNear.style.color = '#a7f3d0'; btnNear.style.border = 'none';
-            
-            const btnFar = document.getElementById('btn-mode-far');
-            btnFar.style.background = '#111827'; btnFar.style.color = '#4b5563'; btnFar.style.border = '1px solid #1f2937';
+            this._applyModeUI();
             
             this.render();
             
@@ -481,31 +530,26 @@ class MaddoxGridModule {
             document.getElementById('maddox-aca-result').innerText = `${acaRounded} Δ/D`;
 
             // Nhãn đánh giá AC/A (ngưỡng tham chiếu 3–5 Δ/D; 5–6 giới hạn trên)
+            // Nội dung nhận định giữ nguyên từng chữ; chỉ đổi cách tô màu sang data-tone.
             let acaInterp;
-            let acaColor;
-            let acaBg;
+            let acaTone;
             if (acaRounded < 3) {
                 acaInterp = 'AC/A Thấp (< 3:1) — gợi ý Thiểu năng hội tụ nếu Exo gần cao';
-                acaColor = '#fca5a5';
-                acaBg = 'rgba(127,29,29,0.35)';
+                acaTone = 'danger';
             } else if (acaRounded > 6) {
                 acaInterp = 'AC/A Cao (> 6:1) — gợi ý Hội tụ quá mức nếu Eso gần cao';
-                acaColor = '#fca5a5';
-                acaBg = 'rgba(127,29,29,0.35)';
+                acaTone = 'danger';
             } else if (acaRounded > 5) {
                 acaInterp = 'AC/A giới hạn trên (5–6:1) — theo dõi';
-                acaColor = '#fcd34d';
-                acaBg = 'rgba(120,53,15,0.35)';
+                acaTone = 'warning';
             } else {
                 acaInterp = 'AC/A Bình thường (3:1 – 5:1 Δ/D)';
-                acaColor = '#6ee7b7';
-                acaBg = 'rgba(6,78,59,0.35)';
+                acaTone = 'normal';
             }
             const interpEl = document.getElementById('maddox-aca-interp');
             if (interpEl) {
-                interpEl.style.display = 'block';
-                interpEl.style.color = acaColor;
-                interpEl.style.background = acaBg;
+                interpEl.hidden = false;
+                interpEl.dataset.tone = acaTone;
                 interpEl.textContent = acaInterp;
             }
             
@@ -548,11 +592,26 @@ class MaddoxGridModule {
             window.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: eventData }));
             document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: eventData }));
             
-            // Phản hồi UI
+            // Phản hồi UI: chỉ báo "đã lưu" khi thật sự có phiên khám.
+            // Chưa mở phiên thì số đo vẫn nằm trên màn hình và trạng thái nói rõ
+            // (không báo lưu giả); payload EMR phía trên không đổi.
+            const hasExamSession = typeof window !== 'undefined' && !!window.__currentExam;
+            const statusEl = document.getElementById('maddox-status');
+            if (statusEl) {
+                statusEl.dataset.tone = hasExamSession ? 'ok' : 'warning';
+                statusEl.textContent = hasExamSession
+                    ? `Đã ghi AC/A ${acaRounded} Δ/D vào hồ sơ.`
+                    : 'Chưa mở phiên khám — số đo vẫn giữ trên màn hình.';
+            }
             const btn = document.getElementById('btn-submit-maddox');
-            btn.innerHTML = 'ĐÃ LƯU KẾT QUẢ ✓';
-            btn.style.background = '#059669';
-            setTimeout(() => { btn.innerHTML = 'TÍNH AC/A & LƯU'; btn.style.background = '#10b981'; }, 2000);
+            if (btn && hasExamSession) {
+                btn.classList.add('is-saved');
+                btn.textContent = 'ĐÃ LƯU KẾT QUẢ ✓';
+                setTimeout(() => {
+                    btn.classList.remove('is-saved');
+                    btn.textContent = 'LƯU KẾT QUẢ';
+                }, 2000);
+            }
         };
     }
 

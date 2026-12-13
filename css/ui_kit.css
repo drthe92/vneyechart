@@ -1989,3 +1989,353 @@
     font-size: 0.8rem;
   }
 }
+
+/* ============================================================
+   ĐỢT 3 — MADDOX GRID (Lác ẩn · AC/A) — Bước 5
+   Vỏ giao diện tối (phòng khám tối): panel điều khiển dùng token
+   --vt-dark-*, --vt-primary, --vt-success, --vt-warning, --vt-danger.
+   Chỉ dùng token --vt-*; mọi nút/ô nhập chạm ≥ 44×44 px.
+   CSS này KHÔNG chạm nền canvas #000000, màu lưới đỏ, điểm sáng trung
+   tâm, công thức px→Δ, thang tiếp tuyến, phép tính AC/A hay payload EMR
+   — phần đó do modules/maddox_grid_module.js quyết định và phải giữ
+   nguyên bất biến lâm sàng.
+   ============================================================ */
+
+/* Panel nổi góc dưới-phải: không đè điểm sáng trung tâm ở desktop. */
+.mdx-panel {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-hud, 20);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  width: clamp(268px, 24vw, 320px);
+  max-height: calc(100% - 32px);
+  padding: var(--vt-gap-md, 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--vt-dark-surface, #1e293b);
+  border: 1px solid var(--vt-dark-border, #334155);
+  border-radius: var(--vt-radius-lg, 14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  color: var(--vt-dark-text, #f1f5f9);
+  text-align: left;
+}
+
+.mdx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.mdx-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+/* Nút Đóng nằm trong panel (không còn chồng #distance-indicator góc trên-phải). */
+.mdx-close {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border-color: var(--vt-dark-border, #334155);
+  background: transparent;
+  color: var(--vt-dark-text, #f1f5f9);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.mdx-close:hover {
+  background: var(--vt-dark-bg, #0d1b2a);
+}
+
+/* Trạng thái đang đo: chữ là tín hiệu chính, màu chỉ phụ trợ. */
+.mdx-state {
+  align-self: flex-start;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--vt-dark-border, #334155);
+  border-radius: 999px;
+  background: var(--vt-dark-bg, #0d1b2a);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdx-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.mdx-toggle {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border-color: var(--vt-dark-border, #334155);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.mdx-toggle:hover {
+  background: var(--vt-dark-bg, #0d1b2a);
+}
+
+/* Thu gọn bảng khi đang đo: chỉ còn thanh nhỏ, toàn bộ lưới chạm được. */
+.mdx-panel.is-collapsed {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--vt-gap-xs, 6px);
+  width: auto;
+  padding: var(--vt-gap-xs, 6px);
+}
+
+.mdx-panel.is-collapsed .mdx-head {
+  flex: 0 0 auto;
+}
+
+.mdx-panel.is-collapsed .mdx-title,
+.mdx-panel.is-collapsed .mdx-state,
+.mdx-panel.is-collapsed .mdx-hint,
+.mdx-panel.is-collapsed .mdx-section,
+.mdx-panel.is-collapsed .mdx-actions {
+  display: none;
+}
+
+.mdx-hint,
+.mdx-sign,
+.mdx-formula {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+.mdx-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+  padding-top: var(--vt-gap-sm, 8px);
+  border-top: 1px solid var(--vt-dark-border, #334155);
+}
+
+.mdx-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.mdx-section__label {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+.mdx-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+/* Ô chọn khoảng cách: ≥ 44 px cao, cùng ngôn ngữ với các select khác. */
+.mdx-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px var(--vt-gap-sm, 8px);
+  border: 1px solid var(--vt-dark-border, #334155);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-dark-bg, #0d1b2a);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-family: var(--vt-font-family);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.mdx-select:focus-visible,
+.mdx-input:focus-visible,
+.mdx-mode-btn:focus-visible,
+.mdx-close:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+/* Nút bật lưới: trạng thái nói bằng aria-pressed + chữ, không chỉ màu. */
+.mdx-mode-btn {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border-color: var(--vt-dark-border, #334155);
+  background: var(--vt-dark-bg, #0d1b2a);
+  color: var(--vt-dark-muted, #94a3b8);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.mdx-mode-btn[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+/* 3 ô số (IPD / H_d / H_n) một hàng: gọn, không phải cuộn ở 390×844. */
+.mdx-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.mdx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mdx-field__label {
+  overflow: hidden;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--vt-dark-muted, #94a3b8);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mdx-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--vt-dark-border, #334155);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-dark-bg, #0d1b2a);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-family: var(--vt-font-family);
+  font-size: 0.86rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.mdx-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.mdx-result__label {
+  font-size: 0.78rem;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+.mdx-result__value {
+  color: var(--vt-dark-text, #f1f5f9);
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nhận định AC/A: nội dung do module quyết định, vỏ chỉ tô theo data-tone. */
+.mdx-interp {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--vt-radius-sm, 6px);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.mdx-interp[data-tone="danger"] {
+  background: var(--vt-danger-bg, #fef2f2);
+  border-color: var(--vt-danger-border, #ef4444);
+  color: var(--vt-danger-hover, #b91c1c);
+}
+
+.mdx-interp[data-tone="warning"] {
+  background: var(--vt-warning-bg, #fffbeb);
+  border-color: var(--vt-warning-border, #f59e0b);
+  color: var(--vt-warning-text, #92400e);
+}
+
+.mdx-interp[data-tone="normal"] {
+  background: var(--vt-success-soft, #ecfdf5);
+  border-color: var(--vt-success, #059669);
+  color: var(--vt-success-hover, #047857);
+}
+
+.mdx-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+  margin-top: auto;
+}
+
+.mdx-actions > .vt-btn {
+  width: 100%;
+}
+
+.mdx-status {
+  min-height: 1.1em;
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+/* Trạng thái lưu: xanh khi có phiên khám, cảnh báo khi chưa mở phiên. */
+.mdx-status[data-tone="ok"] {
+  color: var(--vt-success-soft, #ecfdf5);
+  font-weight: 600;
+}
+
+.mdx-status[data-tone="warning"] {
+  padding: 6px 8px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+.mdx-kbd {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+/* ≤900: panel thành dải đáy, chừa nửa trên cho điểm sáng trung tâm. */
+@media (max-width: 900px) {
+  .mdx-panel {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 46vh;
+  }
+}
+
+@media (max-width: 600px) {
+  .mdx-panel {
+    gap: var(--vt-gap-xs, 6px);
+    max-height: 44vh;
+    padding: var(--vt-gap-sm, 8px);
+  }
+
+  .mdx-title {
+    font-size: 0.92rem;
+  }
+
+  .mdx-field__label {
+    font-size: 0.64rem;
+  }
+}
