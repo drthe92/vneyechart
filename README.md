@@ -44,7 +44,7 @@ python3 -m http.server 8080
 3. Yêu cầu deploy: host ở **domain root** (vd `app.matcauvong.com`),
 không host dưới sub-path (Service Worker + manifest đang dùng đường dẫn
 tuyệt đối `/sw.js`, `/manifest.json`). Mỗi đợt release có đổi file tĩnh
-thì tăng `CACHE_NAME` trong `sw.js` để client tự cập nhật.
+thì chạy `npm run sw:gen` (sinh lại precache manifest + stamp SW_BUILD) rồi `npm run sw:check` để client tự cập nhật.
 
 ## Usage
 

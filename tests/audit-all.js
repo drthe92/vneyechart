@@ -62,6 +62,63 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
   }
   console.log('Audit tại', baseUrl);
 
+  // ---------- Z-INDEX CỨNG TRONG CSS ----------
+  // Baseline chụp 13/12/2026: file → { giá trị: số lần }. Không khóa theo số
+  // dòng (dòng dịch chuyển khi refactor) — chỉ chặn giá trị cứng MỚI phát sinh.
+  // Bỏ qua `z-index: var(--z-*)` và khai báo token `--z-*: <số>`.
+  // Muốn giảm baseline: chuyển giá trị cứng sang token --z-* rồi hạ số ở đây.
+  const ZINDEX_BASELINE = {
+    'css/color_vision_d15.css': { 9999: 1 },
+    'css/exam_session.css': { 10: 1, 999: 1, 2147483000: 1 },
+    'css/remote.css': { 5: 1, 50: 1 },
+    'css/style.css': { 5: 1, 10: 1, 11: 1, 100: 1, 9999: 1, 10000: 1, 20000: 1 },
+  };
+  const zindexCheck = (() => {
+    const cssDir = path.join(ROOT, 'css');
+    const counts = {};
+    const lines = {};
+    for (const f of fs.readdirSync(cssDir).filter(f => f.endsWith('.css')).sort()) {
+      const label = `css/${f}`;
+      // Bỏ comment nhưng giữ nguyên số dòng để báo đúng vị trí.
+      const code = fs.readFileSync(path.join(cssDir, f), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ''));
+      code.split('\n').forEach((line, i) => {
+        const m = line.match(/(^|[^-\w])z-index\s*:\s*([^;{}]+)/i);
+        if (!m) return;
+        const num = m[2].trim().match(/^([+-]?\d+)/);
+        if (!num) return; // var(--z-*), auto, inherit, calc(...)…
+        counts[label] = counts[label] || {};
+        lines[label] = lines[label] || {};
+        counts[label][num[1]] = (counts[label][num[1]] || 0) + 1;
+        (lines[label][num[1]] = lines[label][num[1]] || []).push(i + 1);
+      });
+    }
+    const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+    const baselineTotal = Object.values(ZINDEX_BASELINE).reduce((a, v) => a + sum(v), 0);
+    const currentTotal = Object.values(counts).reduce((a, v) => a + sum(v), 0);
+    const added = [];
+    for (const [file, vals] of Object.entries(counts)) {
+      for (const [value, n] of Object.entries(vals)) {
+        const allowed = (ZINDEX_BASELINE[file] && ZINDEX_BASELINE[file][value]) || 0;
+        if (n > allowed) added.push({ file, value, count: n, baseline: allowed, lines: lines[file][value] });
+      }
+    }
+    let removed = 0;
+    for (const [file, vals] of Object.entries(ZINDEX_BASELINE)) {
+      for (const [value, allowed] of Object.entries(vals)) {
+        removed += Math.max(0, allowed - ((counts[file] && counts[file][value]) || 0));
+      }
+    }
+    return { baselineTotal, currentTotal, added, removed, pass: added.length === 0 };
+  })();
+  console.log('\n== Z-INDEX CỨNG (css/*.css) ==');
+  console.log(`${zindexCheck.pass ? 'PASS' : 'FAIL'}  baseline ${zindexCheck.baselineTotal} / hiện tại ${zindexCheck.currentTotal}` +
+    `${zindexCheck.removed ? ` (giảm ${zindexCheck.removed})` : ''}`);
+  for (const a of zindexCheck.added) {
+    console.log(`  NEW  ${a.file}:${a.lines.join(',')}  z-index: ${a.value}  (${a.count} lần, baseline ${a.baseline})`);
+  }
+  report.zindex = zindexCheck;
+
   // Trên máy audit tối giản có thể thiếu fontconfig hệ thống → Chromium crash
   // khi canvas vẽ text. Dùng fontconfig cục bộ nếu có (không ảnh hưởng máy khác).
   const launchEnv = { ...process.env };
@@ -328,6 +385,13 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
       assets: { total: report.assets.length, pass: report.assets.filter(a => a.ok).length },
       responsive: { total: report.responsive.length, pass: report.responsive.filter(a => a.ok).length },
       regressions: report.regressions ? { total: report.regressions.length, pass: report.regressions.filter(r => r.pass).length } : { total: 0, pass: 0 },
+      zindex: {
+        baseline: zindexCheck.baselineTotal,
+        current: zindexCheck.currentTotal,
+        added: zindexCheck.added.length,
+        removed: zindexCheck.removed,
+        pass: zindexCheck.pass,
+      },
       seriousConsoleErrors: serious.length,
     };
     report.finishedAt = new Date().toISOString();
@@ -339,6 +403,7 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
     if (report.summary.diagnostics.pass < report.summary.diagnostics.total ||
         report.summary.therapy.pass < report.summary.therapy.total ||
         report.summary.assets.pass < report.summary.assets.total ||
+        !zindexCheck.pass ||
         (report.summary.regressions && report.summary.regressions.pass < report.summary.regressions.total) ||
         serious.length > 0) process.exitCode = 1;
   } finally {
