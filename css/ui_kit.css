@@ -1253,3 +1253,238 @@
   }
 }
 
+/* ============================================================
+   ĐỢT 3 — SCHOBER TEST (Lác ẩn) — Bước 2
+   Khuôn B: stage quang học (canvas) + sidepanel điều khiển.
+   Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px.
+   CSS này KHÔNG chạm màu anaglyph / hình học vòng tròn–chữ thập /
+   công thức px→Δ / payload EMR — phần đó do modules/schober_test.js
+   quyết định và phải giữ nguyên bất biến lâm sàng.
+   ============================================================ */
+
+.sch-shell {
+  background: var(--vt-surface, #ffffff);
+}
+
+/* Vùng quang học: canvas phủ kín, không thanh cuộn/viền đè lên thị tiêu. */
+.sch-stage {
+  padding: 0;
+  overflow: hidden;
+  background: var(--vt-surface, #ffffff);
+}
+
+.sch-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Khi đo: ẩn sidepanel, stage chiếm toàn bộ khung (một màn hình một việc). */
+.sch-shell.is-testing > .sch-panel {
+  display: none;
+}
+
+.sch-panel {
+  text-align: left;
+}
+
+.sch-panel [hidden] {
+  display: none;
+}
+
+.sch-panel__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+}
+
+.sch-title {
+  font-size: 1rem;
+}
+
+.sch-distance {
+  margin-left: auto;
+}
+
+.sch-designation {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--vt-text-soft, #475569);
+}
+
+.sch-instruction {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+.sch-instruction kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+/* Vai trò hai mắt: chữ là tín hiệu chính, không dựa vào màu. */
+.sch-eyes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+}
+
+.sch-eye {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+  font-size: 0.78rem;
+}
+
+.sch-eye__label {
+  color: var(--vt-text-soft, #475569);
+}
+
+.sch-eye__value {
+  color: var(--vt-text, #0f172a);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Kết quả đo: 2 thẻ H/V, giá trị Δ là số lớn (tabular-nums). */
+.sch-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.sch-res {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-left: 4px solid var(--vt-primary, #2563eb);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+}
+
+.sch-res--vertical {
+  border-left-color: var(--vt-warning, #d97706);
+}
+
+.sch-res__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.sch-res__value {
+  font-size: clamp(1.25rem, 2.2vw, 1.6rem);
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Màu hướng lác giữ nguyên giá trị của bản trước chuẩn hóa (tín hiệu đọc
+   quen thuộc); chữ mô tả đi kèm nên không phụ thuộc màu. */
+.sch-res__dir {
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--vt-text-soft, #475569);
+}
+
+.sch-res__dir--normal { color: #27ae60; }
+.sch-res__dir--exo { color: #3498db; }
+.sch-res__dir--eso { color: #c0392b; }
+.sch-res__dir--hyper { color: #8e44ad; }
+.sch-res__dir--hypo { color: #e67e22; }
+
+/* Hành động: mỗi hàng một nút toàn chiều rộng, đủ 44 px. */
+.sch-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  margin-top: auto;
+}
+
+.sch-actions > .vt-btn {
+  width: 100%;
+}
+
+.sch-status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.sch-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+.sch-kbd {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.sch-kbd kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+/* Cổng hiệu chuẩn: cùng khung .vt-intro, nội dung gọn. */
+.sch-gate {
+  max-width: 560px;
+}
+
+@media (max-width: 900px) {
+  /* 390×844: stage 45vh + panel ≤46vh + padding board vẫn nằm trong khung. */
+  .sch-panel {
+    max-height: 46vh;
+  }
+}
+
+@media (max-width: 600px) {
+  .sch-title {
+    font-size: 0.95rem;
+  }
+
+  .sch-results {
+    grid-template-columns: 1fr;
+  }
+
+  .sch-res__value {
+    font-size: 1.35rem;
+  }
+}
