@@ -1488,3 +1488,373 @@
     font-size: 1.35rem;
   }
 }
+
+/* ============================================================
+   ĐỢT 3 — BIÊN ĐỘ HỢP THỊ ĐỘNG (DYNAMIC VERGENCE) — Bước 3
+   Khuôn B: stage quang học (2 lớp chữ anaglyph) + sidepanel điều khiển.
+   Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px.
+   CSS này KHÔNG chạm màu anaglyph, cỡ thị tiêu (0,87 mm theo pxPerMm),
+   công thức prism→px, bước 1Δ, 3 mốc Nhòe/Vỡ/Phục hồi hay payload EMR.
+   ============================================================ */
+
+.dv-shell {
+  background: var(--vt-surface, #ffffff);
+}
+
+/* Vùng quang học: 2 lớp chữ tự căn giữa, không thanh cuộn/viền đè thị tiêu. */
+.dv-stage {
+  padding: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.dv-layers {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+}
+
+/* Nút hiện lại bảng điều khiển: đáy-giữa stage — không đè nút menu (trên-trái),
+   chip khoảng cách (trên-phải) hay thị tiêu ở tâm. */
+.dv-show-sidebar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: none;
+  z-index: var(--z-hud, 20);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+
+.dv-show-sidebar.is-visible {
+  display: inline-flex;
+}
+
+/* ---------- Sidepanel ---------- */
+/* Chừa dải 52 px trên cùng: #distance-indicator (fixed top-right) nằm gọn
+   trong dải trống này, không bao giờ đè tiêu đề/giá trị lăng kính. */
+.dv-sidebar {
+  padding-top: 52px;
+  text-align: left;
+}
+
+.dv-sidebar--hidden {
+  display: none !important;
+}
+
+.dv-sidebar [hidden] {
+  display: none !important;
+}
+
+.dv-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+  padding-bottom: var(--vt-gap-sm, 8px);
+  border-bottom: 1px solid var(--vt-border, #e2e8f0);
+}
+
+.dv-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--vt-text, #0f172a);
+}
+
+.dv-head__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.dv-metric {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.dv-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* Chỉ số chính của bài đo: đọc từ xa, không nhảy ngang khi đổi giá trị. */
+.dv-prism-value {
+  font-size: clamp(2rem, 5.5vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--vt-primary, #2563eb);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nhắc kính: đỏ = mắt phải, xanh = mắt trái (giữ đúng quy ước toàn app). */
+.dv-eyewear {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--vt-text-soft, #475569);
+}
+
+.dv-eyewear__od { color: var(--vt-danger, #dc2626); }
+.dv-eyewear__os { color: var(--vt-teal-hover, #0f766e); }
+
+.dv-instruction {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+.dv-instruction kbd,
+.dv-kbd kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--vt-border-strong, #cbd5e1);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+/* ---------- 3 mốc kết quả ---------- */
+.dv-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+/* Vạch màu trái giữ đúng ngữ nghĩa cũ: vàng Nhòe / đỏ Vỡ / xanh lá Gộp. */
+.dv-result {
+  --dv-marker: var(--vt-text-muted, #64748b);
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  background: var(--vt-surface-muted, #f8fafc);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-left: 4px solid var(--dv-marker);
+  border-radius: var(--vt-radius-md, 10px);
+}
+
+.dv-result--blur { --dv-marker: var(--exam-warning, #d97706); }
+.dv-result--break { --dv-marker: var(--exam-danger, #dc2626); }
+.dv-result--recovery { --dv-marker: var(--exam-success, #059669); }
+
+/* Mốc đang đo / đã ghi: đổi NỀN + chữ trạng thái, không đổi vạch màu trái. */
+.dv-result.is-active { background: var(--vt-primary-soft, #eff6ff); }
+.dv-result.is-done { background: var(--vt-surface, #ffffff); }
+
+.dv-result__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.dv-result__label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--vt-text, #0f172a);
+}
+
+.dv-result__value {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+.dv-result__state {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.dv-result__state[data-tone="active"] { color: var(--vt-primary, #2563eb); }
+.dv-result__state[data-tone="done"] { color: var(--vt-success-hover, #047857); }
+
+.dv-result__hint {
+  margin-top: 4px;
+  font-size: 0.68rem;
+  line-height: 1.4;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* ---------- Điều khiển lăng kính ---------- */
+.dv-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.dv-controls__title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.dv-controls__row {
+  display: flex;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.dv-controls__row > .vt-btn {
+  flex: 1 1 0;
+}
+
+/* Nút đổi hướng: trái = nhãn BI/BO, phải = trạng thái đọc được (aria-pressed). */
+.dv-btn--toggle {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+.dv-btn--toggle.is-bi {
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary, #2563eb);
+}
+
+.dv-btn--toggle.is-bo {
+  border-color: var(--vt-danger-border, #ef4444);
+  color: var(--vt-danger, #dc2626);
+}
+
+.dv-btn--record.is-complete {
+  background: var(--vt-surface-muted, #f8fafc);
+  border-color: var(--vt-border, #e2e8f0);
+  color: var(--vt-text-muted, #64748b);
+}
+
+.dv-btn--skip {
+  background: var(--vt-warning-bg, #fffbeb);
+  border-color: var(--vt-warning-border, #f59e0b);
+  color: var(--vt-warning-text, #92400e);
+}
+
+/* ---------- Banner phiên khám + hành động ---------- */
+.dv-session:empty {
+  display: none;
+}
+
+.dv-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  margin-top: auto;
+}
+
+.dv-actions > .vt-btn {
+  width: 100%;
+}
+
+/* Bật/tắt bằng style.display (block/none) để giữ hành vi cũ của module. */
+.dv-save-btn {
+  width: 100%;
+}
+
+.dv-btn--sidebar-toggle {
+  font-size: 0.8rem;
+}
+
+.dv-status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.dv-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+.dv-kbd {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--vt-text-muted, #64748b);
+}
+
+/* Cổng hiệu chuẩn: cùng khung .vt-intro, nội dung gọn. */
+.dv-gate {
+  max-width: 560px;
+}
+
+/* ---------- Responsive ----------
+   ≤900 px: GIỮ 2 cột (thu panel về 200 px, ≤600 px còn 184 px). Lý do: tách
+   hình lăng kính là dịch NGANG 2 kênh, nên bề rộng vùng đo quyết định trần
+   prism; xếp dọc sẽ không trả lại bề rộng cho thị tiêu. Ẩn bảng (H) mở rộng
+   vùng đo hết chiều ngang màn hình. */
+@media (max-width: 900px) {
+  .dv-shell {
+    flex-direction: row;
+  }
+
+  .dv-shell > .dv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .dv-shell > .dv-sidebar {
+    flex: 0 0 200px;
+    width: 200px;
+    max-width: 200px;
+    max-height: none;
+    padding: 52px 10px 10px;
+    border-left: 1px solid var(--vt-border, #e2e8f0);
+    border-top: 0;
+  }
+
+  .dv-sidebar .vt-btn {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+
+  .dv-controls__row {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 600px) {
+  .dv-shell > .dv-sidebar {
+    flex: 0 0 184px;
+    width: 184px;
+    max-width: 184px;
+    padding: 52px 8px 8px;
+  }
+
+  .dv-title {
+    font-size: 0.92rem;
+  }
+
+  .dv-prism-value {
+    font-size: 1.9rem;
+  }
+
+  .dv-result__hint {
+    font-size: 0.66rem;
+  }
+
+  .dv-kbd {
+    display: none;
+  }
+}
