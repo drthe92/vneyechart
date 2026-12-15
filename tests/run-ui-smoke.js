@@ -1937,6 +1937,312 @@ function readSwExpectations() {
       /4\s*m/.test(backFar.chip),
       `active=${backFar.active}m, test=${backFar.test}, chip="${backFar.chip}"`);
 
+    // ================================================================
+    // Wave 4.1 — Nhi khoa: dynamic-fixation (EMR + cảm ứng) + hiding-heidi
+    // ================================================================
+    await page.evaluate(() => {
+      localStorage.removeItem('hide-fixation-guide');
+      localStorage.removeItem('hide-heidi-guide');
+    });
+    await openTest('dynamic-fixation');
+    const dfxGuide = await page.evaluate(() => ({
+      rendered: window.__state.currentTest === 'dynamic-fixation',
+      guide: !!document.querySelector('[data-test="dfx-guide"]'),
+      start: !!document.getElementById('start-test-btn'),
+      inlineHandler: /onmouseover|onmouseout/i.test(document.getElementById('display-board').innerHTML),
+    }));
+    check('Dynamic fixation: hướng dẫn dựng bằng class (không inline handler) + nút Bắt đầu',
+      dfxGuide.rendered && dfxGuide.guide && dfxGuide.start && dfxGuide.inlineHandler === false,
+      `rendered=${dfxGuide.rendered}, guide=${dfxGuide.guide}, start=${dfxGuide.start}, inlineHandler=${dfxGuide.inlineHandler}`);
+
+    await page.evaluate(() => document.getElementById('start-test-btn').click());
+    await waitForUi(page, 'Dynamic fixation: phase 2 (sao + nút Kết thúc)',
+      () => !!document.querySelector('[data-test="dfx-finish-btn"]') &&
+        !!document.querySelector('.dfx-stage-svg'), null, 5000);
+    const dfxPhase2 = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-fixation');
+      const btn = document.querySelector('[data-test="dfx-finish-btn"]');
+      const r = btn ? btn.getBoundingClientRect() : null;
+      const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      return {
+        bg: getComputedStyle(document.getElementById('display-board')).backgroundColor,
+        star: !!document.querySelector('#display-board svg path'),
+        target: mod._targetSizePx,
+        expectedTarget: Math.round(15 * pxPerMm),
+        finishW: r ? r.width : 0,
+        finishH: r ? r.height : 0,
+      };
+    });
+    check('Dynamic fixation: giữ nền #000000 + cỡ sao 15×ccPxPerMm, có nút Kết thúc cảm ứng ≥44px',
+      dfxPhase2.bg === 'rgb(0, 0, 0)' && dfxPhase2.star &&
+      dfxPhase2.target === dfxPhase2.expectedTarget &&
+      dfxPhase2.finishW >= 44 && dfxPhase2.finishH >= 44,
+      `bg=${dfxPhase2.bg}, star=${dfxPhase2.star}, target=${dfxPhase2.target}px (expected ${dfxPhase2.expectedTarget}px), finish=${Math.round(dfxPhase2.finishW)}×${Math.round(dfxPhase2.finishH)}`);
+
+    // Phase 3 phải vừa 390px — min-width:400px cũ tràn ngang.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.querySelector('[data-test="dfx-finish-btn"]').click());
+    await waitForUi(page, 'Dynamic fixation: phase 3 (HUD chấm điểm CSM)',
+      () => !!document.getElementById('save-grading-btn'), null, 5000);
+    const dfxGrading = await page.evaluate(() => {
+      const hud = document.querySelector('[data-test="dfx-grading"]');
+      const r = hud ? hud.getBoundingClientRect() : null;
+      return {
+        hud: !!hud,
+        width: r ? r.width : 0,
+        left: r ? r.left : -1,
+        viewport: window.innerWidth,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        save: !!document.getElementById('save-grading-btn'),
+      };
+    });
+    check('Dynamic fixation 390×844: HUD CSM co giãn theo bề ngang (bỏ min-width 400px gây tràn)',
+      dfxGrading.hud && dfxGrading.save && dfxGrading.width <= dfxGrading.viewport &&
+      dfxGrading.left >= 0 && dfxGrading.overflowX <= 2,
+      `hud=${dfxGrading.hud}, width=${Math.round(dfxGrading.width)} <= viewport=${dfxGrading.viewport}, ` +
+      `left=${Math.round(dfxGrading.left)}, overflowX=${dfxGrading.overflowX}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(200);
+
+    const dfxSaved = await page.evaluate(() => {
+      window.__dfxCaps = [];
+      if (!window.__dfxWinListener) {
+        window.__dfxWinListener = true;
+        window.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (d.testId === 'dynamic-fixation') window.__dfxCaps.push(JSON.parse(JSON.stringify(d)));
+        });
+      }
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+      document.getElementById('save-grading-btn').click();
+      const examResults = window.__currentExam.results || [];
+      return {
+        caps: window.__dfxCaps.slice(),
+        exam: examResults
+          .filter((r) => r.testId === 'dynamic-fixation')
+          .map((r) => ({ testId: r.testId, test_type: r.test_type })),
+        hudGone: !document.querySelector('[data-test="dfx-grading"]'),
+        result: !!document.querySelector('[data-test="dfx-result"]'),
+        badge: (document.querySelector('[data-test="dfx-save-state"]')?.textContent || '').trim(),
+        savedFlag: window.__getTestModule('dynamic-fixation')._saved,
+      };
+    });
+    const dfxPayload = dfxSaved.caps[0] || null;
+    check('Dynamic fixation: lưu khi có phiên → EMR nhận qua window (bubbles) + testId/test_type/clinical_metrics',
+      dfxSaved.caps.length === 1 && dfxSaved.exam.length === 1 &&
+      !!dfxPayload && dfxPayload.test_type === 'Dynamic Fixation Stability' &&
+      dfxPayload.testId === 'dynamic-fixation' &&
+      dfxPayload.clinical_metrics?.['Định thị trung tâm (C)'] === 'PASS' &&
+      dfxPayload.clinical_metrics?.['CSM'] === 'C+S+M+',
+      `caps=${dfxSaved.caps.length}, exam=${JSON.stringify(dfxSaved.exam)}, test_type=${dfxPayload?.test_type}, CSM=${dfxPayload?.clinical_metrics?.['CSM']}`);
+    check('Dynamic fixation: lưu xong gỡ HUD chấm điểm khỏi DOM + trang kết quả báo "Đã lưu ✓"',
+      dfxSaved.hudGone && dfxSaved.result && dfxSaved.badge === 'Đã lưu ✓' && dfxSaved.savedFlag === true,
+      `hudGone=${dfxSaved.hudGone}, result=${dfxSaved.result}, badge="${dfxSaved.badge}", saved=${dfxSaved.savedFlag}`);
+
+    await page.waitForTimeout(250);
+    const dfxStill = await page.evaluate(() => ({
+      result: !!document.querySelector('[data-test="dfx-result"]'),
+      csm: (document.querySelector('[data-test="dfx-csm-label"]')?.textContent || '').trim(),
+    }));
+    check('Dynamic fixation: trang kết quả giữ trên màn (không bị cleanup xóa trắng ngay)',
+      dfxStill.result && dfxStill.csm === 'C+S+M+',
+      `result=${dfxStill.result}, CSM=${dfxStill.csm}`);
+
+    const dfxNoSession = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-fixation');
+      mod.render(0);
+      document.getElementById('start-test-btn')?.click();
+      document.querySelector('[data-test="dfx-finish-btn"]')?.click();
+      window.__dfxCaps = [];
+      window.__currentExam = null;
+      document.getElementById('save-grading-btn')?.click();
+      const badge = document.querySelector('[data-test="dfx-save-state"]');
+      const banner = document.getElementById('dfx-result-no-session');
+      return {
+        caps: window.__dfxCaps.length,
+        savedFlag: mod._saved,
+        badge: (badge?.textContent || '').trim(),
+        bannerVisible: !!banner && banner.hidden === false,
+        saveState: document.getElementById('dfx-result-save-btn')?.dataset.saveState || '',
+        result: !!document.querySelector('[data-test="dfx-result"]'),
+      };
+    });
+    check('Dynamic fixation: chưa mở phiên → KHÔNG phát EMR, badge "Chưa lưu", banner mở phiên hiện',
+      dfxNoSession.caps === 0 && dfxNoSession.savedFlag === false &&
+      dfxNoSession.badge === 'Chưa lưu' && dfxNoSession.bannerVisible &&
+      dfxNoSession.saveState === 'blocked' && dfxNoSession.result,
+      `caps=${dfxNoSession.caps}, badge="${dfxNoSession.badge}", banner=${dfxNoSession.bannerVisible}, saveState=${dfxNoSession.saveState}`);
+
+    // --- Hiding Heidi ---
+    await page.evaluate(() => localStorage.setItem('hide-heidi-guide', 'true'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    await openTest('hiding-heidi');
+    const hhd390 = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      const btns = ['hhd-wrong-btn', 'hhd-correct-btn'].map((id) => document.getElementById(id));
+      const rects = btns.map((b) => (b ? b.getBoundingClientRect() : null));
+      return {
+        state: mod._state,
+        bg: getComputedStyle(document.getElementById('display-board')).backgroundColor,
+        face: !!document.querySelector('.hhd-face'),
+        controls: !!document.querySelector('[data-test="hhd-controls"]'),
+        minW: Math.min(...rects.map((r) => (r ? r.width : 0))),
+        minH: Math.min(...rects.map((r) => (r ? r.height : 0))),
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    check('Hiding Heidi 390×844: giữ nền #808080 + mặt Heidi + 2 nút Đúng/Sai ≥44px, không tràn ngang',
+      hhd390.state === 'test' && hhd390.bg === 'rgb(128, 128, 128)' && hhd390.face &&
+      hhd390.controls && hhd390.minW >= 44 && hhd390.minH >= 44 && hhd390.overflowX <= 2,
+      `state=${hhd390.state}, bg=${hhd390.bg}, face=${hhd390.face}, controls=${hhd390.controls}, ` +
+      `min=${Math.round(hhd390.minW)}×${Math.round(hhd390.minH)}, overflowX=${hhd390.overflowX}`);
+
+    const hhdMenuGuard = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      const before = mod._contrastIndex;
+      const target = document.getElementById('menu-toggle-btn') || document.getElementById('sidebar');
+      mod._onBodyClick({ button: 0, target });
+      return { before, after: mod._contrastIndex, target: target ? target.id : '' };
+    });
+    check('Hiding Heidi: cú bấm #menu-toggle-btn/sidebar KHÔNG bị tính là câu trả lời ĐÚNG',
+      hhdMenuGuard.before === hhdMenuGuard.after,
+      `index ${hhdMenuGuard.before} → ${hhdMenuGuard.after} (target #${hhdMenuGuard.target})`);
+
+    const hhdTransition = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      const testHandler = mod._boundKeydown;
+      const removed = [];
+      const origRemove = document.removeEventListener.bind(document);
+      document.removeEventListener = function (type, fn, opts) {
+        removed.push({ type, fn });
+        return origRemove(type, fn, opts);
+      };
+      window.__hhdRemoved = removed;
+
+      window.__hhdCaps = [];
+      if (!window.__hhdWinListener) {
+        window.__hhdWinListener = true;
+        window.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (d.testId === 'hiding-heidi' || d.test_type === 'Preferential_Looking_Heidi') {
+            window.__hhdCaps.push(JSON.parse(JSON.stringify(d)));
+          }
+        });
+      }
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+
+      // 6 lần ĐÚNG → chạm mức 1.25% → trang kết quả.
+      for (let i = 0; i < 6; i++) document.getElementById('hhd-correct-btn')?.click();
+
+      return {
+        state: mod._state,
+        result: !!document.querySelector('[data-test="hhd-result"]'),
+        threshold: (document.querySelector('[data-test="hhd-threshold"]')?.textContent || '').trim(),
+        oldKeydownRemoved: removed.some((r) => r.type === 'keydown' && r.fn === testHandler),
+        newKeydownIsResult: mod._boundKeydown !== testHandler && typeof mod._boundKeydown === 'function',
+        ctxMenuDetached: mod._boundContextMenu === null,
+        bodyClickDetached: mod._boundClick === null,
+        badge: (document.querySelector('[data-test="hhd-save-state"]')?.textContent || '').trim(),
+        bannerHidden: document.getElementById('hhd-no-session')?.hidden,
+      };
+    });
+    check('Hiding Heidi: test→result gỡ listener keydown cũ (không rò) + hiện .vt-result-page ngưỡng 1.25%',
+      hhdTransition.state === 'result' && hhdTransition.result &&
+      hhdTransition.threshold === '1.25%' && hhdTransition.oldKeydownRemoved &&
+      hhdTransition.newKeydownIsResult && hhdTransition.ctxMenuDetached &&
+      hhdTransition.bodyClickDetached && hhdTransition.badge === 'Chưa lưu',
+      `state=${hhdTransition.state}, threshold="${hhdTransition.threshold}", oldKeydownRemoved=${hhdTransition.oldKeydownRemoved}, ` +
+      `newKeydown=${hhdTransition.newKeydownIsResult}, ctx=${hhdTransition.ctxMenuDetached}, click=${hhdTransition.bodyClickDetached}`);
+
+    await page.waitForTimeout(250);
+    const hhdStill = await page.evaluate(() => ({
+      result: !!document.querySelector('[data-test="hhd-result"]'),
+      board: !!window.__getTestModule('hiding-heidi')._board,
+      threshold: (document.querySelector('[data-test="hhd-threshold"]')?.textContent || '').trim(),
+    }));
+    check('Hiding Heidi: KHÔNG tự xóa display-board sau 100ms (trang kết quả còn nguyên)',
+      hhdStill.result && hhdStill.board && hhdStill.threshold === '1.25%',
+      `result=${hhdStill.result}, board=${hhdStill.board}, threshold="${hhdStill.threshold}"`);
+
+    const hhdSave = await page.evaluate(() => {
+      document.getElementById('hhd-save-btn')?.click();
+      const caps = window.__hhdCaps || [];
+      return {
+        caps,
+        badge: (document.querySelector('[data-test="hhd-save-state"]')?.textContent || '').trim(),
+        saveState: document.getElementById('hhd-save-btn')?.dataset.saveState || '',
+        sessionResults: (window.__currentExam?.results || [])
+          .filter((r) => r.test_type === 'Preferential_Looking_Heidi').length,
+        result: !!document.querySelector('[data-test="hhd-result"]'),
+      };
+    });
+    const hhdPayload = hhdSave.caps[0] || null;
+    check('Hiding Heidi: lưu khi có phiên → window nhận event (bubbles) + nút xanh "Đã lưu ✓", giữ trang',
+      hhdSave.caps.length === 1 && !!hhdPayload &&
+      hhdPayload.test_type === 'Preferential_Looking_Heidi' &&
+      Number(hhdPayload.clinical_metrics?.contrast_threshold_percent) === 1.25 &&
+      hhdSave.badge === 'Đã lưu ✓' && hhdSave.saveState === 'saved' &&
+      hhdSave.sessionResults === 1 && hhdSave.result,
+      `caps=${hhdSave.caps.length}, badge="${hhdSave.badge}", saveState=${hhdSave.saveState}, results=${hhdSave.sessionResults}`);
+
+    const hhdNoSession = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      document.getElementById('hhd-restart-btn')?.click();
+      window.__currentExam = null;
+      window.__hhdCaps = [];
+      for (let i = 0; i < 6; i++) document.getElementById('hhd-correct-btn')?.click();
+      document.getElementById('hhd-save-btn')?.click();
+      const badge = document.querySelector('[data-test="hhd-save-state"]');
+      const bannerWrap = document.querySelector('[data-test="hhd-session-banner"]');
+      return {
+        caps: (window.__hhdCaps || []).length,
+        savedFlag: mod._saved,
+        badge: (badge?.textContent || '').trim(),
+        bannerVisible: !!bannerWrap && bannerWrap.hidden === false,
+        saveState: document.getElementById('hhd-save-btn')?.dataset.saveState || '',
+        result: !!document.querySelector('[data-test="hhd-result"]'),
+      };
+    });
+    check('Hiding Heidi: chưa mở phiên → không phát EMR, giữ trang kết quả + banner mở phiên',
+      hhdNoSession.caps === 0 && hhdNoSession.savedFlag === false &&
+      hhdNoSession.badge === 'Chưa lưu' && hhdNoSession.bannerVisible &&
+      hhdNoSession.saveState === 'blocked' && hhdNoSession.result,
+      `caps=${hhdNoSession.caps}, badge="${hhdNoSession.badge}", banner=${hhdNoSession.bannerVisible}, saveState=${hhdNoSession.saveState}`);
+
+    const hhdCleanup = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      const resultHandler = mod._boundKeydown;
+      const before = (window.__hhdRemoved || []).length;
+      mod.cleanup();
+      const removed = (window.__hhdRemoved || []).slice(before);
+      return {
+        resultKeydownRemoved: removed.some((r) => r.type === 'keydown' && r.fn === resultHandler),
+        nullHandlers: mod._boundKeydown === null && mod._boundClick === null && mod._boundContextMenu === null,
+        boardCleared: document.getElementById('display-board').childElementCount === 0,
+        sessionListener: mod._sessionStartedHandler === null,
+      };
+    });
+    await page.evaluate(() => {
+      try { delete document.removeEventListener; } catch (e) { /* ignore */ }
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+    });
+    check('Hiding Heidi: cleanup gỡ keydown màn kết quả + reset tham chiếu listener (không rò)',
+      hhdCleanup.resultKeydownRemoved && hhdCleanup.nullHandlers &&
+      hhdCleanup.sessionListener && hhdCleanup.boardCleared,
+      `keydownRemoved=${hhdCleanup.resultKeydownRemoved}, nullHandlers=${hhdCleanup.nullHandlers}, ` +
+      `session=${hhdCleanup.sessionListener}, boardCleared=${hhdCleanup.boardCleared}`);
+
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
+
     // Chuyển workspace Huấn luyện
     await page.evaluate(() => document.getElementById('workspace-toggle-btn').click());
     // [FLAKE-1] Chờ workspace Huấn luyện hiện ra thay vì ngủ 1500ms.

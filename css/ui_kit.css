@@ -2339,3 +2339,395 @@
     font-size: 0.64rem;
   }
 }
+
+/* ============================================================
+   WAVE 4 — NHI KHOA: Định thị động (dfx-*) + Hiding Heidi (hhd-*)
+   Chỉ dùng token --vt-* / --z-*; nút chạm ≥ 44×44 px.
+   Giữ nguyên nền đo lâm sàng: dfx #000000, hhd #808080.
+   ============================================================ */
+
+/* ---------- 16. Dynamic Fixation — hướng dẫn ---------- */
+.dfx-guide {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal, 200);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.95);
+}
+
+.dfx-guide__card {
+  width: min(600px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(20px, 4vw, 40px);
+  border: 2px solid var(--vt-dark-border, #334155);
+  border-radius: var(--vt-radius-lg, 14px);
+  background: var(--vt-dark-surface, #1e293b);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-family: var(--vt-font-family);
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+.dfx-guide__title {
+  margin: 0 0 16px;
+  font-size: clamp(1.15rem, 3vw, 1.5rem);
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+.dfx-guide__body {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  text-align: left;
+}
+
+.dfx-guide__list {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.dfx-guide__list li {
+  margin: 8px 0;
+}
+
+.dfx-guide__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 0.875rem;
+  color: var(--vt-dark-muted, #94a3b8);
+  cursor: pointer;
+}
+
+.dfx-guide__check input {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.dfx-guide__actions {
+  display: flex;
+  justify-content: center;
+}
+
+/* ---------- 17. Dynamic Fixation — vùng đo ---------- */
+.dfx-stage-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.dfx-finish-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: var(--z-hud, 20);
+  min-height: 44px;
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  opacity: 0.55;
+}
+
+.dfx-finish-btn:hover,
+.dfx-finish-btn:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.7);
+}
+
+/* ---------- 18. Dynamic Fixation — chấm điểm CSM ---------- */
+.dfx-grading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-modal, 200);
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: clamp(16px, 3vw, 32px);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--vt-success, #059669);
+  border-radius: var(--vt-radius-lg, 14px);
+  background: var(--vt-dark-surface, #1e293b);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-family: var(--vt-font-family);
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+.dfx-grading__title {
+  margin: 0 0 16px;
+  font-size: clamp(1.05rem, 2.5vw, 1.35rem);
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+.dfx-csm {
+  display: grid;
+  gap: var(--vt-gap-sm, 8px);
+  margin-bottom: 12px;
+}
+
+.dfx-csm__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vt-gap-sm, 8px);
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid var(--vt-success, #059669);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-success-soft, #ecfdf5);
+  color: var(--vt-text, #0f172a);
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dfx-csm__item[aria-pressed="false"] {
+  border-color: var(--vt-danger-border, #ef4444);
+  background: var(--vt-danger-bg, #fef2f2);
+}
+
+.dfx-csm__item:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.dfx-csm__status {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--vt-success-hover, #047857);
+}
+
+.dfx-csm__item[aria-pressed="false"] .dfx-csm__status {
+  color: var(--vt-danger-hover, #b91c1c);
+}
+
+.dfx-grading__hint {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+.dfx-grading__banner {
+  margin-bottom: 8px;
+}
+
+.dfx-grading__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.dfx-grading__actions > .vt-btn {
+  min-width: 200px;
+}
+
+.dfx-status {
+  min-height: 1.1em;
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+.dfx-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+/* ---------- 19. Hiding Heidi — hướng dẫn ---------- */
+.hhd-intro {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal, 200);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(42, 42, 42, 0.96);
+}
+
+.hhd-intro__card {
+  width: min(700px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(20px, 4vw, 40px);
+  border: 2px solid var(--vt-dark-border, #334155);
+  border-radius: var(--vt-radius-lg, 14px);
+  background: var(--vt-dark-surface, #1e293b);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-family: var(--vt-font-family);
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+.hhd-intro__title {
+  margin: 0 0 12px;
+  font-size: clamp(1.1rem, 2.6vw, 1.4rem);
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+.hhd-intro__body {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  text-align: left;
+}
+
+.hhd-intro__list {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.hhd-intro__list li {
+  margin: 8px 0;
+}
+
+.hhd-intro__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 0.875rem;
+  color: var(--vt-dark-muted, #94a3b8);
+  cursor: pointer;
+}
+
+.hhd-intro__check input {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.hhd-intro__actions {
+  display: flex;
+  justify-content: center;
+}
+
+/* ---------- 20. Hiding Heidi — vùng đo ---------- */
+.hhd-face-container {
+  position: absolute;
+  width: 50%;
+  height: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.hhd-face {
+  display: block;
+}
+
+.hhd-controls {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: var(--z-hud, 20);
+  display: flex;
+  gap: var(--vt-gap-sm, 8px);
+  padding: 6px;
+  transform: translateX(-50%);
+  border-radius: var(--vt-radius-md, 10px);
+  background: rgba(42, 42, 42, 0.6);
+}
+
+.hhd-btn {
+  min-width: 116px;
+  min-height: 48px;
+  color: #ffffff;
+}
+
+.hhd-btn--correct {
+  border-color: var(--vt-success-strong, #065f46);
+  background: var(--vt-success-strong, #065f46);
+}
+
+.hhd-btn--correct:hover:not(:disabled) {
+  background: var(--vt-success-hover, #047857);
+  border-color: var(--vt-success-hover, #047857);
+}
+
+.hhd-btn--wrong {
+  border-color: var(--vt-danger, #dc2626);
+  background: var(--vt-danger, #dc2626);
+}
+
+.hhd-btn--wrong:hover:not(:disabled) {
+  background: var(--vt-danger-hover, #b91c1c);
+  border-color: var(--vt-danger-hover, #b91c1c);
+}
+
+/* ---------- 21. Hiding Heidi — trang kết quả ---------- */
+.hhd-result {
+  max-width: none;
+}
+
+.hhd-status {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.hhd-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+/* ---------- 22. Responsive nhi khoa (390×844) ---------- */
+@media (max-width: 600px) {
+  .dfx-guide,
+  .hhd-intro {
+    padding: 10px;
+  }
+
+  .dfx-guide__card,
+  .hhd-intro__card {
+    padding: 16px;
+  }
+
+  .dfx-grading {
+    width: calc(100% - 16px);
+    padding: 14px;
+  }
+
+  .dfx-grading__actions {
+    justify-content: stretch;
+  }
+
+  .dfx-grading__actions > .vt-btn {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .dfx-csm__item {
+    font-size: 0.95rem;
+  }
+
+  .hhd-controls {
+    width: calc(100% - 24px);
+  }
+
+  .hhd-controls > .hhd-btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}

@@ -68,6 +68,50 @@
             const n = parseFloat(String(v).replace(',', '.'));
             return isNaN(n) ? null : n;
         };
+        const moduleId = String(result.testId || result.test_id || '').toLowerCase();
+
+        // Nhi khoa — Định thị động (CSM): module gửi testId + clinical_metrics.
+        if (/dynamic[\s_-]?fixation|định thị nhi/.test(type) || /dynamic-fixation/.test(moduleId)) {
+            const readGrade = (needle) => {
+                for (const [k, v] of Object.entries(metrics)) {
+                    if (!String(k).toLowerCase().includes(needle)) continue;
+                    const s = String(v).toUpperCase();
+                    if (/PASS|ĐẠT|BÌNH THƯỜNG|✓|\+/.test(s)) return true;
+                    if (/FAIL|KHÔNG|✗|−|-/.test(s)) return false;
+                }
+                return null;
+            };
+            const c = readGrade('trung tâm');
+            const s = readGrade('vững');
+            const m = readGrade('duy trì');
+            if (c === null && s === null && m === null) return 'Chưa đủ dữ liệu để nhận định';
+
+            const mark = (v) => (v === true ? '+' : (v === false ? '−' : '?'));
+            const csm = `C${mark(c)}S${mark(s)}M${mark(m)}`;
+            if (c === true && s !== false && m !== false) {
+                return `✅ Định thị trung tâm, vững và duy trì (${csm}) — phù hợp định thị hoàng điểm.`;
+            }
+            if (c === false) {
+                return `⚠️ Mất định thị trung tâm (${csm}) — gợi ý lác hoặc giảm thị lực trung tâm; cần cover test và đánh giá hoàng điểm.`;
+            }
+            return `⚠️ Định thị trung tâm nhưng không vững/không duy trì (${csm}) — gợi ý rung giật nhãn cầu hoặc giảm chú ý; theo dõi.`;
+        }
+
+        // Nhi khoa — Hiding Heidi (preferential looking, ngưỡng tương phản %).
+        // Đặt trước nhánh Pelli/contrast để không bị nhánh chung bắt nhầm.
+        if (/heidi|preferential/.test(type) || /hiding-heidi/.test(moduleId)) {
+            const raw = find(['contrast_threshold_percent', 'ngưỡng độ nhạy', 'ngưỡng']);
+            const thresholdText = String(raw === null || raw === undefined ? '' : raw).trim();
+            if (!thresholdText || /không đạt/i.test(thresholdText)) {
+                return '⚠️ Không xác định được ngưỡng tương phản (không đạt mức thấp nhất) — cần kiểm tra lại hợp tác và thị lực.';
+            }
+            const n = num(raw);
+            if (n === null) return 'Chưa đủ dữ liệu để nhận định';
+            if (n <= 1.25) return `✅ Độ nhạy tương phản tốt (ngưỡng ${n}%) — trong giới hạn tham chiếu nhi khoa.`;
+            if (n <= 2.5) return `Ngưỡng tương phản trong giới hạn tham chiếu nhi khoa (${n}%).`;
+            if (n <= 5) return `Ngưỡng tương phản giảm nhẹ (${n}%) — theo dõi, đối chiếu thị lực và hợp tác của trẻ.`;
+            return `⚠️ Ngưỡng tương phản giảm (${n}%) — gợi ý giảm độ nhạy tương phản; cần đánh giá thêm.`;
+        }
 
         // HRR-Style (Sàng lọc sắc giác hình học) — đặt TRƯỚC nhánh D-15 để
         // không bị regex 'sắc giác' chung bắt nhầm.

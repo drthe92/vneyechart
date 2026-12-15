@@ -12,14 +12,17 @@
  *   - Staircase algorithm with fail counting (_failCounts)
  *   - Clinical contrast levels: 100%, 25%, 10%, 5%, 2.5%, 1.25%
  *   - Color interpolation between Black (#000000) and Background Gray (#808080)
- *   - Left Click: Child correct (decrease contrast, randomize position)
- *   - Right Click: Child incorrect (increase contrast or end test if 2 failures)
- *   - Result screen with threshold display and save button
+ *   - Left Click/Space/nút cảm ứng: Child correct (decrease contrast, randomize position)
+ *   - Right Click/nút cảm ứng: Child incorrect (increase contrast or end test if 2 failures)
+ *   - Result page (.vt-result-page) with threshold + banner phiên khám + nút Lưu xanh lá
  *   - No pink cheeks, thick strokes (16px), round linecaps
+ *   - Listener cleanup tường minh (không rò _boundKeydown khi chuyển test → result)
  *   - Cleanup function for proper garbage collection
  *
  * Module id = 'hiding-heidi'
  */
+
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -45,6 +48,22 @@ const STROKE_WIDTH = 16;
 const STROKE_LINECAP = 'round';
 const STROKE_LINEJOIN = 'round';
 
+const SAVE_LABEL = 'Lưu kết quả';
+
+/** Vùng chrome ngoài module không được tính là câu trả lời "ĐÚNG". */
+const CLICK_IGNORE_SELECTOR = [
+  '#menu-toggle-btn',
+  '#sidebar',
+  'button',
+  '.vt-btn',
+  '.hhd-controls',
+  '.global-dialog-overlay',
+  '.exam-modal',
+  '.cc-modal-overlay',
+  '.calib-modal-overlay',
+  '.remote-modal-overlay',
+].join(', ');
+
 // ================================================================
 //  Hiding Heidi Module
 // ================================================================
@@ -68,8 +87,8 @@ const hidingHeidi = {
   /** Intro modal element reference */
   _introModal: null,
 
-  /** Result modal element reference */
-  _resultModal: null,
+  /** Result page element reference */
+  _resultPage: null,
 
   /** Current contrast level index */
   _contrastIndex: 0,
@@ -83,10 +102,14 @@ const hidingHeidi = {
   /** Final threshold value (for result screen) */
   _finalThreshold: null,
 
+  /** Đã lưu thật vào phiên khám hay chưa */
+  _saved: false,
+
   /** Bound event handlers (for cleanup) */
   _boundKeydown: null,
   _boundContextMenu: null,
   _boundClick: null,
+  _sessionStartedHandler: null,
 
   /** Display board element */
   _board: null,
@@ -131,7 +154,7 @@ const hidingHeidi = {
     svg.setAttribute('height', '100%');
     svg.setAttribute('viewBox', `0 0 ${FACE_VIEWBOX_SIZE} ${FACE_VIEWBOX_SIZE}`);
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    svg.style.cssText = 'display: block;';
+    svg.classList.add('hhd-face');
 
     // Define styles for thick, rounded strokes - NO CHEEKS ALLOWED
     const style = document.createElementNS(svgNS, 'style');
@@ -316,55 +339,28 @@ const hidingHeidi = {
 
     // Create modal overlay
     this._introModal = document.createElement('div');
+    this._introModal.className = 'hhd-intro';
     this._introModal.id = 'heidi-intro-modal';
-    this._introModal.style.cssText = `
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      background: rgba(40, 40, 40, 0.95);
-      border: 2px solid #808080;
-      border-radius: 12px;
-      padding: 40px;
-      max-width: 700px;
-      width: 90%;
-      color: white;
-      font-family: Arial, sans-serif;
-      text-align: center;
-      z-index: 1000;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-    `;
-
-    // Modal content with updated instructions for Staircase algorithm
     this._introModal.innerHTML = `
-      <h2 style="margin: 0 0 20px 0; font-size: 24px; color: #ffffff;">Khám Độ nhạy tương phản (Hiding Heidi)</h2>
-      <div style="text-align: left; margin: 20px 0; line-height: 1.8; font-size: 16px;">
-        <p><strong>Hướng dẫn thuật toán Bậc thang:</strong></p>
-        <ul style="list-style: none; padding: 0;">
-          <li style="margin: 10px 0;">🖱️ <strong>Chuột trái</strong>: Trẻ chỉ ĐÚNG (Chuyển vị trí, Giảm tương phản)</li>
-          <li style="margin: 10px 0;">🖱️ <strong>Chuột phải</strong>: Trẻ chỉ SAI (Tăng tương phản để thử lại)</li>
-          <li style="margin: 10px 0;">📊 <strong>Kết thúc</strong>: Tự động khi trẻ sai 2 lần cùng mức hoặc đạt mức thấp nhất</li>
-        </ul>
-      </div>
-      <div style="margin: 20px 0; text-align: left;">
-        <label style="cursor: pointer; font-size: 14px; color: #cccccc;">
-          <input type="checkbox" id="heidi-hide-guide" style="margin-right: 8px; cursor: pointer;">
-          Không hiển thị lại thông báo này
+      <div class="hhd-intro__card" data-test="hhd-intro">
+        <h2 class="hhd-intro__title">Khám Độ nhạy tương phản (Hiding Heidi)</h2>
+        <div class="hhd-intro__body">
+          <p><strong>Hướng dẫn thuật toán Bậc thang:</strong></p>
+          <ul class="hhd-intro__list">
+            <li><strong>ĐÚNG</strong> (Space / phím → / nút <em>Đúng</em>): chuyển vị trí, giảm tương phản.</li>
+            <li><strong>SAI</strong> (chuột phải / phím ← / nút <em>Sai</em>): tăng tương phản để thử lại.</li>
+            <li><strong>Kết thúc</strong>: tự động khi trẻ sai 2 lần cùng mức hoặc đạt mức thấp nhất.</li>
+          </ul>
+        </div>
+        <label class="hhd-intro__check" for="heidi-hide-guide">
+          <input type="checkbox" id="heidi-hide-guide">
+          <span>Không hiển thị lại thông báo này</span>
         </label>
+        <div class="hhd-intro__actions">
+          <button type="button" id="heidi-start-btn" class="vt-btn vt-btn--primary"
+            data-test="hhd-start-btn">Bắt đầu Test</button>
+        </div>
       </div>
-      <button id="heidi-start-btn" style="
-        background: #808080;
-        color: white;
-        border: none;
-        padding: 12px 40px;
-        font-size: 18px;
-        border-radius: 6px;
-        cursor: pointer;
-        margin-top: 10px;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='#666666'" onmouseout="this.style.background='#808080'">
-        Bắt đầu Test
-      </button>
     `;
 
     this._board.appendChild(this._introModal);
@@ -399,6 +395,9 @@ const hidingHeidi = {
    * @private
    */
   _startTest() {
+    // Gỡ listener của phase trước (intro/result) trước khi gán mới.
+    this._detachTestListeners();
+
     // Set state to test
     this._state = 'test';
 
@@ -406,6 +405,7 @@ const hidingHeidi = {
     this._contrastIndex = 0;  // Start at 100%
     this._facePosition = 'q1';
     this._finalThreshold = null;
+    this._saved = false;
 
     // Initialize fail counts dictionary for all contrast levels
     this._failCounts = {};
@@ -422,7 +422,7 @@ const hidingHeidi = {
     // Create container for face (allows positioning in quadrants)
     const container = document.createElement('div');
     container.id = 'heidi-face-container';
-    container.style.cssText = 'position: absolute; transform: translate(-50%, -50%); width: 50%; height: 50%;';
+    container.className = 'hhd-face-container';
     this._board.appendChild(container);
 
     // Create SVG face with current contrast (100%)
@@ -433,6 +433,35 @@ const hidingHeidi = {
 
     // Randomize initial position (to a random quadrant)
     this._randomizePosition();
+
+    // Nút cảm ứng Đúng/Sai (390×844 không có chuột phải).
+    const controls = document.createElement('div');
+    controls.className = 'hhd-controls';
+    controls.dataset.test = 'hhd-controls';
+    controls.innerHTML = `
+      <button type="button" id="hhd-wrong-btn" class="vt-btn hhd-btn hhd-btn--wrong"
+        data-test="hhd-wrong-btn" aria-label="Trẻ chỉ SAI — tăng tương phản">✗ Sai</button>
+      <button type="button" id="hhd-correct-btn" class="vt-btn hhd-btn hhd-btn--correct"
+        data-test="hhd-correct-btn" aria-label="Trẻ chỉ ĐÚNG — giảm tương phản">✓ Đúng</button>
+    `;
+    this._board.appendChild(controls);
+
+    const wrongBtn = document.getElementById('hhd-wrong-btn');
+    const correctBtn = document.getElementById('hhd-correct-btn');
+    if (wrongBtn) {
+      wrongBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._handleIncorrect();
+      });
+    }
+    if (correctBtn) {
+      correctBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._handleCorrect();
+      });
+    }
 
     // Bind event handlers
     this._boundKeydown = this._onKeydown.bind(this);
@@ -445,17 +474,31 @@ const hidingHeidi = {
   },
 
   /**
-   * Handle body click for Staircase algorithm (left click = child correct).
-   * @param {MouseEvent} e
+   * Gỡ toàn bộ listener của phase test (keydown/contextmenu/body click).
+   * Bắt buộc gọi trước khi gán listener mới để không rò _boundKeydown.
    * @private
    */
-  _onBodyClick(e) {
-    // Only handle during test state and left click (button === 0)
-    if (this._state !== 'test' || e.button !== 0) return;
+  _detachTestListeners() {
+    if (this._boundKeydown) {
+      document.removeEventListener('keydown', this._boundKeydown);
+      this._boundKeydown = null;
+    }
+    if (this._boundContextMenu) {
+      document.removeEventListener('contextmenu', this._boundContextMenu);
+      this._boundContextMenu = null;
+    }
+    if (this._boundClick) {
+      document.body.removeEventListener('click', this._boundClick);
+      this._boundClick = null;
+    }
+  },
 
-    // Ignore clicks on modals if somehow present
-    if (this._introModal && this._introModal.contains(e.target)) return;
-    if (this._resultModal && this._resultModal.contains(e.target)) return;
+  /**
+   * Xử lý câu trả lời ĐÚNG của trẻ (giảm tương phản).
+   * @private
+   */
+  _handleCorrect() {
+    if (this._state !== 'test') return;
 
     // Reset fail count for current level
     this._failCounts[this._contrastIndex] = 0;
@@ -476,52 +519,17 @@ const hidingHeidi = {
   },
 
   /**
-   * Handle keydown events for blind controls.
-   * @param {KeyboardEvent} e
+   * Xử lý câu trả lời SAI của trẻ (tăng tương phản hoặc kết thúc).
    * @private
    */
-  _onKeydown(e) {
-    // Only handle keys during test state
+  _handleIncorrect() {
     if (this._state !== 'test') return;
-
-    switch (e.key) {
-      case ' ':
-      case 'Spacebar':
-        // Space = same as left click (child correct)
-        e.preventDefault();
-
-        this._failCounts[this._contrastIndex] = 0;
-
-        if (this._contrastIndex >= CONTRAST_LEVELS.length - 1) {
-          this._finalThreshold = CONTRAST_LEVELS[this._contrastIndex];
-          this._showResult();
-          return;
-        }
-
-        this._contrastIndex++;
-        this._updateContrast();
-        this._randomizePosition();
-        break;
-    }
-  },
-
-  /**
-   * Handle contextmenu event (right-click = child incorrect).
-   * @param {MouseEvent} e
-   * @private
-   */
-  _onContextMenu(e) {
-    // Only handle during test state
-    if (this._state !== 'test') return;
-
-    e.preventDefault();
 
     // Increase fail count for current level
     this._failCounts[this._contrastIndex]++;
 
     // Check if failed 2 times at current level
     if (this._failCounts[this._contrastIndex] >= 2) {
-
       // Threshold is previous level (if not at level 0)
       if (this._contrastIndex > 0) {
         this._finalThreshold = CONTRAST_LEVELS[this._contrastIndex - 1];
@@ -542,12 +550,79 @@ const hidingHeidi = {
   },
 
   /**
-   * Show result screen with threshold display.
+   * Handle body click for Staircase algorithm (left click = child correct).
+   * @param {MouseEvent} e
+   * @private
+   */
+  _onBodyClick(e) {
+    // Only handle during test state and left click (button === 0)
+    if (this._state !== 'test' || e.button !== 0) return;
+
+    // Ignore clicks on modals/result nếu còn trong DOM
+    if (this._introModal && this._introModal.contains(e.target)) return;
+    if (this._resultPage && this._resultPage.contains(e.target)) return;
+
+    // Không biến cú bấm menu/sidebar/nút cảm ứng thành câu trả lời "ĐÚNG".
+    const target = e.target;
+    if (target && typeof target.closest === 'function' && target.closest(CLICK_IGNORE_SELECTOR)) return;
+
+    this._handleCorrect();
+  },
+
+  /**
+   * Handle keydown events for blind controls.
+   * @param {KeyboardEvent} e
+   * @private
+   */
+  _onKeydown(e) {
+    // Only handle keys during test state
+    if (this._state !== 'test') return;
+
+    switch (e.key) {
+      case ' ':
+      case 'Spacebar':
+      case 'Enter':
+      case 'ArrowRight':
+        // ĐÚNG = giảm tương phản
+        e.preventDefault();
+        this._handleCorrect();
+        break;
+      case 'ArrowLeft':
+      case 'Backspace':
+        // SAI = tăng tương phản để thử lại
+        e.preventDefault();
+        this._handleIncorrect();
+        break;
+      default:
+        break;
+    }
+  },
+
+  /**
+   * Handle contextmenu event (right-click = child incorrect).
+   * @param {MouseEvent} e
+   * @private
+   */
+  _onContextMenu(e) {
+    // Only handle during test state
+    if (this._state !== 'test') return;
+
+    e.preventDefault();
+    this._handleIncorrect();
+  },
+
+  /**
+   * Show result page with threshold display (.vt-result-page).
    * @private
    */
   _showResult() {
+    if (this._state === 'result') return;
+
     // Set state to result
     this._state = 'result';
+
+    // Gỡ listener phase test TRƯỚC khi gán listener màn kết quả.
+    this._detachTestListeners();
 
     // Hide/remove SVG face
     if (this._svg) {
@@ -558,66 +633,73 @@ const hidingHeidi = {
       this._svg = null;
     }
 
-    // Keep gray background
-    this._board.style.backgroundColor = HEIDI_BG_COLOR;
-
-    // Create result modal
-    this._resultModal = document.createElement('div');
-    this._resultModal.id = 'heidi-result-modal';
-    this._resultModal.style.cssText = `
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      background: rgba(40, 40, 40, 0.95);
-      border: 2px solid #808080;
-      border-radius: 12px;
-      padding: 40px;
-      max-width: 600px;
-      width: 90%;
-      color: white;
-      font-family: Arial, sans-serif;
-      text-align: center;
-      z-index: 1000;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-    `;
+    // Chuẩn bị board cho trang kết quả (không phải nền đo #808080).
+    this._board.innerHTML = '';
+    this._board.style.backgroundColor = '';
+    this._board.style.position = '';
+    this._board.style.overflow = '';
 
     // Format threshold display
     const thresholdDisplay = typeof this._finalThreshold === 'string'
       ? this._finalThreshold
       : `${this._finalThreshold}%`;
 
-    // Modal content
-    this._resultModal.innerHTML = `
-      <h2 style="margin: 0 0 20px 0; font-size: 24px; color: #ffffff;">Hoàn thành Khám</h2>
-      <div style="margin: 30px 0; font-size: 20px; line-height: 1.6;">
-        <p><strong>Ngưỡng độ nhạy tương phản:</strong></p>
-        <p style="font-size: 36px; color: #808080; margin: 20px 0; font-weight: bold;">${thresholdDisplay}</p>
-      </div>
-      <button id="heidi-save-btn" style="
-        background: #808080;
-        color: white;
-        border: none;
-        padding: 12px 40px;
-        font-size: 18px;
-        border-radius: 6px;
-        cursor: pointer;
-        margin-top: 10px;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='#666666'" onmouseout="this.style.background='#808080'">
-        Lưu kết quả & Kết thúc (Enter)
-      </button>
+    this._board.innerHTML = `
+      <section class="vt-result-page hhd-result" data-test="hhd-result">
+        <header class="vt-result-page__header">
+          <h1 class="vt-result-page__title">Hoàn thành · Độ nhạy tương phản (Heidi)</h1>
+          <span class="vt-result-page__badge ${this._saved ? 'vt-result-page__badge--normal' : 'vt-result-page__badge--invalid'}"
+            data-test="hhd-save-state">${this._saved ? 'Đã lưu ✓' : 'Chưa lưu'}</span>
+        </header>
+        <div class="vt-result-page__metrics">
+          <div class="vt-result-page__metric">
+            <span class="vt-result-page__label">Ngưỡng độ nhạy tương phản</span>
+            <span class="vt-result-page__value" data-test="hhd-threshold">${thresholdDisplay}</span>
+          </div>
+        </div>
+        <div class="vt-result-page__banner" data-test="hhd-session-banner"${this._saved ? ' hidden' : ''}>
+          ${renderNoSessionBanner({
+            bannerId: 'hhd-no-session',
+            startButtonId: 'hhd-start-exam-btn',
+            startButtonTestId: 'hhd-start-exam-btn',
+            hidden: this._saved,
+          })}
+        </div>
+        <p id="hhd-result-status" class="hhd-status" role="status"></p>
+        <div class="vt-result-page__actions">
+          <button type="button" id="hhd-restart-btn" class="vt-btn vt-btn--secondary"
+            data-test="hhd-restart">↻ Đo lại</button>
+          <button type="button" id="hhd-exit-btn" class="vt-btn vt-btn--secondary"
+            data-test="hhd-exit">Thoát</button>
+          <button type="button" id="hhd-save-btn" class="vt-btn vt-btn--save"
+            data-test="hhd-save">
+            <span data-vt-save-label>${SAVE_LABEL}</span>
+          </button>
+        </div>
+        <p class="vt-result-page__disclaimer">Ngưỡng do thuật toán bậc thang tự tính — bác sĩ đối chiếu hợp tác của trẻ trước khi kết luận.</p>
+      </section>
     `;
 
-    this._board.appendChild(this._resultModal);
+    this._resultPage = this._board.querySelector('[data-test="hhd-result"]');
 
-    // Bind button click and Enter key
-    const saveBtn = document.getElementById('heidi-save-btn');
-    if (saveBtn) {
-      saveBtn.addEventListener('click', () => {
-        this._saveAndExit();
+    const saveBtn = document.getElementById('hhd-save-btn');
+    if (saveBtn) saveBtn.addEventListener('click', () => this._saveAndExit());
+
+    const restartBtn = document.getElementById('hhd-restart-btn');
+    if (restartBtn) restartBtn.addEventListener('click', () => this._restart());
+
+    const exitBtn = document.getElementById('hhd-exit-btn');
+    if (exitBtn) exitBtn.addEventListener('click', () => this._exit());
+
+    const startExamBtn = document.getElementById('hhd-start-exam-btn');
+    if (startExamBtn) {
+      startExamBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
       });
     }
+
+    this._updateResultUI();
 
     // Add Enter key listener for result screen
     this._boundKeydown = this._onResultKeydown.bind(this);
@@ -635,22 +717,81 @@ const hidingHeidi = {
     if (e.key === 'Enter') {
       e.preventDefault();
       this._saveAndExit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      this._exit();
     }
   },
 
   /**
-   * Save result and exit.
+   * Đồng bộ banner phiên khám, nút Lưu và dòng trạng thái trang kết quả.
+   * @private
+   */
+  _updateResultUI() {
+    const hasSession = !!window.__currentExam;
+
+    const banner = document.getElementById('hhd-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+    const bannerWrap = document.querySelector('[data-test="hhd-session-banner"]');
+    if (bannerWrap) bannerWrap.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('hhd-save-btn');
+    if (saveBtn) {
+      if (this._saved) {
+        setSaveButtonState(saveBtn, 'saved', { savedLabel: 'Đã lưu ✓' });
+      } else if (!hasSession) {
+        setSaveButtonState(saveBtn, 'blocked', { blockedLabel: SAVE_LABEL });
+      } else {
+        setSaveButtonState(saveBtn, 'idle', { idleLabel: SAVE_LABEL });
+      }
+    }
+
+    const badge = document.querySelector('[data-test="hhd-save-state"]');
+    if (badge) {
+      badge.textContent = this._saved ? 'Đã lưu ✓' : 'Chưa lưu';
+      badge.classList.toggle('vt-result-page__badge--normal', this._saved);
+      badge.classList.toggle('vt-result-page__badge--invalid', !this._saved);
+    }
+
+    const status = document.getElementById('hhd-result-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Chưa lưu — bấm “Lưu kết quả” để ghi vào hồ sơ.';
+      }
+    }
+  },
+
+  /**
+   * Save result into the exam session. Chỉ phát EMR khi có phiên khám;
+   * KHÔNG xóa display-board (giữ trang kết quả cho KTV đọc/chụp).
    * @private
    */
   _saveAndExit() {
+    if (this._saved) return;
+
+    if (!window.__currentExam) {
+      this._updateResultUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Heidi chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
     // Prepare threshold value for JSON
     const thresholdValue = typeof this._finalThreshold === 'string'
       ? this._finalThreshold
       : this._finalThreshold;
 
-    // Dispatch CustomEvent
-    const event = new CustomEvent('visionTestCompleted', {
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
+        testId: this.id,
         test_type: 'Preferential_Looking_Heidi',
         eye_tested: 'OU',
         clinical_metrics: {
@@ -658,24 +799,36 @@ const hidingHeidi = {
         }
       },
       bubbles: true
-    });
+    }));
 
-    document.dispatchEvent(event);
+    this._saved = true;
+    this._updateResultUI();
+  },
 
-    // Cleanup
-    setTimeout(() => {
-      this.cleanup();
-    }, 100);
+  /** Đo lại từ trang kết quả (giữ nguyên lựa chọn ẩn hướng dẫn). */
+  _restart() {
+    this._removeResult();
+    this._saved = false;
+    this._finalThreshold = null;
+    this._state = 'intro';
+    if (!this._board) this._board = document.getElementById('display-board');
+    if (!this._board) return;
+    this._showIntro();
+  },
+
+  /** Thoát bài (main.js cleanup module đang rời). */
+  _exit() {
+    document.dispatchEvent(new CustomEvent('app:back'));
   },
 
   /**
-   * Remove result modal from DOM.
+   * Remove result page from DOM.
    * @private
    */
   _removeResult() {
-    if (this._resultModal) {
-      this._resultModal.remove();
-      this._resultModal = null;
+    if (this._resultPage) {
+      this._resultPage.remove();
+      this._resultPage = null;
     }
   },
 
@@ -702,12 +855,22 @@ const hidingHeidi = {
     this._contrastIndex = 0;
     this._facePosition = 'q1';
     this._finalThreshold = null;
+    this._saved = false;
+    this._resultPage = null;
 
     // Get display board element
     this._board = document.getElementById('display-board');
     if (!this._board) {
       console.error('[HidingHeidi] display-board element not found');
       return;
+    }
+
+    // Theo dõi mở phiên khám để cập nhật trang kết quả.
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => {
+        if (this._state === 'result') this._updateResultUI();
+      };
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
     }
 
     // Show intro screen (will check localStorage and possibly skip to test)
@@ -720,22 +883,14 @@ const hidingHeidi = {
    */
   cleanup() {
     // Remove event listeners
-    if (this._boundKeydown) {
-      document.removeEventListener('keydown', this._boundKeydown);
-      this._boundKeydown = null;
+    this._detachTestListeners();
+
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
     }
 
-    if (this._boundContextMenu) {
-      document.removeEventListener('contextmenu', this._boundContextMenu);
-      this._boundContextMenu = null;
-    }
-
-    if (this._boundClick) {
-      document.body.removeEventListener('click', this._boundClick);
-      this._boundClick = null;
-    }
-
-    // Remove modals if present
+    // Remove modals/result page if present
     this._removeIntro();
     this._removeResult();
 
@@ -761,6 +916,7 @@ const hidingHeidi = {
 
     // Reset state
     this._state = 'intro';
+    this._saved = false;
     this._failCounts = {};
   }
 };
