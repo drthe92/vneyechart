@@ -13,6 +13,7 @@
 
 import { SLOAN } from './optotype_paths.js';
 import { RED_BG_COMP as RED_BG, GREEN_BG_COMP as GREEN_BG } from './crosstalk.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -41,6 +42,12 @@ const duochromeModule = {
   steps: [0],
 
   _chartData: [],
+  _rowGaps: [],
+  _lastChoice: null,
+  _selectedEye: 'OD',
+  _saved: false,
+  _saveAttempted: false,
+  _sessionStartedHandler: null,
 
   // ================================================================
   //  Render
@@ -51,71 +58,15 @@ const duochromeModule = {
     if (!board) return;
 
     this._lastChoice = null;
+    this._saved = false;
+    this._saveAttempted = false;
     this._generateChartData();
     const rowsHtml = this._buildRowsHtml();
+    this._applyDynamicStyles();
 
     board.innerHTML = `
-      <style>
-        .duo-container {
-          display: flex;
-          width: 100%;
-          height: 100%;
-          overflow: hidden;
-        }
-        .duo-half {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          height: 100%;
-          position: relative;
-          overflow: hidden;
-        }
-        .duo-red { background: ${RED_BG}; }
-        .duo-green { background: ${GREEN_BG}; }
-        .duo-label {
-          position: absolute;
-          top: 12px;
-          font-family: 'Segoe UI', Arial, sans-serif;
-          font-size: 0.75rem;
-          font-weight: 700;
-          letter-spacing: 2px;
-          color: rgba(255,255,255,0.25);
-          user-select: none;
-          text-transform: uppercase;
-        }
-        .duo-chart {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-        }
-        .duo-row {
-          display: flex;
-          justify-content: center;
-          align-items: center;
-        }
-        .duo-row svg {
-          display: block;
-        }
-        .duo-chart {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          width: 100%;
-          height: 100%;
-        }
-        .duo-row {
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          width: 100%;
-        }
-      </style>
-      <div style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0;">
-        <div class="duo-container" style="flex:1;min-height:0;">
+      <div id="duo-root" class="duo-shell">
+        <div class="duo-container">
           <div class="duo-half duo-red">
             <div class="duo-label">ĐỎ</div>
             <div class="duo-chart">${rowsHtml}</div>
@@ -126,23 +77,61 @@ const duochromeModule = {
           </div>
         </div>
 
-        <!-- Thanh ghi nhận nhanh + gợi ý chỉnh cầu -->
-        <div style="flex-shrink:0;background:#f8fafc;border-top:1px solid #cbd5e1;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-family:'Segoe UI',system-ui,sans-serif;">
-          <button type="button" class="duo-choice-btn" data-choice="red" style="padding:10px 16px;border:2px solid #dc2626;border-radius:9px;background:#fff;color:#b91c1c;font-weight:700;font-size:0.92rem;cursor:pointer;">🔴 Đỏ rõ hơn</button>
-          <button type="button" class="duo-choice-btn" data-choice="equal" style="padding:10px 16px;border:2px solid #0f766e;border-radius:9px;background:#fff;color:#0f766e;font-weight:700;font-size:0.92rem;cursor:pointer;">⚖️ Đỏ – Xanh rõ bằng nhau</button>
-          <button type="button" class="duo-choice-btn" data-choice="green" style="padding:10px 16px;border:2px solid #15803d;border-radius:9px;background:#fff;color:#166534;font-weight:700;font-size:0.92rem;cursor:pointer;">🟢 Xanh rõ hơn</button>
-          <button type="button" id="duo-save-btn" style="display:none;padding:10px 16px;border:none;border-radius:9px;background:#15803d;color:#fff;font-weight:700;font-size:0.92rem;cursor:pointer;">💾 Lưu kết quả</button>
+        <div class="duo-panel">
+          <div class="duo-panel__top">
+            <div class="duo-eye-wrap">
+              <span class="duo-panel__label">Mắt đo</span>
+              <div class="vt-segmented duo-eye" role="group" aria-label="Chọn mắt đo">
+                <button type="button" class="duo-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
+                <button type="button" class="duo-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
+              </div>
+            </div>
+            <div class="duo-choices" role="group" aria-label="Ghi nhận kết quả Duochrome">
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--red" data-choice="red" aria-pressed="false">🔴 Đỏ rõ hơn</button>
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--equal" data-choice="equal" aria-pressed="false">⚖️ Đỏ – Xanh rõ bằng nhau</button>
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--green" data-choice="green" aria-pressed="false">🟢 Xanh rõ hơn</button>
+            </div>
+          </div>
+
+          <div id="duo-suggestion" class="duo-suggestion" aria-live="polite"></div>
+
+          <div class="duo-banner">
+            ${renderNoSessionBanner({
+              bannerId: 'duo-no-session',
+              startButtonId: 'duo-start-exam-btn',
+              startButtonTestId: 'duo-start-exam-btn',
+              hidden: !!window.__currentExam,
+            })}
+          </div>
+          <p id="duo-status" class="duo-status" role="status"></p>
+
+          <div class="duo-actions">
+            <button type="button" id="duo-save-btn" class="vt-btn vt-btn--save" data-test="duo-save-btn" disabled>
+              <span data-vt-save-label>Lưu kết quả</span>
+            </button>
+          </div>
         </div>
-        <div id="duo-suggestion" aria-live="polite" style="flex-shrink:0;min-height:34px;padding:4px 14px 10px;background:#f8fafc;border-top:1px dashed #e2e8f0;color:#475569;font-size:0.86rem;text-align:center;font-family:'Segoe UI',system-ui,sans-serif;"></div>
       </div>
     `;
 
     this._bindChoices();
+    this._updateSaveUI();
+  },
+
+  _applyDynamicStyles() {
+    let style = document.getElementById('duo-dynamic-style');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'duo-dynamic-style';
+      document.head.appendChild(style);
+    }
+    const rowRules = this._rowGaps
+      .map((gap, i) => `.duo-row-${i} { margin-bottom: ${gap}px; }`)
+      .join('\n');
+    style.textContent = `.duo-red { background: ${RED_BG}; }\n.duo-green { background: ${GREEN_BG}; }\n${rowRules}`;
   },
 
   _bindChoices() {
-    const suggestion = document.getElementById('duo-suggestion');
-    const saveBtn = document.getElementById('duo-save-btn');
     const choices = {
       red: {
         label: 'Đỏ rõ hơn',
@@ -158,28 +147,123 @@ const duochromeModule = {
       },
     };
 
-    document.querySelectorAll('.duo-choice-btn').forEach((btn) => {
+    const root = document.getElementById('duo-root');
+    if (!root) return;
+
+    root.querySelectorAll('.duo-choice-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const choice = btn.dataset.choice;
         const data = choices[choice];
         if (!data) return;
         this._lastChoice = choice;
-        document.querySelectorAll('.duo-choice-btn').forEach((b) => {
-          const active = b === btn;
-          b.style.background = active ? '#e0f2fe' : '#fff';
-          b.style.boxShadow = active ? '0 0 0 3px rgba(59,130,246,0.25)' : 'none';
-        });
+        this._saved = false;
+        this._saveAttempted = false;
+        const suggestion = document.getElementById('duo-suggestion');
         if (suggestion) suggestion.innerHTML = `<strong>${data.text}</strong>`;
-        if (saveBtn) saveBtn.style.display = choice === 'equal' ? 'inline-block' : 'none';
+        this._updateSaveUI();
       });
     });
 
+    root.querySelectorAll('.duo-eye-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eye = btn.dataset.eye === 'OS' ? 'OS' : 'OD';
+        if (eye !== this._selectedEye) {
+          this._selectedEye = eye;
+          this._saved = false;
+          this._saveAttempted = false;
+        }
+        this._updateSaveUI();
+      });
+    });
+
+    const saveBtn = document.getElementById('duo-save-btn');
     if (saveBtn) {
       saveBtn.addEventListener('click', () => this._saveResult());
+    }
+
+    const startBtn = document.getElementById('duo-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSaveUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
+  },
+
+  _updateSaveUI() {
+    const root = document.getElementById('duo-root');
+    if (!root) return;
+
+    const selected = this._lastChoice;
+    const hasSession = !!window.__currentExam;
+    const labels = {
+      red: 'Đỏ rõ hơn',
+      green: 'Xanh rõ hơn',
+      equal: 'Đỏ – Xanh rõ bằng nhau',
+    };
+
+    root.querySelectorAll('.duo-choice-btn').forEach((btn) => {
+      const active = btn.dataset.choice === selected;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    root.querySelectorAll('.duo-eye-btn').forEach((btn) => {
+      const active = btn.dataset.eye === this._selectedEye;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    const banner = document.getElementById('duo-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('duo-save-btn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu kết quả',
+        blockedLabel: 'Lưu kết quả',
+        savedLabel: 'Đã lưu ✓',
+        disabled: !selected || this._saved,
+      });
+    }
+
+    const status = document.getElementById('duo-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả Duochrome vào hồ sơ phiên khám.';
+      } else if (!selected) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Chọn 1 trong 3 kết quả, sau đó bấm “Lưu kết quả”.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Đã chọn mắt ${this._selectedEye}: ${labels[selected] || selected} — bấm “Lưu kết quả” để ghi vào hồ sơ.`;
+      }
     }
   },
 
   _saveResult() {
+    const choice = this._lastChoice;
+    if (!choice) return;
+
+    if (!window.__currentExam) {
+      this._saveAttempted = true;
+      this._updateSaveUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Duochrome chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
     const choiceLabels = {
       red: 'Đỏ rõ hơn',
       green: 'Xanh rõ hơn',
@@ -190,16 +274,21 @@ const duochromeModule = {
       green: 'Thêm +0.25 D DS (tiêu điểm sau võng mạc)',
       equal: 'Đã cân bằng cầu tối ưu',
     };
-    const choice = this._lastChoice || 'equal';
     const payload = {
+      testId: this.id,
       test_type: 'Duochrome (Red-Green)',
+      eye_tested: this._selectedEye,
       clinical_metrics: {
+        'Mắt': this._selectedEye,
         'Kết quả': choiceLabels[choice] || choice,
         'Gợi ý chỉnh cầu': suggestions[choice] || '',
         'Trạng thái': choice === 'equal' ? 'Đã cân bằng' : 'Cần chỉnh cầu và kiểm tra lại',
       },
     };
     document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSaveUI();
     if (typeof window.showGlobalToast === 'function') {
       window.showGlobalToast('Đã lưu kết quả Duochrome vào bệnh án.', 'success');
     }
@@ -232,6 +321,7 @@ const duochromeModule = {
   _buildRowsHtml() {
     const cal = window.__calibrator;
     let html = '';
+    this._rowGaps = [];
 
     for (let i = 0; i < this._chartData.length; i++) {
       const row = this._chartData[i];
@@ -263,7 +353,8 @@ const duochromeModule = {
       const finalWidth = Math.min(rowWidth, maxWidth);
       const finalGap = gap * (finalWidth / rowWidth);
 
-      html += `<div class="duo-row" style="margin-bottom:${rowGap}px;">`;
+      this._rowGaps.push(rowGap);
+      html += `<div class="duo-row duo-row-${i}">`;
       html += `<svg viewBox="0 0 ${finalWidth} ${pxSize}" width="${finalWidth}" height="${pxSize}" xmlns="http://www.w3.org/2000/svg">`;
 
       row.letters.forEach((letter, li) => {
@@ -286,8 +377,18 @@ const duochromeModule = {
   // ================================================================
 
   cleanup() {
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
+    const style = document.getElementById('duo-dynamic-style');
+    if (style) style.remove();
     this._chartData = [];
+    this._rowGaps = [];
     this._lastChoice = null;
+    this._selectedEye = 'OD';
+    this._saved = false;
+    this._saveAttempted = false;
   },
 
   randomize() {

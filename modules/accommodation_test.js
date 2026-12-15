@@ -19,6 +19,7 @@
  */
 
 import { SLOAN } from './optotype_paths.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 const FLIPPER_SECONDS = 60;
 const MONO_THRESHOLD_CPM = 11;
@@ -46,6 +47,11 @@ const accommodationModule = {
   _running: false,
   _mode: 'mono',
   _boundKeydown: null,
+  _sessionStartedHandler: null,
+  _activeTab: 'targets',
+  _saved: false,
+  _lastCalc: null,
+  _lastFlipper: null,
   _targetIndex: 0,
   // 6 tiêu bản nhìn gần, mỗi tiêu bản 3 chữ Sloan (khôi phục dãy 1/6 của
   // module Điều tiết gốc, nay dùng chữ chuẩn thay vì ký hiệu).
@@ -67,117 +73,125 @@ const accommodationModule = {
     // dùng để đổi 6 tiêu bản nhìn gần, và các bài test sau không bị kẹt phím.
     // Nếu back() từ bài khác để lại cờ suspend, trả lại ngay.
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
+    this._saved = false;
+    const distanceCm = Math.round((window.__calibrator?.distanceNearM || 0.4) * 100);
+
     board.innerHTML = `
-      <div class="acc-wrap" style="width:100%;height:100%;overflow-y:auto;background:#FFFFFF;color:#0f172a;font-family:'Segoe UI',system-ui,sans-serif;box-sizing:border-box;padding:18px;">
-        <div style="max-width:1180px;margin:0 auto;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-            <div>
-              <h2 style="margin:0;font-size:1.45rem;color:#0056b3;">Điều tiết &amp; Flipper ±2.00 D</h2>
-              <p style="margin:4px 0 0;color:#64748b;font-size:0.85rem;">6 tiêu bản nhìn gần + Máy tính Hofstetter + Đồng hồ Flipper 60 giây.</p>
+      <div class="acc-wrap">
+        <div class="acc-inner">
+          <header class="acc-header">
+            <div class="acc-header__text">
+              <h1 class="acc-title">Điều tiết &amp; Flipper ±2.00 D</h1>
+              <p class="acc-subtitle">6 tiêu bản nhìn gần + Máy tính Hofstetter + Đồng hồ Flipper 60 giây.</p>
             </div>
-            <div style="font-size:0.8rem;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:999px;padding:6px 12px;font-weight:600;">Khoảng cách gần: ${Math.round((window.__calibrator?.distanceNearM || 0.4) * 100)} cm</div>
+            <span class="acc-distance-chip">Khoảng cách gần: ${distanceCm} cm</span>
+          </header>
+
+          <div class="vt-segmented acc-tabs" role="tablist" aria-label="Phần đo điều tiết">
+            <button type="button" id="acc-tab-targets" class="acc-tab-btn" role="tab"
+              aria-selected="true" aria-pressed="true" aria-controls="acc-panel-targets" data-tab="targets">Tiêu bản + Hofstetter</button>
+            <button type="button" id="acc-tab-flipper" class="acc-tab-btn" role="tab"
+              aria-selected="false" aria-pressed="false" aria-controls="acc-panel-flipper" data-tab="flipper">Flipper ±2.00 D</button>
           </div>
 
-          <div class="acc-grid">
-            <!-- ===== TIÊU BẢN NHÌN GẦN 1/6 ===== -->
-            <section style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h3 style="margin:0;font-size:1rem;color:#0f172a;">Tiêu bản nhìn gần</h3>
-                <span id="acc-target-index" style="font-size:0.85rem;font-weight:800;color:#0056b3;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:4px 12px;">1 / 6</span>
-              </div>
-              <div id="acc-target-letters" aria-label="Tiêu bản nhìn gần hiện tại"
-                   style="display:flex;justify-content:center;align-items:center;gap:22px;min-height:230px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;"></div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button id="acc-target-prev" class="acc-btn" type="button" title="Tiêu bản trước (← / ↑)">← Trước</button>
-                <span style="font-size:0.75rem;color:#64748b;text-align:center;">Dùng ← ↑ / → ↓ hoặc click</span>
-                <button id="acc-target-next" class="acc-btn" type="button" title="Tiêu bản sau (→ / ↓)">Sau →</button>
-              </div>
-            </section>
-
-            <div class="acc-controls">
-              <!-- ===== PHẦN 1: HOFSTETTER ===== -->
-          <section style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
-            <h3 style="margin:0 0 12px;font-size:1rem;color:#0f172a;">1) Biên độ điều tiết (Hofstetter)</h3>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;">
-              <label class="acc-field">Tuổi (năm)
-                <input id="acc-age" class="acc-input" type="number" min="5" max="100" step="1" inputmode="numeric" placeholder="VD: 45">
-              </label>
-              <label class="acc-field">NPA OD (cm)
-                <input id="acc-npa-od" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 12">
-              </label>
-              <label class="acc-field">NPA OS (cm)
-                <input id="acc-npa-os" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 12">
-              </label>
-              <label class="acc-field">NPA OU (cm)
-                <input id="acc-npa-ou" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 11">
-              </label>
-            </div>
-            <button id="acc-calc-btn" class="acc-btn acc-btn-primary" type="button">Tính &amp; đánh giá</button>
-            <div id="acc-result" style="margin-top:14px;display:none;"></div>
-          </section>
-
-          <!-- ===== PHẦN 2: FLIPPER ===== -->
-          <section style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;">
-            <h3 style="margin:0 0 12px;font-size:1rem;color:#0f172a;">2) Linh hoạt điều tiết — Flipper ±2.00 D (60 giây)</h3>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px;">
-              <label class="acc-field" style="min-width:210px;">Chế độ
-                <select id="acc-flipper-mode" class="acc-input">
-                  <option value="mono">Đơn thị (OD/OS) — ngưỡng ≥ 11 cpm</option>
-                  <option value="bino">Hai mắt (OU) — ngưỡng ≥ 8 cpm</option>
-                </select>
-              </label>
-              <button id="acc-flipper-start" class="acc-btn acc-btn-primary" type="button">▶ Bắt đầu 60 giây</button>
-              <button id="acc-flipper-reset" class="acc-btn" type="button">↺ Đặt lại</button>
-            </div>
-            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-              <button id="acc-flip-btn" class="acc-btn acc-flip" type="button" disabled>
-                Lật kính / +0.5 chu kỳ <span style="font-size:0.8em;color:#64748b;">[Space / OK]</span>
-              </button>
-              <div id="acc-flipper-live" style="font-size:0.95rem;font-weight:700;color:#0f172a;">
-                60s · Số lần lật: 0 · 0.0 cpm
-              </div>
-            </div>
-            <div id="acc-flipper-result" style="font-size:0.9rem;color:#475569;"></div>
-            <p style="font-size:0.78rem;color:#64748b;margin:10px 0 0;">
-              Cách tính: 2 lần lật = 1 chu kỳ. Tốc độ (cpm) = số lần lật / 2 trong 60 giây.
-              Ngưỡng tham chiếu: Đơn thị ≥ ${MONO_THRESHOLD_CPM} cpm; Hai mắt ≥ ${BINO_THRESHOLD_CPM} cpm.
-            </p>
+          <div id="acc-panel-targets" class="acc-panel" role="tabpanel" aria-labelledby="acc-tab-targets">
+            <div class="acc-grid">
+              <section class="acc-card">
+                <div class="acc-card__head">
+                  <h3 class="acc-card__title">Tiêu bản nhìn gần</h3>
+                  <span id="acc-target-index" class="acc-pill">1 / 6</span>
+                </div>
+                <div id="acc-target-letters" class="acc-target-letters" aria-label="Tiêu bản nhìn gần hiện tại"></div>
+                <div class="acc-target-nav">
+                  <button id="acc-target-prev" class="vt-btn vt-btn--secondary" type="button" title="Tiêu bản trước (← / ↑)">← Trước</button>
+                  <span class="acc-hint">Dùng ← ↑ / → ↓ hoặc chạm</span>
+                  <button id="acc-target-next" class="vt-btn vt-btn--secondary" type="button" title="Tiêu bản sau (→ / ↓)">Sau →</button>
+                </div>
               </section>
-            </div><!-- /acc-controls -->
-          </div><!-- /acc-grid -->
 
-          <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px;">
-            <button id="acc-save-btn" class="acc-btn acc-btn-save" type="button">Lưu &amp; gửi kết quả</button>
+              <section class="acc-card">
+                <h3 class="acc-card__title">1) Biên độ điều tiết (Hofstetter)</h3>
+                <div class="acc-fields">
+                  <label class="acc-field">Tuổi (năm)
+                    <input id="acc-age" class="acc-input" type="number" min="5" max="100" step="1" inputmode="numeric" placeholder="VD: 45">
+                  </label>
+                  <label class="acc-field">NPA OD (cm)
+                    <input id="acc-npa-od" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 12">
+                  </label>
+                  <label class="acc-field">NPA OS (cm)
+                    <input id="acc-npa-os" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 12">
+                  </label>
+                  <label class="acc-field">NPA OU (cm)
+                    <input id="acc-npa-ou" class="acc-input" type="number" min="2" max="200" step="0.5" inputmode="decimal" placeholder="VD: 11">
+                  </label>
+                </div>
+                <button id="acc-calc-btn" class="vt-btn vt-btn--primary" type="button">Tính &amp; đánh giá</button>
+                <div id="acc-result" class="acc-result" hidden></div>
+              </section>
+            </div>
+          </div>
+
+          <div id="acc-panel-flipper" class="acc-panel" role="tabpanel" aria-labelledby="acc-tab-flipper" hidden>
+            <section class="acc-card acc-card--flipper">
+              <h3 class="acc-card__title">2) Linh hoạt điều tiết — Flipper ±2.00 D (60 giây)</h3>
+              <div class="acc-flipper-controls">
+                <label class="acc-field acc-field--mode">Chế độ
+                  <select id="acc-flipper-mode" class="acc-input">
+                    <option value="mono">Đơn thị (OD/OS) — ngưỡng ≥ 11 cpm</option>
+                    <option value="bino">Hai mắt (OU) — ngưỡng ≥ 8 cpm</option>
+                  </select>
+                </label>
+                <button id="acc-flipper-start" class="vt-btn vt-btn--primary" type="button">▶ Bắt đầu 60 giây</button>
+                <button id="acc-flipper-reset" class="vt-btn vt-btn--secondary" type="button">↺ Đặt lại</button>
+              </div>
+              <div class="acc-flipper-live-row">
+                <button id="acc-flip-btn" class="vt-btn acc-flip" type="button" disabled>
+                  Lật kính / +0.5 chu kỳ <span class="acc-flip__hint">[Space / OK]</span>
+                </button>
+                <div id="acc-flipper-live" class="acc-live">
+                  60s · Số lần lật: 0 · 0.0 cpm
+                </div>
+              </div>
+              <div id="acc-flipper-result" class="acc-flipper-result"></div>
+              <p class="acc-note">
+                Cách tính: 2 lần lật = 1 chu kỳ. Tốc độ (cpm) = số lần lật / 2 trong 60 giây.
+                Ngưỡng tham chiếu: Đơn thị ≥ ${MONO_THRESHOLD_CPM} cpm; Hai mắt ≥ ${BINO_THRESHOLD_CPM} cpm.
+              </p>
+            </section>
+          </div>
+
+          <div class="acc-footer">
+            <div class="acc-banner">
+              ${renderNoSessionBanner({
+                bannerId: 'acc-no-session',
+                startButtonId: 'acc-start-exam-btn',
+                startButtonTestId: 'acc-start-exam-btn',
+                hidden: !!window.__currentExam,
+              })}
+            </div>
+            <p id="acc-status" class="acc-status" role="status"></p>
+            <div class="acc-footer__actions">
+              <button id="acc-save-btn" class="vt-btn vt-btn--save" type="button">
+                <span data-vt-save-label>Lưu &amp; gửi kết quả</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
-      <style>
-        .acc-grid { display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,0.85fr);gap:16px;align-items:start; }
-        .acc-controls { display:flex;flex-direction:column;gap:16px;min-width:0; }
-        @media (max-width: 900px) { .acc-grid { grid-template-columns: 1fr; } }
-        .acc-field { display:flex;flex-direction:column;gap:6px;font-size:0.82rem;font-weight:600;color:#334155; }
-        .acc-input { width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-size:1rem;font-weight:500; }
-        .acc-input:focus { outline:2px solid #93c5fd;border-color:#3b82f6; }
-        .acc-btn { padding:10px 16px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font-size:0.92rem;font-weight:700;cursor:pointer; }
-        .acc-btn:hover { background:#f1f5f9; }
-        .acc-btn-primary { background:#0056b3;border-color:#0056b3;color:#fff; }
-        .acc-btn-primary:hover { background:#004494; }
-        .acc-btn-save { background:#15803d;border-color:#15803d;color:#fff; }
-        .acc-btn-save:hover { background:#166534; }
-        .acc-flip { min-width:280px;min-height:54px;border:2px solid #0056b3;color:#0056b3;background:#eff6ff;font-size:1rem; }
-        .acc-flip:disabled { opacity:0.45;cursor:not-allowed; }
-        .acc-aa-table { width:100%;border-collapse:collapse;font-size:0.85rem;background:#fff;border-radius:10px;overflow:hidden; }
-        .acc-aa-table th,.acc-aa-table td { padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left; }
-        .acc-aa-table th { background:#e2e8f0;color:#0f172a;font-size:0.78rem;text-transform:uppercase;letter-spacing:.03em; }
-        .acc-warn { background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 12px;border-radius:9px;font-weight:700;margin-top:10px; }
-        .acc-ok { background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:10px 12px;border-radius:9px;font-weight:700;margin-top:10px; }
-        .acc-sub { background:#fffbeb;border:1px solid #fde68a;color:#92400e;padding:10px 12px;border-radius:9px;font-weight:600;margin-top:10px; }
-      </style>
     `;
 
     this._bindUI();
     this._bindKeydown();
+    this._bindSessionWatcher();
+    this._setTab(this._activeTab);
     this._renderTarget();
+    this._updateSessionUI();
+  },
+
+  _bindSessionWatcher() {
+    if (this._sessionStartedHandler) return;
+    this._sessionStartedHandler = () => this._updateSessionUI();
+    document.addEventListener('exam:session-started', this._sessionStartedHandler);
   },
 
   _bindUI() {
@@ -199,7 +213,46 @@ const accommodationModule = {
     if (flipBtn) flipBtn.addEventListener('click', () => this._countFlip());
     if (modeSel) modeSel.addEventListener('change', () => {
       this._mode = modeSel.value === 'bino' ? 'bino' : 'mono';
+      this._saved = false;
       this._updateTimerUI();
+      this._updateSessionUI();
+    });
+
+    document.querySelectorAll('.acc-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._setTab(btn.dataset.tab));
+    });
+
+    ['acc-age', 'acc-npa-od', 'acc-npa-os', 'acc-npa-ou'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        this._saved = false;
+        this._lastCalc = null;
+        this._updateSessionUI();
+      });
+    });
+
+    const startExamBtn = document.getElementById('acc-start-exam-btn');
+    if (startExamBtn) {
+      startExamBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+  },
+
+  _setTab(tab) {
+    this._activeTab = tab === 'flipper' ? 'flipper' : 'targets';
+    const isFlipper = this._activeTab === 'flipper';
+    const targetsPanel = document.getElementById('acc-panel-targets');
+    const flipperPanel = document.getElementById('acc-panel-flipper');
+    if (targetsPanel) targetsPanel.hidden = isFlipper;
+    if (flipperPanel) flipperPanel.hidden = !isFlipper;
+    document.querySelectorAll('.acc-tab-btn').forEach((btn) => {
+      const active = btn.dataset.tab === this._activeTab;
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('is-active', active);
     });
   },
 
@@ -207,7 +260,7 @@ const accommodationModule = {
     const triplet = this._targets[index] || this._targets[0];
     return triplet.map((letter) => {
       const path = SLOAN[letter] || '';
-      return `<svg viewBox="0 0 5 5" width="96" height="96" xmlns="http://www.w3.org/2000/svg" aria-label="${letter}" style="flex-shrink:0;">${path}</svg>`;
+      return `<svg viewBox="0 0 5 5" width="96" height="96" xmlns="http://www.w3.org/2000/svg" aria-label="${letter}">${path}</svg>`;
     }).join('');
   },
 
@@ -239,10 +292,12 @@ const accommodationModule = {
     if (!out) return;
 
     this._lastCalc = null;
+    this._saved = false;
+    out.hidden = false;
 
     if (age === null) {
-      out.style.display = 'block';
       out.innerHTML = '<div class="acc-sub">Vui lòng nhập Tuổi (5–100) để tính ngưỡng Hofstetter.</div>';
+      this._updateSessionUI();
       return;
     }
 
@@ -277,21 +332,23 @@ const accommodationModule = {
       eyes: rows.map((r) => ({ label: r.label, npa: r.npa, aa: round1(r.aa), assessment: r.assessment })),
     };
 
-    out.style.display = 'block';
     out.innerHTML = `
-      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:0.85rem;">
-        <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;">Hofstetter TB: <b>${expected.toFixed(1)} D</b></span>
-        <span style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;">Hofstetter Min: <b>${minAA.toFixed(1)} D</b></span>
-        <span style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;">Cảnh báo nếu AA &lt; Min − 2.0 D = <b>${Math.max(0, minAA - 2).toFixed(1)} D</b></span>
+      <div class="acc-summary-chips">
+        <span class="acc-chip acc-chip--info">Hofstetter TB: <b>${expected.toFixed(1)} D</b></span>
+        <span class="acc-chip acc-chip--warn">Hofstetter Min: <b>${minAA.toFixed(1)} D</b></span>
+        <span class="acc-chip">Cảnh báo nếu AA &lt; Min − 2.0 D = <b>${Math.max(0, minAA - 2).toFixed(1)} D</b></span>
       </div>
-      <table class="acc-aa-table">
-        <thead><tr><th>Mắt</th><th>NPA (cm)</th><th>AA đo (D)</th><th>Đánh giá</th></tr></thead>
-        <tbody>
-          ${rows.length ? rows.map((r) => `<tr><td><b>${r.label}</b></td><td>${r.npa}</td><td><b>${r.aa.toFixed(1)}</b></td><td class="${r.cls}" style="padding:6px 8px;">${r.assessment}</td></tr>`).join('') : '<tr><td colspan="4" style="color:#64748b;">Chưa nhập NPA cho mắt nào.</td></tr>'}
-        </tbody>
-      </table>
+      <div class="acc-table-wrap">
+        <table class="acc-aa-table">
+          <thead><tr><th>Mắt</th><th>NPA (cm)</th><th>AA đo (D)</th><th>Đánh giá</th></tr></thead>
+          <tbody>
+            ${rows.length ? rows.map((r) => `<tr><td><b>${r.label}</b></td><td>${r.npa}</td><td><b>${r.aa.toFixed(1)}</b></td><td class="${r.cls} acc-assess-cell">${r.assessment}</td></tr>`).join('') : '<tr><td colspan="4" class="acc-empty">Chưa nhập NPA cho mắt nào.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
       ${rows.some((r) => r.cls === 'acc-warn') ? '<div class="acc-warn">⚠️ Có mắt dưới ngưỡng tối thiểu − 2.0 D. Đánh giá thêm triệu chứng mỏi mắt, nhìn mờ khi đọc gần và khả năng điều tiết lâu dài.</div>' : ''}
     `;
+    this._updateSessionUI();
   },
 
   _startTimer() {
@@ -300,11 +357,13 @@ const accommodationModule = {
     this._remaining = FLIPPER_SECONDS;
     this._flips = 0;
     this._lastFlipper = null;
+    this._saved = false;
     const startBtn = document.getElementById('acc-flipper-start');
     const flipBtn = document.getElementById('acc-flip-btn');
     if (startBtn) startBtn.disabled = true;
     if (flipBtn) flipBtn.disabled = false;
     this._updateTimerUI();
+    this._updateSessionUI();
 
     this._timer = setInterval(() => {
       this._remaining = Math.max(0, this._remaining - 1);
@@ -324,6 +383,7 @@ const accommodationModule = {
     if (startBtn) startBtn.disabled = false;
     if (flipBtn) flipBtn.disabled = true;
     this._updateTimerUI(finished);
+    this._updateSessionUI();
   },
 
   _resetTimer() {
@@ -331,12 +391,15 @@ const accommodationModule = {
     this._remaining = FLIPPER_SECONDS;
     this._flips = 0;
     this._lastFlipper = null;
+    this._saved = false;
     this._updateTimerUI();
+    this._updateSessionUI();
   },
 
   _countFlip() {
     if (!this._running) return;
     this._flips += 1;
+    this._saved = false;
     this._updateTimerUI();
   },
 
@@ -350,12 +413,12 @@ const accommodationModule = {
     if (!result) return;
 
     if (this._running) {
-      result.innerHTML = `<span style="color:#1d4ed8;font-weight:700;">Đang đo… bấm Space / OK hoặc nút "Lật kính" mỗi lần bệnh nhân đọc rõ.</span>`;
+      result.innerHTML = '<span class="acc-live-note">Đang đo… bấm Space / OK hoặc nút "Lật kính" mỗi lần bệnh nhân đọc rõ.</span>';
       return;
     }
 
     if (this._remaining === FLIPPER_SECONDS && this._flips === 0 && !finished) {
-      result.innerHTML = '<span style="color:#64748b;">Bấm "Bắt đầu 60 giây" để đo.</span>';
+      result.innerHTML = '<span class="acc-muted">Bấm "Bắt đầu 60 giây" để đo.</span>';
       return;
     }
 
@@ -363,10 +426,41 @@ const accommodationModule = {
     const pass = cpm >= threshold;
     this._lastFlipper = { mode: this._mode, flips: this._flips, cpm: round1(cpm), threshold, pass };
     result.innerHTML = `
-      <div class="${pass ? 'acc-ok' : 'acc-warn'}" style="font-size:0.9rem;">
+      <div class="${pass ? 'acc-ok' : 'acc-warn'} acc-flipper-verdict">
         ${pass ? '✅ ĐẠT' : '⚠️ CHƯA ĐẠT'} — ${cpm.toFixed(1)} cpm / ngưỡng ${threshold} cpm
         (${this._mode === 'bino' ? 'Hai mắt' : 'Đơn thị'}, ${this._flips} lần lật = ${(this._flips / 2).toFixed(1)} chu kỳ)
       </div>`;
+  },
+
+  _updateSessionUI() {
+    const hasSession = !!window.__currentExam;
+    const banner = document.getElementById('acc-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('acc-save-btn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu & gửi kết quả',
+        blockedLabel: 'Lưu & gửi kết quả',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    }
+
+    const status = document.getElementById('acc-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã gửi kết quả Điều tiết vào hồ sơ bệnh án.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Chưa lưu — bấm “Lưu & gửi kết quả” để ghi vào hồ sơ.';
+      }
+    }
   },
 
   _save() {
@@ -377,6 +471,15 @@ const accommodationModule = {
     if (!calc && !flipper) {
       if (typeof window.showGlobalToast === 'function') {
         window.showGlobalToast('Chưa có dữ liệu để lưu. Hãy nhập NPA hoặc đo Flipper trước.', 'warning');
+      }
+      return;
+    }
+
+    if (!window.__currentExam) {
+      this._saved = false;
+      this._updateSessionUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Điều tiết chưa được lưu.', 'warning');
       }
       return;
     }
@@ -401,9 +504,11 @@ const accommodationModule = {
     }
 
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
-      detail: { test_type: 'Accommodation & Flipper ±2.00D', clinical_metrics: metrics },
+      detail: { testId: this.id, test_type: 'Accommodation & Flipper ±2.00D', clinical_metrics: metrics },
       bubbles: true,
     }));
+    this._saved = true;
+    this._updateSessionUI();
     if (typeof window.showGlobalToast === 'function') {
       window.showGlobalToast('Đã gửi kết quả Điều tiết vào hồ sơ bệnh án.', 'success');
     }
@@ -460,15 +565,16 @@ const accommodationModule = {
       }
 
       if (e.key === ' ' || e.key === 'Enter' || e.key === '0') {
+        // Focus đang ở nút/select khác: để phím kích hoạt điều khiển đó thay vì
+        // bị nuốt thành _countFlip (vd Enter trên nút Đặt lại khi đang đo).
+        if (tag === 'BUTTON' || tag === 'SELECT') return;
         if (this._running) {
           e.preventDefault();
           e.stopImmediatePropagation();
           this._countFlip();
           return;
         }
-        // Khi chưa đo: để button đang focus tự kích hoạt; nếu không, nuốt
-        // Space để main.js không hiểu thành SHUFFLE và render lại module.
-        if (tag === 'BUTTON') return;
+        // Khi chưa đo: nuốt Space để main.js không hiểu thành SHUFFLE và render lại module.
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -487,6 +593,11 @@ const accommodationModule = {
       window.removeEventListener('keydown', this._boundKeydown, true);
       this._boundKeydown = null;
     }
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
+    this._saved = false;
     // Không còn suspend() nên không cần resume(); vẫn gọi phòng hờ nếu một
     // module khác để lại trạng thái suspend.
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }

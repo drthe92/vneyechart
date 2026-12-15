@@ -15,6 +15,7 @@
  */
 
 import { getActiveNearDistanceM } from '../js/calibration.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -154,6 +155,11 @@ const nearNpointModule = {
 
   /** Index trong PARAGRAPHS của đoạn hiện tại */
   _currentTextIdx: -1,
+  _currentIndex: 0,
+  _saved: false,
+  _saveAttempted: false,
+  _lastRender: null,
+  _sessionStartedHandler: null,
 
   /**
    * Render cấp độ N-point hiện tại.
@@ -163,9 +169,11 @@ const nearNpointModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
+    const safeIndex = Math.max(0, Math.min(NPOINT_LEVELS.length - 1, Number(index) || 0));
+    this._currentIndex = safeIndex;
     const calib = getCalibration();
     const distanceM = getActiveNearDistanceM();
-    const level = NPOINT_LEVELS[index];
+    const level = NPOINT_LEVELS[safeIndex];
     // Chiều cao vật lý scale theo khoảng cách đang active
     const heightMm = level.heightMm * (distanceM / REFERENCE_DISTANCE_M);
     const pxSize = mmToPx(heightMm, calib.pxPerMm);
@@ -181,54 +189,73 @@ const nearNpointModule = {
     // Font size: point = mm → inch → point (1pt = 1/72 inch) — chỉ để hiển thị thông tin
     const fontSizePt = Math.round(level.heightMm / 25.4 * 72);
     const distanceCm = (distanceM * 100).toFixed(0);
+    this._saved = false;
+    this._saveAttempted = false;
+    this._lastRender = { level, index: safeIndex, heightMm, fontSizePt, distanceCm };
+    this._applyDynamicFont(pxSize);
 
     const html = `
-      <div class="near-npoint-container">
-        <div class="near-npoint-text" style="
-          font-family: 'Times New Roman', 'Times', serif;
-          font-size: ${pxSize}px;
-          line-height: 1.8;
-          max-width: 90%;
-          margin: 0 auto;
-          color: #000;
-          background: #fff;
-          padding: ${pxSize * 0.5}px;
-          border-radius: 4px;
-          user-select: none;
-        ">${this._currentText}</div>
+      <div class="npt-shell">
+        <header class="npt-hud">
+          <h1 class="npt-title">N-points nhìn gần</h1>
+          <div class="npt-chips" role="group" aria-label="Thông số N-point">
+            <span class="vt-hud__chip">
+              <span class="vt-hud__label">Cỡ chữ</span>
+              <span class="vt-hud__value" id="npt-level-label">${level.label}</span>
+            </span>
+            <span class="vt-hud__chip">
+              <span class="vt-hud__label">Chiều cao</span>
+              <span class="vt-hud__value" id="npt-height">${heightMm.toFixed(2)} mm</span>
+            </span>
+            <span class="vt-hud__chip">
+              <span class="vt-hud__label">Font size</span>
+              <span class="vt-hud__value">${fontSizePt} pt</span>
+            </span>
+            <span class="vt-hud__chip">
+              <span class="vt-hud__label">Khoảng cách</span>
+              <span class="vt-hud__value">${distanceCm} cm</span>
+            </span>
+          </div>
+        </header>
 
-        <div class="near-vision-info">
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Cỡ chữ</span>
-            <strong class="near-vision-info-value">${level.label}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Chiều cao</span>
-            <strong class="near-vision-info-value">${heightMm.toFixed(2)} mm</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Font size</span>
-            <strong class="near-vision-info-value">${fontSizePt} pt</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Khoảng cách</span>
-            <strong class="near-vision-info-value">${distanceCm} cm</strong>
-          </div>
-          <div class="near-vision-info-divider"></div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Ứng dụng</span>
-            <strong class="near-vision-info-value" style="font-size:0.7rem;">${level.desc}</strong>
-          </div>
-          <div class="near-vision-info-row">
-            <span class="near-vision-info-label">Cấp độ</span>
-            <span class="near-vision-info-value">${index + 1}/${NPOINT_LEVELS.length}</span>
-          </div>
+        <div class="npt-stage">
+          <div class="near-npoint-text npt-text" id="near-npoint-text" data-test="near-npoint-text">${this._currentText}</div>
         </div>
 
-        <div class="near-vision-toolbar">
-          <button class="near-vision-toolbar-btn" data-action="shuffle" title="Đổi đoạn văn (Phím cách)">
-            🔀 Đổi đoạn
-          </button>
+        <div class="npt-panel">
+          <div class="npt-meta">
+            <div class="npt-meta__row">
+              <span class="npt-meta__label">Ứng dụng</span>
+              <strong class="npt-meta__value">${level.desc}</strong>
+            </div>
+            <div class="npt-meta__row">
+              <span class="npt-meta__label">Cấp độ</span>
+              <span class="npt-meta__value" id="npt-level-index">${safeIndex + 1}/${NPOINT_LEVELS.length}</span>
+            </div>
+          </div>
+
+          <div class="npt-banner">
+            ${renderNoSessionBanner({
+              bannerId: 'npt-no-session',
+              startButtonId: 'npt-start-exam-btn',
+              startButtonTestId: 'npt-start-exam-btn',
+              hidden: !!window.__currentExam,
+            })}
+          </div>
+          <p id="npt-status" class="npt-status" role="status"></p>
+
+          <div class="npt-toolbar">
+            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-increase"
+              title="Tăng cỡ chữ (N lớn hơn)" ${safeIndex === 0 ? 'disabled' : ''}>A+ Tăng cỡ</button>
+            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-decrease"
+              title="Giảm cỡ chữ (N nhỏ hơn)" ${safeIndex === NPOINT_LEVELS.length - 1 ? 'disabled' : ''}>A− Giảm cỡ</button>
+            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="shuffle"
+              title="Đổi đoạn văn (Phím cách)">🔀 Đổi đoạn</button>
+            <button id="near-npoint-save-btn" type="button" class="vt-btn vt-btn--save npt-save-btn"
+              data-test="near-npoint-save-btn">
+              <span data-vt-save-label>Lưu EMR</span>
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -237,6 +264,24 @@ const nearNpointModule = {
 
     // Gắn sự kiện
     this._wireToolbar();
+    this._bindSessionWatcher();
+    this._updateSaveUI();
+  },
+
+  _applyDynamicFont(pxSize) {
+    let style = document.getElementById('near-npoint-dynamic-style');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'near-npoint-dynamic-style';
+      document.head.appendChild(style);
+    }
+    style.textContent = `#near-npoint-text { font-size: ${pxSize}px; }`;
+  },
+
+  _bindSessionWatcher() {
+    if (this._sessionStartedHandler) return;
+    this._sessionStartedHandler = () => this._updateSaveUI();
+    document.addEventListener('exam:session-started', this._sessionStartedHandler);
   },
 
   /**
@@ -258,23 +303,110 @@ const nearNpointModule = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
-    board.querySelectorAll('.near-vision-toolbar-btn').forEach((btn) => {
+    board.querySelectorAll('.npt-tool-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const action = btn.dataset.action;
         if (action === 'shuffle') {
           this.randomize();
+        } else if (action === 'font-increase') {
+          document.dispatchEvent(new CustomEvent('app:prev', { detail: { source: 'npoint-touch' } }));
+        } else if (action === 'font-decrease') {
+          document.dispatchEvent(new CustomEvent('app:next', { detail: { source: 'npoint-touch' } }));
         }
       });
     });
+
+    const saveBtn = document.getElementById('near-npoint-save-btn');
+    if (saveBtn) saveBtn.addEventListener('click', () => this._saveResult());
+
+    const startBtn = document.getElementById('npt-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+  },
+
+  _updateSaveUI() {
+    const hasSession = !!window.__currentExam;
+    const renderInfo = this._lastRender || { level: NPOINT_LEVELS[this._currentIndex] || NPOINT_LEVELS[0] };
+
+    const banner = document.getElementById('npt-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('near-npoint-save-btn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu EMR',
+        blockedLabel: 'Lưu EMR',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    }
+
+    const status = document.getElementById('npt-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả N-point vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Đang đo ${renderInfo.level.label} — bấm “Lưu EMR” để ghi vào hồ sơ.`;
+      }
+    }
+  },
+
+  _saveResult() {
+    const info = this._lastRender || {
+      level: NPOINT_LEVELS[this._currentIndex] || NPOINT_LEVELS[0],
+      index: this._currentIndex,
+      heightMm: 0,
+      fontSizePt: 0,
+      distanceCm: '40',
+    };
+
+    if (!window.__currentExam) {
+      this._saveAttempted = true;
+      this._updateSaveUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả N-point chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    const payload = {
+      testId: this.id,
+      test_type: 'Near N-Point',
+      eye_tested: 'OU',
+      clinical_metrics: {
+        'Cỡ chữ': info.level.label,
+        'Chiều cao (mm)': Number(info.heightMm.toFixed(2)),
+        'Font size (pt)': info.fontSizePt,
+        'Khoảng cách (cm)': info.distanceCm,
+        'Ứng dụng': info.level.desc,
+        'Cấp độ': `${info.index + 1}/${NPOINT_LEVELS.length}`,
+      },
+    };
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSaveUI();
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast(`Đã lưu kết quả ${info.level.label} vào bệnh án.`, 'success');
+    }
   },
 
   /**
    * Đổi đoạn văn ngẫu nhiên (giữ nguyên cấp độ N-point).
    */
   randomize() {
-    this._pickNewParagraph();
-    const idx = window.__state ? window.__state.stepIndex : 0;
+    const idx = window.__state ? window.__state.stepIndex : this._currentIndex;
     this.render(idx);
   },
 
@@ -285,6 +417,18 @@ const nearNpointModule = {
     this._history = [];
     this._currentText = '';
     this._currentTextIdx = -1;
+  },
+
+  cleanup() {
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
+    const style = document.getElementById('near-npoint-dynamic-style');
+    if (style) style.remove();
+    this._saved = false;
+    this._saveAttempted = false;
+    this._lastRender = null;
   },
 };
 

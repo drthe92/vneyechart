@@ -9,6 +9,8 @@
  * - Tích hợp chế độ Duochrome (Đỏ-Xanh) với phím D.
  */
 
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+
 // ================================================================
 //  Constants
 // ================================================================
@@ -203,9 +205,15 @@ const astigmatism = {
   _isDuochrome: false,
   _keyHandler: null,
   _clickHandler: null,
+  _resizeHandler: null,
+  _resizeTimer: null,
+  _sessionStartedHandler: null,
   _currentIndex: 0,
   _selectedAxis: null,   // Trục trụ âm theo Rule of 30 (0–180°)
   _selectedHour: null,   // Giờ của vạch đậm nhất (0.5–6, bước 0.5h)
+  _selectedEye: 'OD',
+  _saved: false,
+  _saveAttempted: false,
 
   render(index) {
     this._bindHandlers();
@@ -226,33 +234,38 @@ const astigmatism = {
       this._canvas = canvas;
     }
 
-    const rect = board.getBoundingClientRect();
-    const logicalW = rect.width;
-    const logicalH = rect.height;
-
-    canvas.width = logicalW * dpr;
-    canvas.height = logicalH * dpr;
-    canvas.style.width = `${logicalW}px`;
-    canvas.style.height = `${logicalH}px`;
-    canvas.style.cursor = 'crosshair';
-
     board.innerHTML = '';
-    board.appendChild(canvas);
 
-    if (!this._clickAttached) {
+    const root = document.createElement('div');
+    root.className = 'astig-root';
+    const stage = document.createElement('div');
+    stage.className = 'astig-stage';
+    stage.appendChild(canvas);
+    root.appendChild(stage);
+    board.appendChild(root);
+
+    if (!this._clickAttached && this._clickHandler) {
       canvas.addEventListener('click', this._clickHandler);
       this._clickAttached = true;
     }
+
+    const rect = stage.getBoundingClientRect();
+    const logicalW = Math.max(1, rect.width);
+    const logicalH = Math.max(1, rect.height);
+
+    canvas.width = Math.round(logicalW * dpr);
+    canvas.height = Math.round(logicalH * dpr);
 
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
     drawDial(ctx, logicalW, logicalH, dpr, rotation, this._isDuochrome, this._selectedHour, this._selectedAxis !== null);
 
-    this._renderInfo(board, rotation);
+    this._renderInfo(root, rotation);
+    this._updateSessionUI();
   },
 
-  /** Gắn handler bàn phím/click một lần. */
+  /** Gắn handler bàn phím/click/resize một lần. */
   _bindHandlers() {
     if (!this._keyHandler) {
       this._keyHandler = (e) => {
@@ -269,6 +282,8 @@ const astigmatism = {
           e.preventDefault();
           e.stopImmediatePropagation();
           this._isDuochrome = !this._isDuochrome;
+          this._saved = false;
+          this._saveAttempted = false;
           this.render(this._currentIndex);
           return;
         }
@@ -288,6 +303,8 @@ const astigmatism = {
           this._selectedAxis = axis;
           this._selectedHour = axis === 180 ? 6 : axis / 30;
           this._currentIndex = axis % 180;
+          this._saved = false;
+          this._saveAttempted = false;
           this.render(this._currentIndex);
         }
       };
@@ -315,8 +332,27 @@ const astigmatism = {
         this._selectedHour = lineHour;
         this._selectedAxis = axis;
         this._currentIndex = axis % 180;
+        this._saved = false;
+        this._saveAttempted = false;
         this.render(this._currentIndex);
       };
+    }
+
+    if (!this._resizeHandler) {
+      this._resizeHandler = () => {
+        if (!this._canvas || !this._canvas.isConnected) return;
+        if (this._resizeTimer) clearTimeout(this._resizeTimer);
+        this._resizeTimer = setTimeout(() => {
+          this._resizeTimer = null;
+          if (this._canvas && this._canvas.isConnected) this.render(this._currentIndex);
+        }, 80);
+      };
+      window.addEventListener('resize', this._resizeHandler);
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSessionUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
     }
   },
 
@@ -331,13 +367,14 @@ const astigmatism = {
     this._selectedHour = null;
     this._currentIndex = 0;
     this._isDuochrome = false;
+    this._saved = false;
+    this._saveAttempted = false;
     this.render(0);
   },
 
-  _renderInfo(board, rotation) {
+  _renderInfo(root, rotation) {
     const info = document.createElement('div');
     info.className = 'astig-info';
-    info.style.cssText = 'position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-family:\'Segoe UI\',system-ui,sans-serif;z-index:10;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;';
 
     const hasSelection = this._selectedAxis !== null && this._selectedHour !== null;
     let selectionText = 'Nhấp trực tiếp vào vạch đậm nhất trên mặt đồng hồ (bước 0,5 giờ) hoặc dùng ← → để tinh chỉnh.';
@@ -350,36 +387,155 @@ const astigmatism = {
     }
 
     info.innerHTML = `
-      <span style="background:rgba(255,255,255,0.92);padding:8px 12px;border-radius:8px;border:1px solid #ddd;color:#333;font-size:0.9rem;line-height:1.35;">
-        ${selectionText}<br>
-        <span style="font-size:0.8rem;color:#666;">${maddoxLine}</span>
-      </span>
-      <button id="astig-save-btn" type="button" ${hasSelection ? '' : 'disabled'} style="padding:9px 16px;border:none;border-radius:8px;background:${hasSelection ? '#15803d' : '#94a3b8'};color:#fff;font-size:0.88rem;font-weight:700;cursor:${hasSelection ? 'pointer' : 'not-allowed'};">💾 Lưu vào bệnh án</button>
-      <button id="astig-reset-btn" type="button" title="Đặt lại đồng hồ về trạng thái ban đầu (phím R)" style="padding:9px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;color:#334155;font-size:0.88rem;font-weight:700;cursor:pointer;">↺ Đặt lại</button>
+      <div class="astig-info__top">
+        <div class="astig-info__text">
+          <span class="astig-info__selection">${selectionText}</span><br>
+          <span class="astig-info__meta">${maddoxLine}</span>
+        </div>
+        <div class="astig-controls">
+          <div class="vt-segmented astig-eye" role="group" aria-label="Chọn mắt đo">
+            <button type="button" class="astig-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
+            <button type="button" class="astig-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
+          </div>
+          <button id="astig-duo-btn" type="button" class="vt-btn vt-btn--secondary astig-duo-btn"
+            aria-pressed="${this._isDuochrome ? 'true' : 'false'}" title="Bật/tắt nền Đỏ-Xanh (phím D)">Nền Đỏ–Xanh</button>
+        </div>
+      </div>
+      <div class="astig-banner">
+        ${renderNoSessionBanner({
+          bannerId: 'astig-no-session',
+          startButtonId: 'astig-start-exam-btn',
+          startButtonTestId: 'astig-start-exam-btn',
+          hidden: !!window.__currentExam,
+        })}
+      </div>
+      <p id="astig-status" class="astig-status" role="status"></p>
+      <div class="astig-actions">
+        <button id="astig-save-btn" type="button" class="vt-btn vt-btn--save" ${hasSelection ? '' : 'disabled'}>
+          <span data-vt-save-label>Lưu vào bệnh án</span>
+        </button>
+        <button id="astig-reset-btn" type="button" class="vt-btn vt-btn--secondary" title="Đặt lại đồng hồ về trạng thái ban đầu (phím R)">↺ Đặt lại</button>
+      </div>
     `;
-    board.appendChild(info);
+    root.appendChild(info);
 
     const resetBtn = info.querySelector('#astig-reset-btn');
     if (resetBtn) resetBtn.addEventListener('click', () => this._resetAll());
 
     const saveBtn = info.querySelector('#astig-save-btn');
-    if (saveBtn && hasSelection) {
-      saveBtn.addEventListener('click', () => {
-        const h2 = this._selectedHour + 6;
-        const payload = {
-          test_type: 'Astigmatism Dial (Rule of 30)',
-          clinical_metrics: {
-            'Vạch đậm nhất': `${this._formatHour(this._selectedHour)}–${this._formatHour(h2)}`,
-            'Trục trụ âm dự kiến': `${this._selectedAxis}°`,
-            'Phương pháp': 'Rule of 30 (giờ × 30°)',
-            'Maddox V': `${rotation}°`,
-          },
-        };
-        document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
-        if (typeof window.showGlobalToast === 'function') {
-          window.showGlobalToast(`Đã lưu trục trụ âm ${this._selectedAxis}° vào bệnh án.`, 'success');
-        }
+    if (saveBtn) saveBtn.addEventListener('click', () => this._saveResult(rotation));
+
+    const duoBtn = info.querySelector('#astig-duo-btn');
+    if (duoBtn) {
+      duoBtn.addEventListener('click', () => {
+        this._isDuochrome = !this._isDuochrome;
+        this._saved = false;
+        this._saveAttempted = false;
+        this.render(this._currentIndex);
       });
+    }
+
+    info.querySelectorAll('.astig-eye-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eye = btn.dataset.eye === 'OS' ? 'OS' : 'OD';
+        if (eye !== this._selectedEye) {
+          this._selectedEye = eye;
+          this._saved = false;
+          this._saveAttempted = false;
+        }
+        this._updateSessionUI();
+      });
+    });
+
+    const startBtn = info.querySelector('#astig-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+  },
+
+  _saveResult(rotation) {
+    const hasSelection = this._selectedAxis !== null && this._selectedHour !== null;
+    if (!hasSelection) return;
+
+    if (!window.__currentExam) {
+      this._saveAttempted = true;
+      this._updateSessionUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Trục loạn thị chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    const h2 = this._selectedHour + 6;
+    const payload = {
+      testId: this.id,
+      test_type: 'Astigmatism Dial (Rule of 30)',
+      eye_tested: this._selectedEye,
+      clinical_metrics: {
+        'Mắt': this._selectedEye,
+        'Vạch đậm nhất': `${this._formatHour(this._selectedHour)}–${this._formatHour(h2)}`,
+        'Trục trụ âm dự kiến': `${this._selectedAxis}°`,
+        'Phương pháp': 'Rule of 30 (giờ × 30°)',
+        'Maddox V': `${rotation}°`,
+      },
+    };
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSessionUI();
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast(`Đã lưu trục trụ âm ${this._selectedAxis}° vào bệnh án.`, 'success');
+    }
+  },
+
+  _updateSessionUI() {
+    const hasSession = !!window.__currentExam;
+    const hasSelection = this._selectedAxis !== null && this._selectedHour !== null;
+
+    document.querySelectorAll('.astig-eye-btn').forEach((btn) => {
+      const active = btn.dataset.eye === this._selectedEye;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('is-active', active);
+    });
+
+    const duoBtn = document.getElementById('astig-duo-btn');
+    if (duoBtn) {
+      duoBtn.setAttribute('aria-pressed', this._isDuochrome ? 'true' : 'false');
+      duoBtn.classList.toggle('is-active', this._isDuochrome);
+    }
+
+    const banner = document.getElementById('astig-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('astig-save-btn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu vào bệnh án',
+        blockedLabel: 'Lưu vào bệnh án',
+        savedLabel: 'Đã lưu ✓',
+        disabled: !hasSelection || this._saved,
+      });
+    }
+
+    const status = document.getElementById('astig-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else if (!hasSelection) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Chọn vạch đậm nhất trên mặt đồng hồ để bật nút lưu.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Đã chọn mắt ${this._selectedEye} — bấm “Lưu vào bệnh án” để ghi vào hồ sơ.`;
+      }
     }
   },
 
@@ -389,6 +545,22 @@ const astigmatism = {
     this._selectedHour = null;
     this._currentIndex = 0;
     this._isDuochrome = false;
+    this._selectedEye = 'OD';
+    this._saved = false;
+    this._saveAttempted = false;
+
+    if (this._resizeTimer) {
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = null;
+    }
+    if (this._resizeHandler) {
+      window.removeEventListener('resize', this._resizeHandler);
+      this._resizeHandler = null;
+    }
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
 
     const canvas = this._canvas;
     if (canvas && this._clickHandler) canvas.removeEventListener('click', this._clickHandler);

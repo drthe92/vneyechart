@@ -8615,6 +8615,519 @@ function readSwExpectations() {
       `before=${astigBeforeLeave.axis}/${astigBeforeLeave.blue}px → reopen axis=${astigReopen.axis}, ` +
       `blue=${astigReopen.blue}, white=${astigReopen.bgWhite}, duo=${astigReopen.duochrome}`);
 
+    // ================================================================
+    // Wave 4.2 — Khúc xạ & Gần: astigmatism, duochrome, near-npoint, accommodation
+    // ================================================================
+    await page.evaluate(() => {
+      window.__w42Caps = [];
+      if (!window.__w42Listener) {
+        window.__w42Listener = true;
+        window.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (['astigmatism', 'neuro-duochrome', 'near-vision-npoint', 'accommodation'].includes(d.testId) ||
+              /Astigmatism Dial|Duochrome|Near N-Point|Accommodation/.test(d.test_type || '')) {
+            window.__w42Caps.push(JSON.parse(JSON.stringify(d)));
+          }
+        });
+      }
+    });
+
+    // --- Astigmatism: panel không đè 5-7h, nút Duochrome cảm ứng, resize, OD/OS, lưu ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('astigmatism');
+    await page.waitForTimeout(500);
+    const astig42Ui = await page.evaluate(() => {
+      const mod = window.__getTestModule('astigmatism');
+      const canvas = mod._canvas;
+      const stage = document.querySelector('.astig-stage');
+      const info = document.querySelector('.astig-info');
+      const cr = canvas ? canvas.getBoundingClientRect() : null;
+      const ir = info ? info.getBoundingClientRect() : null;
+      const sr = stage ? stage.getBoundingClientRect() : null;
+      const duoBtn = document.getElementById('astig-duo-btn');
+      const duoRect = duoBtn ? duoBtn.getBoundingClientRect() : null;
+      const eyeBtns = [...document.querySelectorAll('.astig-eye-btn')];
+      const eyeRects = eyeBtns.map((b) => b.getBoundingClientRect());
+      const saveBtn = document.getElementById('astig-save-btn');
+      const saveRect = saveBtn ? saveBtn.getBoundingClientRect() : null;
+      return {
+        inlineStyles: document.querySelectorAll('#display-board [style]').length,
+        infoBelowStage: !!(ir && sr && ir.top >= sr.bottom - 1),
+        noOverlap: !!(ir && cr && !(ir.left < cr.right && ir.right > cr.left && ir.top < cr.bottom && ir.bottom > cr.top)),
+        duoBtn: !!duoBtn,
+        duoMin: duoRect ? Math.min(duoRect.width, duoRect.height) : 0,
+        eyeBtns: eyeBtns.length,
+        eyeMin: eyeRects.length ? Math.min(...eyeRects.map((r) => Math.min(r.width, r.height))) : 0,
+        saveMin: saveRect ? Math.min(saveRect.width, saveRect.height) : 0,
+        saveBg: saveBtn ? getComputedStyle(saveBtn).backgroundColor : '',
+        bannerVisible: document.getElementById('astig-no-session')?.hidden === false,
+      };
+    });
+    check('Wave 4.2 astigmatism: .astig-info nằm dưới khung đo (không đè mặt đồng hồ 5-7h) + không inline style',
+      astig42Ui.inlineStyles === 0 && astig42Ui.infoBelowStage && astig42Ui.noOverlap,
+      `inline=${astig42Ui.inlineStyles}, below=${astig42Ui.infoBelowStage}, noOverlap=${astig42Ui.noOverlap}`);
+    check('Wave 4.2 astigmatism: nút Duochrome cảm ứng + chọn mắt OD/OS + nút Lưu xanh ≥44px + banner phiên',
+      astig42Ui.duoBtn && astig42Ui.duoMin >= 44 && astig42Ui.eyeBtns === 2 &&
+      astig42Ui.eyeMin >= 44 && astig42Ui.saveMin >= 44 &&
+      astig42Ui.saveBg === 'rgb(6, 95, 70)' && astig42Ui.bannerVisible,
+      `duo=${astig42Ui.duoMin.toFixed(0)}px, eye=${astig42Ui.eyeBtns}/${astig42Ui.eyeMin.toFixed(0)}px, ` +
+      `save=${astig42Ui.saveMin.toFixed(0)}px bg=${astig42Ui.saveBg}, banner=${astig42Ui.bannerVisible}`);
+
+    await page.evaluate(() => document.getElementById('astig-duo-btn')?.click());
+    await page.waitForTimeout(200);
+    const astigDuoTouch = await page.evaluate(() => ({
+      duo: window.__getTestModule('astigmatism')._isDuochrome,
+      pressed: document.getElementById('astig-duo-btn')?.getAttribute('aria-pressed'),
+    }));
+    check('Wave 4.2 astigmatism: nút chạm Duochrome bật/tắt đúng + aria-pressed',
+      astigDuoTouch.duo === true && astigDuoTouch.pressed === 'true',
+      `duo=${astigDuoTouch.duo}, pressed=${astigDuoTouch.pressed}`);
+
+    const astigWBefore = await page.evaluate(() => window.__getTestModule('astigmatism')._canvas.width);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(350);
+    const astigWAfter = await page.evaluate(() => window.__getTestModule('astigmatism')._canvas.width);
+    check('Wave 4.2 astigmatism: resize listener vẽ lại canvas theo kích thước mới',
+      astigWAfter > 0 && astigWAfter !== astigWBefore,
+      `canvas.width ${astigWBefore} → ${astigWAfter}`);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(350);
+
+    await page.evaluate(() => {
+      document.querySelector('.astig-eye-btn[data-eye="OS"]')?.click();
+      const m = window.__getTestModule('astigmatism');
+      const c = m._canvas;
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        clientX: r.left + r.width / 2 + r.width * 0.3,
+        clientY: r.top + r.height / 2,
+      }));
+    });
+    await page.waitForTimeout(250);
+    const astigNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w42Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('astig-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w42Caps || []).length,
+        saved: window.__getTestModule('astigmatism')._saved,
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('astig-no-session')?.hidden === false,
+        saveState: document.getElementById('astig-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('astig-status')?.textContent || '',
+        eye: window.__getTestModule('astigmatism')._selectedEye,
+      };
+    });
+    check('Wave 4.2 astigmatism: chưa mở phiên → không lưu EMR, không toast xanh "Đã lưu", banner + trạng thái cảnh báo',
+      astigNoSession.caps === 0 && astigNoSession.saved === false &&
+      astigNoSession.successToast === false && astigNoSession.bannerVisible &&
+      astigNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(astigNoSession.status) &&
+      astigNoSession.eye === 'OS',
+      `caps=${astigNoSession.caps}, saved=${astigNoSession.saved}, toast=${astigNoSession.successToast}, ` +
+      `banner=${astigNoSession.bannerVisible}, state=${astigNoSession.saveState}, eye=${astigNoSession.eye}`);
+
+    const astigSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w42Caps = [];
+      document.getElementById('astig-save-btn')?.click();
+      const cap = (window.__w42Caps || [])[0] || null;
+      return {
+        caps: (window.__w42Caps || []).length,
+        testType: cap?.test_type || '',
+        eyeTested: cap?.eye_tested || '',
+        metricEye: cap?.clinical_metrics?.['Mắt'] || '',
+        axis: cap?.clinical_metrics?.['Trục trụ âm dự kiến'] || '',
+        saved: window.__getTestModule('astigmatism')._saved,
+        saveState: document.getElementById('astig-save-btn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('astig-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.2 astigmatism: có phiên → lưu EMR kèm mắt OD/OS vào payload, nút "Đã lưu ✓"',
+      astigSaved.caps === 1 && astigSaved.testType === 'Astigmatism Dial (Rule of 30)' &&
+      astigSaved.eyeTested === 'OS' && astigSaved.metricEye === 'OS' &&
+      /90°/.test(astigSaved.axis) && astigSaved.saved && astigSaved.saveState === 'saved' &&
+      astigSaved.bannerHidden,
+      `caps=${astigSaved.caps}, type=${astigSaved.testType}, eye=${astigSaved.eyeTested}/${astigSaved.metricEye}, ` +
+      `axis=${astigSaved.axis}, saved=${astigSaved.saved}/${astigSaved.saveState}`);
+
+    // --- Duochrome: lưu cả 3 lựa chọn (2 bước), chọn mắt OD/OS ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('neuro-duochrome');
+    await page.waitForTimeout(400);
+    const duo42Open = await page.evaluate(() => {
+      const choiceBtns = [...document.querySelectorAll('.duo-choice-btn')];
+      const choiceRects = choiceBtns.map((b) => b.getBoundingClientRect());
+      const eyeBtns = [...document.querySelectorAll('.duo-eye-btn')];
+      const eyeRects = eyeBtns.map((b) => b.getBoundingClientRect());
+      const saveBtn = document.getElementById('duo-save-btn');
+      const saveRect = saveBtn ? saveBtn.getBoundingClientRect() : null;
+      const red = document.querySelector('.duo-red');
+      const green = document.querySelector('.duo-green');
+      return {
+        inlineStyles: document.querySelectorAll('#display-board [style]').length,
+        choices: choiceBtns.length,
+        choiceMin: choiceRects.length ? Math.min(...choiceRects.map((r) => Math.min(r.width, r.height))) : 0,
+        eyeBtns: eyeBtns.length,
+        eyeMin: eyeRects.length ? Math.min(...eyeRects.map((r) => Math.min(r.width, r.height))) : 0,
+        saveDisabled: saveBtn ? saveBtn.disabled : null,
+        saveVisible: !!saveBtn && getComputedStyle(saveBtn).display !== 'none',
+        saveMin: saveRect ? Math.min(saveRect.width, saveRect.height) : 0,
+        saveBg: saveBtn ? getComputedStyle(saveBtn).backgroundColor : '',
+        bannerVisible: document.getElementById('duo-no-session')?.hidden === false,
+        redBg: red ? getComputedStyle(red).backgroundColor : '',
+        greenBg: green ? getComputedStyle(green).backgroundColor : '',
+      };
+    });
+    check('Wave 4.2 duochrome: đủ 3 lựa chọn + nút Lưu xanh ≥44px (hiện sẵn), mắt OD/OS, không inline style',
+      duo42Open.inlineStyles === 0 && duo42Open.choices === 3 && duo42Open.choiceMin >= 44 &&
+      duo42Open.eyeBtns === 2 && duo42Open.eyeMin >= 44 &&
+      duo42Open.saveDisabled === true && duo42Open.saveVisible &&
+      duo42Open.saveMin >= 44 && duo42Open.saveBg === 'rgb(6, 95, 70)' &&
+      duo42Open.bannerVisible && duo42Open.redBg && duo42Open.greenBg &&
+      duo42Open.redBg !== duo42Open.greenBg,
+      `inline=${duo42Open.inlineStyles}, choices=${duo42Open.choices}/${duo42Open.choiceMin.toFixed(0)}px, ` +
+      `eye=${duo42Open.eyeBtns}/${duo42Open.eyeMin.toFixed(0)}px, save=${duo42Open.saveDisabled}/` +
+      `${duo42Open.saveVisible}/${duo42Open.saveMin.toFixed(0)}px/${duo42Open.saveBg}, bg=${duo42Open.redBg}|${duo42Open.greenBg}`);
+
+    const duoStep1 = await page.evaluate(() => {
+      window.__w42Caps = [];
+      document.querySelector('.duo-choice-btn[data-choice="red"]')?.click();
+      return {
+        choice: window.__getTestModule('neuro-duochrome')._lastChoice,
+        saveDisabled: document.getElementById('duo-save-btn')?.disabled,
+        caps: (window.__w42Caps || []).length,
+      };
+    });
+    check('Wave 4.2 duochrome: bước 1 chọn Đỏ/Xanh/Bằng nhau — chưa phát EMR, nút Lưu bật cho cả 3 lựa chọn',
+      duoStep1.choice === 'red' && duoStep1.saveDisabled === false && duoStep1.caps === 0,
+      `choice=${duoStep1.choice}, saveDisabled=${duoStep1.saveDisabled}, caps=${duoStep1.caps}`);
+
+    const duoNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w42Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('duo-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w42Caps || []).length,
+        saved: window.__getTestModule('neuro-duochrome')._saved,
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('duo-no-session')?.hidden === false,
+        saveState: document.getElementById('duo-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('duo-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.2 duochrome: chưa mở phiên → không lưu EMR, không toast xanh, banner + trạng thái cảnh báo',
+      duoNoSession.caps === 0 && duoNoSession.saved === false &&
+      duoNoSession.successToast === false && duoNoSession.bannerVisible &&
+      duoNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(duoNoSession.status),
+      `caps=${duoNoSession.caps}, saved=${duoNoSession.saved}, toast=${duoNoSession.successToast}, ` +
+      `banner=${duoNoSession.bannerVisible}, state=${duoNoSession.saveState}`);
+
+    const duoAll = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w42Caps = [];
+      document.querySelector('.duo-eye-btn[data-eye="OS"]')?.click();
+      document.getElementById('duo-save-btn')?.click();
+      const redCap = (window.__w42Caps || [])[0] || null;
+      const redState = document.getElementById('duo-save-btn')?.dataset.saveState || '';
+      document.querySelector('.duo-choice-btn[data-choice="green"]')?.click();
+      document.getElementById('duo-save-btn')?.click();
+      const greenCap = (window.__w42Caps || [])[1] || null;
+      document.querySelector('.duo-choice-btn[data-choice="equal"]')?.click();
+      document.getElementById('duo-save-btn')?.click();
+      const equalCap = (window.__w42Caps || [])[2] || null;
+      return {
+        caps: (window.__w42Caps || []).length,
+        red: redCap?.clinical_metrics?.['Kết quả'] || '',
+        green: greenCap?.clinical_metrics?.['Kết quả'] || '',
+        equal: equalCap?.clinical_metrics?.['Kết quả'] || '',
+        eyeTested: redCap?.eye_tested || '',
+        metricEye: redCap?.clinical_metrics?.['Mắt'] || '',
+        redState,
+        finalState: document.getElementById('duo-save-btn')?.dataset.saveState || '',
+        saved: window.__getTestModule('neuro-duochrome')._saved,
+        bannerHidden: document.getElementById('duo-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.2 duochrome: có phiên → lưu được cả Đỏ/Xanh/Bằng nhau, payload kèm mắt OD/OS, trạng thái "Đã lưu ✓"',
+      duoAll.caps === 3 && duoAll.red === 'Đỏ rõ hơn' &&
+      duoAll.green === 'Xanh rõ hơn' && duoAll.equal === 'Đỏ – Xanh rõ bằng nhau' &&
+      duoAll.eyeTested === 'OS' && duoAll.metricEye === 'OS' &&
+      duoAll.redState === 'saved' && duoAll.finalState === 'saved' &&
+      duoAll.saved && duoAll.bannerHidden,
+      `caps=${duoAll.caps}, red="${duoAll.red}", green="${duoAll.green}", equal="${duoAll.equal}", ` +
+      `eye=${duoAll.eyeTested}/${duoAll.metricEye}, state=${duoAll.redState}/${duoAll.finalState}`);
+
+    // --- Near N-point: nút cảm ứng tăng/giảm cỡ, nút Lưu EMR, sửa double _pickNewParagraph ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => {
+      try { sessionStorage.setItem('vision-demo-uncalibrated', '1'); } catch (e) { /* ignore */ }
+      window.__currentExam = null;
+    });
+    await openTest('near-vision-npoint');
+    await page.waitForTimeout(400);
+    const npt390 = await page.evaluate(() => {
+      const shell = document.querySelector('.npt-shell');
+      const wrap = document.querySelector('.npt-stage');
+      const btns = [...document.querySelectorAll('.npt-tool-btn, #near-npoint-save-btn')];
+      const rects = btns.map((b) => b.getBoundingClientRect());
+      const saveBtn = document.getElementById('near-npoint-save-btn');
+      return {
+        inlineStyles: document.querySelectorAll('#display-board [style]').length,
+        buttons: btns.length,
+        minW: rects.length ? Math.min(...rects.map((r) => r.width)) : 0,
+        minH: rects.length ? Math.min(...rects.map((r) => r.height)) : 0,
+        hasIncrease: !!document.querySelector('[data-action="font-increase"]'),
+        hasDecrease: !!document.querySelector('[data-action="font-decrease"]'),
+        overflowX: Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          shell ? shell.scrollWidth - shell.clientWidth : 0,
+          wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+        ),
+        saveBg: saveBtn ? getComputedStyle(saveBtn).backgroundColor : '',
+        bannerVisible: document.getElementById('npt-no-session')?.hidden === false,
+        headStyle: !!document.getElementById('near-npoint-dynamic-style'),
+      };
+    });
+    check('Wave 4.2 near-npoint 390×844: có nút cảm ứng tăng/giảm cỡ + Lưu EMR xanh ≥44px, không tràn ngang, không inline style',
+      npt390.inlineStyles === 0 && npt390.buttons === 4 &&
+      npt390.hasIncrease && npt390.hasDecrease &&
+      npt390.minW >= 44 && npt390.minH >= 44 && npt390.overflowX <= 2 &&
+      npt390.saveBg === 'rgb(6, 95, 70)' && npt390.bannerVisible && npt390.headStyle,
+      `inline=${npt390.inlineStyles}, buttons=${npt390.buttons}, min=${npt390.minW.toFixed(0)}×${npt390.minH.toFixed(0)}, ` +
+      `overflowX=${npt390.overflowX}, saveBg=${npt390.saveBg}, banner=${npt390.bannerVisible}`);
+
+    const nptDouble = await page.evaluate(() => {
+      const mod = window.__getTestModule('near-vision-npoint');
+      mod.reset();
+      const before = mod._history.length;
+      document.querySelector('[data-action="shuffle"]')?.click();
+      return { before, after: mod._history.length, textIdx: mod._currentTextIdx };
+    });
+    check('Wave 4.2 near-npoint: đổi đoạn chỉ _pickNewParagraph 1 lần (không nhảy 2 đoạn)',
+      nptDouble.before === 0 && nptDouble.after === 1 && nptDouble.textIdx >= 0,
+      `history ${nptDouble.before} → ${nptDouble.after}, textIdx=${nptDouble.textIdx}`);
+
+    const nptFontBefore = await page.evaluate(() => {
+      const mod = window.__getTestModule('near-vision-npoint');
+      const el = document.getElementById('near-npoint-text');
+      return { idx: mod._currentIndex, font: el ? parseFloat(getComputedStyle(el).fontSize) : 0 };
+    });
+    await page.evaluate(() => document.querySelector('[data-action="font-decrease"]')?.click());
+    await page.waitForTimeout(200);
+    const nptFontSmaller = await page.evaluate(() => {
+      const mod = window.__getTestModule('near-vision-npoint');
+      const el = document.getElementById('near-npoint-text');
+      return { idx: mod._currentIndex, font: el ? parseFloat(getComputedStyle(el).fontSize) : 0 };
+    });
+    await page.evaluate(() => document.querySelector('[data-action="font-increase"]')?.click());
+    await page.waitForTimeout(200);
+    check('Wave 4.2 near-npoint: nút giảm/tăng cỡ đổi cấp N và cỡ chữ thực tế rồi quay lại',
+      nptFontSmaller.idx === nptFontBefore.idx + 1 &&
+      nptFontSmaller.font > 0 && nptFontSmaller.font < nptFontBefore.font,
+      `idx ${nptFontBefore.idx}→${nptFontSmaller.idx}, font ${nptFontBefore.font}→${nptFontSmaller.font}`);
+
+    const nptNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w42Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('near-npoint-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w42Caps || []).length,
+        saved: window.__getTestModule('near-vision-npoint')._saved,
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('npt-no-session')?.hidden === false,
+        saveState: document.getElementById('near-npoint-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('npt-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.2 near-npoint: chưa mở phiên → không lưu EMR, không toast xanh, banner + trạng thái cảnh báo',
+      nptNoSession.caps === 0 && nptNoSession.saved === false &&
+      nptNoSession.successToast === false && nptNoSession.bannerVisible &&
+      nptNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(nptNoSession.status),
+      `caps=${nptNoSession.caps}, saved=${nptNoSession.saved}, toast=${nptNoSession.successToast}, ` +
+      `banner=${nptNoSession.bannerVisible}, state=${nptNoSession.saveState}`);
+
+    const nptSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w42Caps = [];
+      document.getElementById('near-npoint-save-btn')?.click();
+      const cap = (window.__w42Caps || [])[0] || null;
+      return {
+        caps: (window.__w42Caps || []).length,
+        testType: cap?.test_type || '',
+        level: cap?.clinical_metrics?.['Cỡ chữ'] || '',
+        height: cap?.clinical_metrics?.['Chiều cao (mm)'] || 0,
+        dist: cap?.clinical_metrics?.['Khoảng cách (cm)'] || '',
+        saved: window.__getTestModule('near-vision-npoint')._saved,
+        saveState: document.getElementById('near-npoint-save-btn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('npt-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.2 near-npoint: có phiên → lưu EMR "Near N-Point" + nút "Đã lưu ✓"',
+      nptSaved.caps === 1 && nptSaved.testType === 'Near N-Point' &&
+      /^N\d+$/.test(nptSaved.level) && nptSaved.height > 0 && nptSaved.dist === '40' &&
+      nptSaved.saved && nptSaved.saveState === 'saved' && nptSaved.bannerHidden,
+      `caps=${nptSaved.caps}, type=${nptSaved.testType}, level=${nptSaved.level}, ` +
+      `height=${nptSaved.height}, dist=${nptSaved.dist}, saved=${nptSaved.saved}/${nptSaved.saveState}`);
+
+    // --- Accommodation: 2 tab gọn 390×844, Enter không nuốt, NEAR, lưu EMR ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(200);
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(300);
+    const farDist42 = await page.evaluate(() => window.__calibrator.distanceM);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('accommodation');
+    await page.waitForTimeout(400);
+    const acc390 = await page.evaluate(() => {
+      const wrap = document.querySelector('.acc-wrap');
+      const inner = document.querySelector('.acc-inner');
+      const tabs = [...document.querySelectorAll('.acc-tab-btn')];
+      const tabRects = tabs.map((b) => b.getBoundingClientRect());
+      const saveBtn = document.getElementById('acc-save-btn');
+      return {
+        distance: window.__calibrator.distanceM,
+        inlineStyles: document.querySelectorAll('#display-board [style]').length,
+        tabs: tabs.length,
+        tabMin: tabRects.length ? Math.min(...tabRects.map((r) => Math.min(r.width, r.height))) : 0,
+        targetsHidden: document.getElementById('acc-panel-targets')?.hidden,
+        flipperHidden: document.getElementById('acc-panel-flipper')?.hidden,
+        overflowX: Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+          inner ? inner.scrollWidth - inner.clientWidth : 0,
+        ),
+        saveBg: saveBtn ? getComputedStyle(saveBtn).backgroundColor : '',
+        bannerVisible: document.getElementById('acc-no-session')?.hidden === false,
+        title: document.querySelector('.acc-title')?.textContent || '',
+      };
+    });
+    check('Wave 4.2 accommodation 390×844: chia 2 tab gọn, không tràn ngang, nút Lưu xanh ≥44px, không inline style',
+      acc390.inlineStyles === 0 && acc390.tabs === 2 && acc390.tabMin >= 44 &&
+      acc390.targetsHidden === false && acc390.flipperHidden === true &&
+      acc390.overflowX <= 2 && acc390.saveBg === 'rgb(6, 95, 70)' &&
+      acc390.bannerVisible && /Điều tiết/.test(acc390.title),
+      `inline=${acc390.inlineStyles}, tabs=${acc390.tabs}/${acc390.tabMin.toFixed(0)}px, ` +
+      `hidden=${acc390.targetsHidden}/${acc390.flipperHidden}, overflowX=${acc390.overflowX}, ` +
+      `saveBg=${acc390.saveBg}, banner=${acc390.bannerVisible}`);
+    check('Wave 4.2 accommodation: đăng ký NEAR trong TEST_DISTANCE_GROUPS → mở từ ETDRS 4m tự chuyển 0.4m',
+      Math.abs(farDist42 - 4) < 1e-6 && Math.abs(acc390.distance - 0.4) < 1e-6,
+      `ETDRS=${farDist42}m → accommodation=${acc390.distance}m`);
+
+    await page.evaluate(() => document.getElementById('acc-tab-flipper')?.click());
+    await page.waitForTimeout(150);
+    const accTab2 = await page.evaluate(() => ({
+      targetsHidden: document.getElementById('acc-panel-targets')?.hidden,
+      flipperHidden: document.getElementById('acc-panel-flipper')?.hidden,
+    }));
+    check('Wave 4.2 accommodation: tab Flipper hiện đúng panel, ẩn panel Tiêu bản + Hofstetter',
+      accTab2.targetsHidden === true && accTab2.flipperHidden === false,
+      `targetsHidden=${accTab2.targetsHidden}, flipperHidden=${accTab2.flipperHidden}`);
+
+    await page.evaluate(() => {
+      document.getElementById('acc-flipper-start')?.click();
+      document.getElementById('acc-flipper-reset')?.focus();
+    });
+    await page.waitForTimeout(80);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    const accEnterOtherBtn = await page.evaluate(() => {
+      const mod = window.__getTestModule('accommodation');
+      return {
+        running: mod._running,
+        flips: mod._flips,
+        remaining: mod._remaining,
+        focused: document.activeElement?.id || '',
+      };
+    });
+    check('Wave 4.2 accommodation: Enter khi focus nút Đặt lại KHÔNG bị nuốt thành _countFlip (nút vẫn được kích hoạt)',
+      accEnterOtherBtn.running === false && accEnterOtherBtn.flips === 0 &&
+      accEnterOtherBtn.remaining === 60,
+      `running=${accEnterOtherBtn.running}, flips=${accEnterOtherBtn.flips}, remaining=${accEnterOtherBtn.remaining}, focused=${accEnterOtherBtn.focused}`);
+
+    await page.evaluate(() => {
+      document.getElementById('acc-flipper-start')?.click();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+    await page.waitForTimeout(80);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const accEnterFlip = await page.evaluate(() => {
+      const mod = window.__getTestModule('accommodation');
+      return { running: mod._running, flips: mod._flips };
+    });
+    await page.evaluate(() => document.getElementById('acc-flipper-reset')?.click());
+    check('Wave 4.2 accommodation: Enter khi không focus nút vẫn đếm lật kính trong lúc đo',
+      accEnterFlip.running === true && accEnterFlip.flips === 1,
+      `running=${accEnterFlip.running}, flips=${accEnterFlip.flips}`);
+
+    const accNoSession = await page.evaluate(() => {
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      setVal('acc-age', '45');
+      setVal('acc-npa-od', '12');
+      setVal('acc-npa-os', '13');
+      window.__currentExam = null;
+      window.__w42Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('acc-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w42Caps || []).length,
+        saved: window.__getTestModule('accommodation')._saved,
+        successToast: news.some((m) => /Đã gửi kết quả/.test(m) || /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('acc-no-session')?.hidden === false,
+        saveState: document.getElementById('acc-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('acc-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.2 accommodation: chưa mở phiên → không lưu EMR, không toast xanh, banner + trạng thái cảnh báo',
+      accNoSession.caps === 0 && accNoSession.saved === false &&
+      accNoSession.successToast === false && accNoSession.bannerVisible &&
+      accNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(accNoSession.status),
+      `caps=${accNoSession.caps}, saved=${accNoSession.saved}, toast=${accNoSession.successToast}, ` +
+      `banner=${accNoSession.bannerVisible}, state=${accNoSession.saveState}`);
+
+    const accSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w42Caps = [];
+      document.getElementById('acc-save-btn')?.click();
+      const cap = (window.__w42Caps || [])[0] || null;
+      return {
+        caps: (window.__w42Caps || []).length,
+        testType: cap?.test_type || '',
+        age: cap?.clinical_metrics?.['Tuổi'],
+        aaOd: cap?.clinical_metrics?.['AA OD (D)'],
+        hof: cap?.clinical_metrics?.['Hofstetter TB (D)'],
+        saved: window.__getTestModule('accommodation')._saved,
+        saveState: document.getElementById('acc-save-btn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('acc-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.2 accommodation: có phiên → lưu EMR đủ Hofstetter/AA + nút "Đã lưu ✓"',
+      accSaved.caps === 1 && accSaved.testType === 'Accommodation & Flipper ±2.00D' &&
+      accSaved.age === 45 && accSaved.hof === 5 && accSaved.aaOd === 8.3 &&
+      accSaved.saved && accSaved.saveState === 'saved' && accSaved.bannerHidden,
+      `caps=${accSaved.caps}, type=${accSaved.testType}, age=${accSaved.age}, ` +
+      `hof=${accSaved.hof}, aaOD=${accSaved.aaOd}, saved=${accSaved.saved}/${accSaved.saveState}`);
+
     // Trả lại trạng thái nền cho artifact ui-smoke cuối.
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.evaluate(() => {

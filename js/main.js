@@ -278,6 +278,8 @@ const TEST_DISTANCE_GROUPS = {
   // Hợp thị động đo ở cự ly gần (40cm): độ lệch prism→mm tỷ lệ với distanceM,
   // nên phải áp distanceNearM thay vì mặc định FAR 4m.
   'dynamic-vergence': 'NEAR',
+  // Điều tiết & Flipper đo ở cự ly gần (NPA/Tiêu bản nhìn gần ~40 cm).
+  'accommodation': 'NEAR',
 };
 
 /**
