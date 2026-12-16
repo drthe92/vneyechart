@@ -14,6 +14,7 @@
  */
 
 import { getValidPxPerMm, getActiveNearDistanceM } from '../js/calibration.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 import {
   D15_BY_ID,
   D15_BACKGROUND,
@@ -230,7 +231,7 @@ const colorVisionD15 = {
   _boundKeydown: null,
   _filterBackup: null,
   _filterWasActive: false,
-  _calibTimer: null,
+  _boundCalib: null,
 
   // ============================================================
   //  Lifecycle
@@ -254,6 +255,7 @@ const colorVisionD15 = {
     this._neutralizeDisplayFilter();
     this._bindWorkspace();
     this._bindEscape();
+    this._bindCalibration();
 
     const board = document.getElementById('display-board');
     if (board) board.innerHTML = this._buildPretestHTML();
@@ -279,7 +281,10 @@ const colorVisionD15 = {
       document.removeEventListener('keydown', this._boundKeydown, true);
       this._boundKeydown = null;
     }
-    if (this._calibTimer) { clearInterval(this._calibTimer); this._calibTimer = null; }
+    if (this._boundCalib) {
+      document.removeEventListener('app:calibration_updated', this._boundCalib);
+      this._boundCalib = null;
+    }
     this._removeGhost();
     this._restoreDisplayFilter();
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
@@ -298,6 +303,28 @@ const colorVisionD15 = {
       try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
     };
     document.addEventListener('onWorkspaceChanged', this._boundWorkspace);
+  },
+
+  _bindCalibration() {
+    if (this._boundCalib) return;
+    this._boundCalib = () => this._onCalibrationUpdated();
+    document.addEventListener('app:calibration_updated', this._boundCalib);
+  },
+
+  _onCalibrationUpdated() {
+    if (typeof window === 'undefined' || window.__state?.currentTest !== MODULE_ID) return;
+    const px = getValidPxPerMm();
+    this._sizeCalibrated = px > 0;
+    this._pxPerMm = px || 3.78;
+    const st = document.getElementById('d15-calib-status');
+    if (st) {
+      st.textContent = this._sizeCalibrated
+        ? `Đã hiệu chuẩn thẻ (${this._pxPerMm.toFixed(2)} px/mm)`
+        : 'Chưa hiệu chuẩn — dùng fallback 3.78 px/mm';
+    }
+    const root = document.querySelector('.d15-root');
+    if (root) root.style.setProperty('--d15-cap-base', `${this._capPx()}px`);
+    this._refreshStart?.();
   },
 
   _bindEscape() {
@@ -360,7 +387,6 @@ const colorVisionD15 = {
     badge.textContent = this._filterWasActive
       ? 'Đã tạm tắt chế độ lọc màu màn hình để đo sắc giác.'
       : 'Chế độ lọc màu màn hình: đang tắt.';
-    badge.style.display = 'block';
   },
 
   _startZoomWatch() {
@@ -525,22 +551,6 @@ const colorVisionD15 = {
     root.querySelector('#d15-calib-btn')?.addEventListener('click', () => {
       if (window.__ccCal && typeof window.__ccCal.showModal === 'function') {
         window.__ccCal.showModal();
-        if (this._calibTimer) clearInterval(this._calibTimer);
-        this._calibTimer = setInterval(() => {
-          if (!document.querySelector('.cc-modal-overlay')) {
-            clearInterval(this._calibTimer);
-            this._calibTimer = null;
-            this._sizeCalibrated = getValidPxPerMm() > 0;
-            this._pxPerMm = getValidPxPerMm() || 3.78;
-            const st = document.getElementById('d15-calib-status');
-            if (st) {
-              st.textContent = this._sizeCalibrated
-                ? `Đã hiệu chuẩn thẻ (${this._pxPerMm.toFixed(2)} px/mm)`
-                : 'Chưa hiệu chuẩn — dùng fallback 3.78 px/mm';
-            }
-            refreshStart();
-          }
-        }, 500);
       } else if (typeof window.showGlobalToast === 'function') {
         window.showGlobalToast('Không tìm thấy công cụ hiệu chuẩn thẻ.', 'error');
       }
@@ -650,7 +660,7 @@ const colorVisionD15 = {
     const slots = this._slots.map((capId, i) => {
       const label = String(i + 1);
       const cap = capId ? this._capHTML(capId, { source: 'slot', slot: i + 1 }) : '';
-      return `<div class="d15-slot${capId ? ' is-filled' : ''}" data-slot="${i + 1}" data-test="d15-slot-${i + 1}">
+      return `<div class="d15-slot${capId ? ' is-filled' : ''}" data-slot="${i + 1}" data-test="d15-slot-${i + 1}" tabindex="0" role="button" aria-label="Ô đích ${label}">
         <div class="d15-slot-cap">${cap}</div>
         <span class="d15-slot-label">${label}</span>
       </div>`;
@@ -711,6 +721,34 @@ const colorVisionD15 = {
     return `<div class="${cls}" data-d15-cap="${esc(capId)}" data-source="${source}"${slot ? ` data-slot="${slot}"` : ''} ${a11y} style="background:${cap.srgb_hex}">${content}</div>`;
   },
 
+  _activateCapElement(capEl) {
+    if (!capEl) return;
+    const capId = capEl.getAttribute('data-d15-cap');
+    if (capId === 'P') return;
+    const source = capEl.getAttribute('data-source') || 'tray';
+    const slot = capEl.getAttribute('data-slot');
+    const slotNum = slot ? Number(slot) : null;
+    if (this._selected) {
+      const sel = this._selected;
+      const same = sel.capId === capId && sel.source === source && sel.slot === slotNum;
+      if (same) {
+        this._selected = null;
+        this._renderTest();
+        return;
+      }
+      if (source === 'slot') {
+        // Click-to-swap / click-to-place lên ô đã có mảnh.
+        this._placeSelected(slotNum);
+        return;
+      }
+      if (source === 'tray' && sel.source === 'slot') {
+        this._returnToTray(sel.capId, sel.slot);
+        return;
+      }
+    }
+    this._selectCap(capId, source, slotNum);
+  },
+
   _wireTest() {
     const root = document.querySelector('.d15-root');
     if (!root) return;
@@ -719,36 +757,34 @@ const colorVisionD15 = {
       if (this._suppressClick) return;
       const capEl = e.target.closest('[data-d15-cap]');
       if (capEl) {
-        const capId = capEl.getAttribute('data-d15-cap');
-        if (capId === 'P') return;
-        const source = capEl.getAttribute('data-source') || 'tray';
-        const slot = capEl.getAttribute('data-slot');
-        const slotNum = slot ? Number(slot) : null;
-        if (this._selected) {
-          const sel = this._selected;
-          const same = sel.capId === capId && sel.source === source && sel.slot === slotNum;
-          if (same) {
-            this._selected = null;
-            this._renderTest();
-            return;
-          }
-          if (source === 'slot') {
-            // Click-to-swap / click-to-place lên ô đã có mảnh.
-            this._placeSelected(slotNum);
-            return;
-          }
-          if (source === 'tray' && sel.source === 'slot') {
-            this._returnToTray(sel.capId, sel.slot);
-            return;
-          }
-        }
-        this._selectCap(capId, source, slotNum);
+        this._activateCapElement(capEl);
         return;
       }
       const slotEl = e.target.closest('[data-slot]');
       if (slotEl) {
         const slot = slotEl.getAttribute('data-slot');
         if (slot === 'P') return;
+        this._handleSlotClick(Number(slot));
+      }
+    });
+
+    // Bàn phím: Enter/Space chọn hoặc đặt mảnh (cap) vào ô đích.
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.code !== 'Space') return;
+      const t = e.target;
+      if (!t || typeof t.closest !== 'function') return;
+      const capEl = t.closest('[data-d15-cap]');
+      if (capEl) {
+        if (capEl.getAttribute('data-d15-cap') === 'P') return;
+        e.preventDefault();
+        this._activateCapElement(capEl);
+        return;
+      }
+      const slotEl = t.closest('[data-slot]');
+      if (slotEl) {
+        const slot = slotEl.getAttribute('data-slot');
+        if (slot === 'P') return;
+        e.preventDefault();
         this._handleSlotClick(Number(slot));
       }
     });
@@ -1032,6 +1068,13 @@ const colorVisionD15 = {
     return this._results[this._eye];
   },
 
+  _otherEyeFor(result) {
+    if (!result) return null;
+    if (result.eye === 'OD' && !this._results.OS) return 'OS';
+    if (result.eye === 'OS' && !this._results.OD) return 'OD';
+    return null;
+  },
+
   _renderResult() {
     const result = this._currentResult();
     if (!result) return;
@@ -1041,6 +1084,7 @@ const colorVisionD15 = {
     const rel = result.pretest_context.reliability_level;
     const clsLabel = D15_CLASSIFICATION_LABELS[d.classification] || d.classification;
     const hasBoth = !!(this._results.OD && this._results.OS);
+    const needOther = this._otherEyeFor(result);
     const axes = this._axesVisible();
     const svg = d15Svg(d, { size: 420, axes });
 
@@ -1084,15 +1128,24 @@ const colorVisionD15 = {
         </section>
       </div>
 
+      <div class="d15-session-banner" data-test="d15-session-banner">
+        ${renderNoSessionBanner({
+          bannerId: 'd15-no-session',
+          startButtonId: 'd15-start-exam-btn',
+          startButtonTestId: 'd15-start-exam-btn',
+          hidden: !!window.__currentExam,
+        })}
+      </div>
+
       <div class="d15-actions">
         <button type="button" class="d15-btn" id="d15-export-svg" data-test="d15-export-svg">Xuất SVG</button>
         <button type="button" class="d15-btn" id="d15-export-png" data-test="d15-export-png">Xuất PNG</button>
         <button type="button" class="d15-btn" id="d15-print" data-test="d15-print">In / PDF</button>
-        ${result.eye !== 'OS' && !this._results.OS ? '<button type="button" class="d15-btn d15-btn-primary" id="d15-continue-os" data-test="d15-continue-os">Tiếp tục đo Mắt trái (OS)</button>' : ''}
+        ${needOther ? `<button type="button" class="d15-btn d15-btn-primary" id="d15-continue-os" data-test="d15-continue-os" data-next-eye="${needOther}">Tiếp tục đo Mắt ${needOther === 'OS' ? 'trái (OS)' : 'phải (OD)'}</button>` : ''}
         ${hasBoth ? '<button type="button" class="d15-btn" id="d15-compare-btn" data-test="d15-compare-btn">So sánh OD vs OS</button>' : ''}
-        <button type="button" class="d15-btn" id="d15-save" data-test="d15-save"${this._saved.has(result.eye) ? ' disabled' : ''}>${this._saved.has(result.eye) ? 'Đã lưu vào hồ sơ' : 'Lưu vào hồ sơ'}</button>
+        <button type="button" class="vt-btn vt-btn--save d15-btn d15-btn-save" id="d15-save" data-test="d15-save"${this._saved.has(result.eye) ? ' disabled' : ''}><span data-vt-save-label>${this._saved.has(result.eye) ? 'Đã lưu vào hồ sơ' : 'Lưu vào hồ sơ'}</span></button>
       </div>
-      <div id="d15-save-status" class="d15-save-status" data-test="d15-save-status"></div>
+      <div id="d15-save-status" class="d15-save-status" data-test="d15-save-status" role="status"></div>
 
       <div class="d15-disclaimer" data-test="d15-disclaimer">
         <b>Miễn trừ y khoa:</b> ${esc(D15_DISCLAIMER)}
@@ -1181,12 +1234,30 @@ const colorVisionD15 = {
     root.querySelector('#d15-print')?.addEventListener('click', () => {
       try { window.print(); } catch (e) { /* ignore */ }
     });
-    root.querySelector('#d15-continue-os')?.addEventListener('click', () => this._startEye('OS'));
+    root.querySelector('#d15-continue-os')?.addEventListener('click', (e) => {
+      const next = e.currentTarget?.getAttribute('data-next-eye') || 'OS';
+      this._startEye(next === 'OD' ? 'OD' : 'OS');
+    });
     root.querySelector('#d15-compare-btn')?.addEventListener('click', () => {
       const cmp = document.querySelector('.d15-compare');
       if (cmp) cmp.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    root.querySelector('#d15-save')?.addEventListener('click', () => this._saveToEmr());
+    const saveBtn = root.querySelector('#d15-save');
+    if (saveBtn) {
+      const res = this._currentResult();
+      const saved = !!(res && this._saved.has(res.eye));
+      setSaveButtonState(saveBtn, saved ? 'saved' : 'idle', {
+        idleLabel: 'Lưu vào hồ sơ',
+        savedLabel: 'Đã lưu vào hồ sơ',
+      });
+      saveBtn.addEventListener('click', () => this._saveToEmr());
+    }
+    const startExamBtn = root.querySelector('#d15-start-exam-btn');
+    if (startExamBtn) {
+      startExamBtn.addEventListener('click', () => {
+        document.getElementById('start-exam-btn')?.click();
+      });
+    }
   },
 
   _exportSvg() {
@@ -1283,13 +1354,17 @@ const colorVisionD15 = {
     const result = this._currentResult();
     if (!result) return;
     const status = document.getElementById('d15-save-status');
+    const btn = document.getElementById('d15-save');
     if (!window.__currentExam) {
-      if (status) {
-        status.innerHTML = `<div class="d15-save-warn">Chưa mở phiên khám. <button type="button" class="d15-btn" id="d15-start-exam-btn">Bắt đầu khám</button> để lưu vào hồ sơ.</div>`;
-        status.querySelector('#d15-start-exam-btn')?.addEventListener('click', () => {
-          document.getElementById('start-exam-btn')?.click();
-        });
+      if (btn) {
+        setSaveButtonState(btn, 'blocked', { blockedLabel: 'Lưu vào hồ sơ' });
       }
+      const banner = document.querySelector('.d15-session-banner .vt-no-session-banner');
+      if (banner) {
+        banner.hidden = false;
+        banner.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      if (status) status.textContent = '';
       return;
     }
     if (this._saved.has(result.eye)) return;
@@ -1297,8 +1372,11 @@ const colorVisionD15 = {
     document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
     this._saved.add(result.eye);
     result.saved = true;
-    const btn = document.getElementById('d15-save');
-    if (btn) { btn.disabled = true; btn.textContent = 'Đã lưu vào hồ sơ'; }
+    if (btn) {
+      setSaveButtonState(btn, 'saved', { savedLabel: 'Đã lưu vào hồ sơ' });
+    }
+    const banner = document.querySelector('.d15-session-banner .vt-no-session-banner');
+    if (banner) banner.hidden = true;
     if (status) status.innerHTML = '<span class="d15-save-ok">Đã lưu kết quả D-15 vào hồ sơ.</span>';
   },
 };

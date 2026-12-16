@@ -6008,6 +6008,35 @@ function readSwExpectations() {
       `1920 bg=${d15Anchor1920.bg}, root=${d15Anchor1920.rootBg}, text=${d15Anchor1920.text}; ` +
       `390 bg=${d15Anchor390.bg}, root=${d15Anchor390.rootBg}, text=${d15Anchor390.text}`);
 
+    // Bàn phím: Enter chọn cap trong khay, Space trên ô đích đặt cap.
+    await page.evaluate(() => document.querySelector('#d15-tray [data-d15-cap="1"]')?.focus());
+    await page.keyboard.press('Enter');
+    const d15KbSelect = await page.evaluate(() => ({
+      selected: !!document.querySelector('#d15-tray [data-d15-cap="1"].is-selected'),
+      count: document.querySelectorAll('.d15-cap.is-selected').length,
+    }));
+    await page.evaluate(() => document.querySelector('.d15-slots [data-slot="1"]')?.focus());
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(100);
+    const d15KbPlace = await page.evaluate(() => ({
+      slot1: document.querySelector('.d15-slots [data-slot="1"] [data-d15-cap]')?.getAttribute('data-d15-cap'),
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+      tray: document.querySelectorAll('#d15-tray [data-d15-cap]').length,
+    }));
+    await page.evaluate(() => document.getElementById('d15-undo').click());
+    await page.waitForTimeout(100);
+    const d15KbUndo = await page.evaluate(() => ({
+      filled: document.querySelectorAll('.d15-slot.is-filled').length,
+      tray: document.querySelectorAll('#d15-tray [data-d15-cap]').length,
+    }));
+    check('D-15 keyboard: Enter chọn cap, Space trên ô đích đặt cap (Undo trả lại khay)',
+      d15KbSelect.selected && d15KbSelect.count === 1 &&
+      d15KbPlace.slot1 === '1' && d15KbPlace.filled === 1 && d15KbPlace.tray === 14 &&
+      d15KbUndo.filled === 0 && d15KbUndo.tray === 15,
+      `select=${d15KbSelect.selected}/${d15KbSelect.count}, ` +
+      `place=${d15KbPlace.slot1}/${d15KbPlace.filled}/${d15KbPlace.tray}, ` +
+      `undo=${d15KbUndo.filled}/${d15KbUndo.tray}`);
+
     // Kéo-thả Pointer Events: cap 1 từ khay → ô 1.
     await page.locator('#d15-tray [data-d15-cap="1"]').scrollIntoViewIfNeeded();
     await page.waitForTimeout(150);
@@ -6131,8 +6160,19 @@ function readSwExpectations() {
       disclaimer: (document.querySelector('[data-test="d15-disclaimer"]')?.textContent || '').trim(),
       continueOS: !!document.getElementById('d15-continue-os'),
       save: !!document.getElementById('d15-save'),
+      saveStyle: (() => {
+        const b = document.getElementById('d15-save');
+        if (!b) return null;
+        const cs = getComputedStyle(b);
+        const r = b.getBoundingClientRect();
+        return { bg: cs.backgroundColor, height: r.height, cls: b.className };
+      })(),
       classification: (document.querySelector('.d15-badge-class')?.textContent || '').trim(),
     }));
+    check('D-15 nút Lưu xanh lá vt-btn--save, cao ≥44px',
+      !!d15Result.saveStyle && /vt-btn--save/.test(d15Result.saveStyle.cls) &&
+      d15Result.saveStyle.bg === 'rgb(6, 95, 70)' && d15Result.saveStyle.height >= 44,
+      `cls="${d15Result.saveStyle?.cls}", bg=${d15Result.saveStyle?.bg}, h=${d15Result.saveStyle?.height}`);
     await page.evaluate(() => document.getElementById('d15-axis-protan').click());
     await page.waitForTimeout(100);
     const d15Axis = await page.evaluate(() => ({
@@ -6434,6 +6474,39 @@ function readSwExpectations() {
       hrrPlate1.direct && hrrPlate1.next === 0 && hrrPlate1.prev === 0,
       `phase=${hrrPlate1.phase}, plate=${hrrPlate1.plate}, canvas=${hrrPlate1.canvas}, ` +
       `direct=${hrrPlate1.direct}, next/prev=${hrrPlate1.next}/${hrrPlate1.prev}`);
+
+    // P0: Backspace trong ô nhập (đang gõ tên bệnh nhân) không được rời bài.
+    await page.evaluate(() => {
+      window.__hrrBack = 0;
+      window.__hrrBackHandler = () => { window.__hrrBack++; };
+      document.addEventListener('app:back', window.__hrrBackHandler);
+      const inp = document.createElement('input');
+      inp.id = 'hrr-smoke-input';
+      inp.value = 'Bệnh nhân';
+      document.body.appendChild(inp);
+      inp.focus();
+    });
+    await page.keyboard.press('Backspace');
+    await page.waitForTimeout(150);
+    const hrrInputGuard = await page.evaluate(() => {
+      const inp = document.getElementById('hrr-smoke-input');
+      const out = {
+        back: window.__hrrBack,
+        phase: window.__getTestModule('retina-hrr')._phase,
+        test: window.__state.currentTest,
+        activeId: document.activeElement ? document.activeElement.id : '',
+        value: inp ? inp.value : '',
+      };
+      document.removeEventListener('app:back', window.__hrrBackHandler);
+      inp?.remove();
+      return out;
+    });
+    check('HRR P0: Backspace trong INPUT không thoát bài / không mở confirm, vẫn gõ bình thường',
+      hrrInputGuard.back === 0 && hrrInputGuard.phase === 'demo' &&
+      hrrInputGuard.test === 'retina-hrr' && hrrInputGuard.activeId === 'hrr-smoke-input' &&
+      hrrInputGuard.value === 'Bệnh nhâ',
+      `back=${hrrInputGuard.back}, phase=${hrrInputGuard.phase}, test=${hrrInputGuard.test}, ` +
+      `active="${hrrInputGuard.activeId}", value="${hrrInputGuard.value}"`);
 
     // Gate độ rõ ký hiệu — đo trên engine thật (cùng cổng 4b-1/4b-2 của unit test):
     // chấm ký hiệu lấy từ CHÍNH ma trận chung generateDotLayout, cùng phân bố cỡ với nền.
@@ -7229,6 +7302,48 @@ function readSwExpectations() {
       const btn = document.getElementById('ishihara-hints-toggle');
       if (btn && btn.dataset.hints === 'shown') btn.click();
     });
+
+    // Phím tắt 1-4/h/s không được kích hoạt khi có modal đang mở — kể cả khi
+    // phần tử .exam-modal ĐẦU TIÊN trong DOM là modal ẩn.
+    const ishModalGuard = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      const before = {
+        hints: m._hints,
+        marks: JSON.stringify(m._marksByEye),
+        saved: window.__ishiharaSaved,
+        plate: m._currentPlate()?.id,
+      };
+      const hidden = document.createElement('div');
+      hidden.className = 'exam-modal';
+      hidden.style.cssText = 'display:none;width:320px;height:240px;';
+      const visible = document.createElement('div');
+      visible.className = 'exam-modal';
+      visible.style.cssText = 'position:fixed;top:0;left:0;display:block;width:320px;height:240px;z-index:200;background:rgba(0,0,0,.2);';
+      document.body.appendChild(hidden);
+      document.body.appendChild(visible);
+      const fire = (key) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      fire('1');
+      fire('h');
+      fire('s');
+      const after = {
+        hints: m._hints,
+        marks: JSON.stringify(m._marksByEye),
+        saved: window.__ishiharaSaved,
+        plate: m._currentPlate()?.id,
+      };
+      const visibleRects = visible.getClientRects().length;
+      hidden.remove();
+      visible.remove();
+      return { before, after, visibleRects };
+    });
+    check('ISHIHARA: phím tắt 1-4/h/s không kích hoạt khi modal khác đang mở (bỏ qua modal ẩn đầu tiên)',
+      ishModalGuard.visibleRects > 0 &&
+      ishModalGuard.before.hints === ishModalGuard.after.hints &&
+      ishModalGuard.before.marks === ishModalGuard.after.marks &&
+      ishModalGuard.before.saved === ishModalGuard.after.saved,
+      `hints=${ishModalGuard.before.hints}→${ishModalGuard.after.hints}, ` +
+      `saved=${ishModalGuard.before.saved}→${ishModalGuard.after.saved}, ` +
+      `marksChanged=${ishModalGuard.before.marks !== ishModalGuard.after.marks}`);
 
     // ----- #4: ca bình thường + ca sai ≥4 + 2 diagnostic Protan khớp hàm thuần -----
     await page.evaluate((marks) => {

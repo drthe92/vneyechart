@@ -5077,3 +5077,78 @@
     flex-direction: column-reverse;
   }
 }
+
+/* ============================================================
+   WAVE 4.4 — SẮC GIÁC: Ishihara · HRR · D-15
+   Chỉ dùng token --vt-* / --z-*; nút chạm ≥ 44×44 px.
+   Không chạm ảnh Ishihara, thuật toán/màu chấm HRR/D-15, nền xám
+   #777777/#808080, Color-Safety Guard hay schema EMR.
+   ============================================================ */
+
+.ishihara-root .ishihara-tool-btn,
+.ishihara-root .ishihara-eye-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.ishihara-root .ishihara-tool-btn {
+  border-color: var(--vt-border-strong, #cbd5e1);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #334155);
+}
+
+.ishihara-root .ishihara-tool-btn:hover {
+  background: var(--vt-primary-soft, #eff6ff);
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary-hover, #1d4ed8);
+}
+
+.ishihara-root .ishihara-eye-btn[aria-pressed="true"] {
+  background: var(--vt-teal-hover, #0f766e);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.ishihara-root .ishihara-save-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.ishihara-root .ishihara-save-warning {
+  width: 100%;
+}
+
+.ishihara-root .ishihara-no-session {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ishihara-root .ishihara-no-session .vt-banner {
+  width: 100%;
+  justify-content: center;
+}
+
+.d15-root .d15-session-banner .vt-banner {
+  width: 100%;
+}
+
+.d15-root .d15-btn:focus-visible,
+.d15-root .d15-cap:focus-visible,
+.d15-root .d15-slot:focus-visible {
+  outline: 3px solid var(--vt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .ishihara-root .ishihara-tool-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 10px;
+    font-size: 0.72rem;
+  }
+
+  .ishihara-root .ishihara-eye-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

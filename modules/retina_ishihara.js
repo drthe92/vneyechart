@@ -20,6 +20,7 @@ import {
   assessIshiharaAsymmetry,
 } from './ishihara_plates.js';
 import { getValidPxPerMm } from '../js/calibration.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 const ASSET_BASE = 'generated/ishihara_color_test/';
 const DOC_URL = '/docs/ishihara_clinical_guide.html';
@@ -84,6 +85,8 @@ const ishiharaTest = {
   _pid: null,
   _pxPerMm: 0,
   _unloadHandler: null,
+  _resizeHandler: null,
+  _saveWarning: '',
 
   // ============================================================
   //  Dữ liệu / preset
@@ -149,6 +152,7 @@ const ishiharaTest = {
       this._savedKeys = new Set();
       this._order = null;
       this._orderPreset = null;
+      this._saveWarning = '';
     }
 
     const plates = this._currentPlates();
@@ -182,6 +186,10 @@ const ishiharaTest = {
     if (this._unloadHandler) {
       window.removeEventListener('beforeunload', this._unloadHandler);
       this._unloadHandler = null;
+    }
+    if (this._resizeHandler) {
+      window.removeEventListener('resize', this._resizeHandler);
+      this._resizeHandler = null;
     }
     this._plateStartedAt = 0;
   },
@@ -370,14 +378,20 @@ const ishiharaTest = {
           <input type="checkbox" id="ishihara-auto-advance" ${this._autoAdvance ? 'checked' : ''}>
           Tự chuyển bảng sau 250 ms
         </label>
-        <button type="button" class="ishihara-save-btn" id="ishihara-save-btn"
-          data-test="ishihara-save-btn" ${saved ? 'disabled' : ''}>${saved ? 'Đã lưu ✓' : '💾 Lưu kết quả'}</button>
+        <button type="button" class="vt-btn vt-btn--save ishihara-save-btn" id="ishihara-save-btn"
+          data-test="ishihara-save-btn" ${saved ? 'disabled' : ''}><span data-vt-save-label>${saved ? 'Đã lưu ✓' : '💾 Lưu kết quả'}</span></button>
       </div>
       ${noExam ? `
         <div class="ishihara-no-session" id="ishihara-no-session" data-test="ishihara-no-session">
-          Chưa mở phiên khám — kết quả chưa được lưu.
-          <button type="button" id="ishihara-start-exam-btn" data-test="ishihara-start-exam">Bắt đầu khám</button>
+          ${renderNoSessionBanner({
+            message: 'Chưa mở phiên khám — kết quả chưa được lưu.',
+            startButtonId: 'ishihara-start-exam-btn',
+            startButtonTestId: 'ishihara-start-exam',
+          })}
         </div>` : ''}
+      ${this._saveWarning ? `
+        <div class="vt-banner vt-banner--warning ishihara-save-warning" id="ishihara-save-warning"
+          data-test="ishihara-save-warning" role="alert">${esc(this._saveWarning)}</div>` : ''}
       <div class="ishihara-demo-warning" id="ishihara-demo-warning" ${demoWarning ? '' : 'hidden'}>
         ${esc(demoWarning)}
       </div>
@@ -403,6 +417,7 @@ const ishiharaTest = {
       const next = e.target.value;
       if (!ISHIHARA_PRESETS[next] || next === this._presetId) return;
       this._presetId = next;
+      this._saveWarning = '';
       this._resetOrder();
       const st = window.__state;
       if (st) {
@@ -417,6 +432,7 @@ const ishiharaTest = {
         const eye = btn.dataset.eye;
         if (!ISHIHARA_EYE_LABELS[eye] || eye === this._selectedEye) return;
         this._selectedEye = eye;
+        this._saveWarning = '';
         // Không reset marks của mắt khác; mỗi mắt có bộ điểm riêng.
         this._refreshUI();
       });
@@ -462,6 +478,12 @@ const ishiharaTest = {
       document.addEventListener('keydown', this._keydownHandler, true);
     }
 
+    // Cập nhật đường kính đĩa khi đổi kích thước cửa sổ / xoay màn hình.
+    if (!this._resizeHandler) {
+      this._resizeHandler = () => this._onResize();
+      window.addEventListener('resize', this._resizeHandler, { passive: true });
+    }
+
     // Dọn timer khi rời trang (an toàn nếu cleanup không được gọi)
     if (!this._unloadHandler) {
       this._unloadHandler = () => this.cleanup();
@@ -493,6 +515,42 @@ const ishiharaTest = {
     document.getElementById('ishihara-auto-advance')?.addEventListener('change', (e) => {
       this._autoAdvance = !!e.target.checked;
     });
+
+    const saveBtn = document.getElementById('ishihara-save-btn');
+    if (saveBtn) {
+      setSaveButtonState(saveBtn, this._isSavedForCurrent() ? 'saved' : 'idle', {
+        idleLabel: '💾 Lưu kết quả',
+        savedLabel: 'Đã lưu ✓',
+      });
+    }
+  },
+
+  _onResize() {
+    if (typeof window === 'undefined' || window.__state?.currentTest !== this.id) return;
+    if (this._viewMode !== VIEW_SLIDER) return;
+    const px = this._discPx();
+    const img = document.querySelector('[data-test="ishihara-slider-img"]');
+    if (!img) return;
+    img.style.width = `${px}px`;
+    img.style.height = `${px}px`;
+    img.setAttribute('width', String(px));
+    img.setAttribute('height', String(px));
+  },
+
+  _hasOpenModal() {
+    const sel = '.exam-modal, .modal-optimized, .global-dialog-overlay, .cc-modal-overlay, ' +
+      '.calib-modal-overlay, .remote-modal-overlay, .okn-warning-overlay, .vt-dialog-overlay, .custom-modal';
+    const nodes = document.querySelectorAll(sel);
+    for (const el of nodes) {
+      if (!el || el.hidden) continue;
+      if (el.getClientRects().length === 0) continue;
+      const cs = getComputedStyle(el);
+      // Không loại theo opacity: modal vừa mở có animation fadeIn bắt đầu
+      // từ opacity 0 nhưng vẫn đang hiển thị và phải chặn phím tắt.
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      return true;
+    }
+    return false;
   },
 
   _wireImageErrors(token) {
@@ -533,6 +591,7 @@ const ishiharaTest = {
     if (!plate.options.some((o) => o.code === code)) return;
     const marks = this._marks();
     marks[plate.id] = code;
+    this._saveWarning = '';
     this._savedKeys.delete(this._saveKey());
     this._refreshUI();
     this._updateGridStatus();
@@ -571,8 +630,8 @@ const ishiharaTest = {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     // Không chấm/lưu khi đang mở modal (bắt đầu khám, cài đặt, remote...).
-    const modal = document.querySelector('.exam-modal, .modal-optimized, .global-dialog-overlay, .cc-modal-overlay, .remote-modal-overlay');
-    if (modal && modal.getClientRects().length > 0 && getComputedStyle(modal).visibility !== 'hidden') return;
+    // Phải rà TẤT CẢ modal: querySelector có thể trả modal ẩn đầu tiên.
+    if (this._hasOpenModal()) return;
 
     const key = String(e.key || '').toLowerCase();
     if (key === 'h') {
@@ -703,7 +762,10 @@ const ishiharaTest = {
     const marks = this._marks();
     const result = scoreIshiharaSession({ presetId: this._presetId, marks });
     if (!result.complete) {
-      // Chưa chấm đủ: vẫn cho lưu nhưng ghi rõ "chưa chấm đủ" — không giả bình thường.
+      // Chưa chấm đủ: vẫn cho lưu nhưng cảnh báo rõ — không giả bình thường.
+      this._saveWarning = `⚠️ Chưa chấm đủ bảng: ${result.screenAnswered}/${result.screenTotal} bảng sàng lọc. Kết quả sẽ được ghi nhận là "chưa chấm đủ".`;
+    } else {
+      this._saveWarning = '';
     }
 
     const currentSummary = {
