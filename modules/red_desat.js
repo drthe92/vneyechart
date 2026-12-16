@@ -16,6 +16,12 @@
  * Lưu ý: đây là so sánh tương đối giữa 2 mắt, không phải đo tuyệt đối.
  */
 
+import {
+  renderNoSessionBanner,
+  setSaveButtonState,
+  confirmDestructiveAction,
+} from '../js/ui_helpers.js';
+
 // ================================================================
 //  HSL → RGB (HSL 0°, S%, 50%)
 // ================================================================
@@ -52,6 +58,7 @@ function rgbCss(rgb) {
 const redDesatModule = {
   id: 'neuro-red-desat',
   label: 'Bão hoà màu đỏ',
+  customControls: true,
   steps: [0],
 
   // Mức phát màn hình từng ngăn (0–100)
@@ -62,12 +69,20 @@ const redDesatModule = {
   _result: null,
   _resultsPid: null,
   _boundKeydown: null,
+  _sessionStartedHandler: null,
   _prevBoardPadding: '',
   _prevBoardOverflow: '',
+  _saved: false,
+  _saveAttempted: false,
 
   render() {
     const board = document.getElementById('display-board');
     if (!board) return;
+
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
+
+    this._saved = false;
+    this._saveAttempted = false;
 
     // Reset khi đổi bệnh nhân, giữ giá trị khi re-render cùng bệnh nhân.
     const pid = localStorage.getItem('currentPatientId') || 'anonymous';
@@ -92,8 +107,18 @@ const redDesatModule = {
           cho đến khi 2 bên giống màu nhau
         </div>
 
+        <div class="rds-banner">
+          ${renderNoSessionBanner({
+            bannerId: 'rds-no-session',
+            startButtonId: 'rds-start-exam-btn',
+            startButtonTestId: 'rds-start-exam-btn',
+            hidden: !!window.__currentExam,
+          })}
+          <p id="rds-status" class="rds-status" role="status"></p>
+        </div>
+
         <div class="rds-stage">
-          <div class="rds-pair" id="rds-pair" style="--rds-gap:${this._gap}px;">
+          <div class="rds-pair" id="rds-pair">
             <section class="rds-side ${this._activeSide === 'left' ? 'active' : ''}" data-side="left">
               <h3 class="rds-title">MẮT TRÁI (OS) — Ngăn Trái</h3>
               <div class="rds-square" id="rds-square-left" aria-label="Ô đỏ mắt trái"></div>
@@ -151,255 +176,14 @@ const redDesatModule = {
           </div>
           <div class="rds-warning" id="rds-warning"></div>
           <div class="rds-actions">
-            <button type="button" class="rds-btn rds-btn-reset" id="rds-reset">↺ Đặt lại 100%</button>
-            <button type="button" class="rds-btn rds-btn-save" id="rds-save">Lưu kết quả vào bệnh án</button>
+            <button type="button" class="vt-btn vt-btn--secondary rds-btn rds-btn-reset" id="rds-reset">↺ Đặt lại 100%</button>
+            <button type="button" class="vt-btn vt-btn--save rds-btn rds-btn-save" id="rds-save">
+              <span data-vt-save-label>Lưu kết quả vào bệnh án</span>
+            </button>
           </div>
           <div class="rds-hint">← → chọn ngăn · ↑ ↓ giảm/tăng 5% (Shift: 1%) · R đặt lại · Enter lưu</div>
         </div>
       </div>
-
-      <style>
-        .rds-root {
-          width: 100%;
-          height: 100%;
-          min-height: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          padding: 12px 16px 16px;
-          box-sizing: border-box;
-          background: #808080;
-          color: #f8fafc;
-          font-family: 'Segoe UI', system-ui, sans-serif;
-          overflow-y: auto;
-        }
-        .rds-badge {
-          flex-shrink: 0;
-          align-self: center;
-          max-width: 96%;
-          background: rgba(255, 255, 255, 0.94);
-          color: #0f172a;
-          border: 1px solid #e5e7eb;
-          border-radius: 999px;
-          padding: 7px 16px;
-          font-size: 0.82rem;
-          line-height: 1.35;
-          text-align: center;
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
-        }
-        .rds-stage {
-          position: relative;
-          flex: 1;
-          min-height: 390px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .rds-pair {
-          display: flex;
-          align-items: flex-start;
-          justify-content: center;
-          gap: var(--rds-gap, 140px);
-          width: 100%;
-        }
-        .rds-side {
-          --rds-square: clamp(150px, 22vw, 280px);
-          width: max(var(--rds-square), 220px);
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 10px;
-          padding: 10px;
-          border-radius: 14px;
-          box-sizing: border-box;
-          transition: background 0.15s, box-shadow 0.15s;
-        }
-        .rds-side.active {
-          background: rgba(255, 255, 255, 0.08);
-          box-shadow: 0 0 0 2px #93c5fd;
-        }
-        .rds-title {
-          margin: 0;
-          font-size: 0.92rem;
-          font-weight: 800;
-          letter-spacing: 0.02em;
-          color: #ffffff;
-          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-          text-align: center;
-        }
-        .rds-square {
-          width: var(--rds-square);
-          height: var(--rds-square);
-          border-radius: 20px;
-          border: 2px solid rgba(0, 0, 0, 0.2);
-          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
-          background: #ff0000;
-          pointer-events: none;
-        }
-        .rds-side.active .rds-square {
-          outline: 4px solid #93c5fd;
-          outline-offset: 4px;
-        }
-        .rds-controls {
-          width: 100%;
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .rds-slider-row {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          width: 100%;
-        }
-        .rds-slider-row input[type="range"] {
-          flex: 1;
-          min-width: 70px;
-          accent-color: #b91c1c;
-          cursor: pointer;
-        }
-        .rds-step-btn {
-          flex-shrink: 0;
-          padding: 6px 7px;
-          border: 1px solid rgba(255, 255, 255, 0.5);
-          border-radius: 7px;
-          background: rgba(255, 255, 255, 0.12);
-          color: #fff;
-          font-size: 0.72rem;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .rds-step-btn:hover { background: rgba(255, 255, 255, 0.24); }
-        .rds-readout {
-          font-size: 0.8rem;
-          color: #f1f5f9;
-          text-align: center;
-          font-weight: 600;
-        }
-        .rds-readout strong { color: #fff; font-variant-numeric: tabular-nums; }
-        .rds-septum {
-          position: absolute;
-          left: 50%;
-          top: 0;
-          bottom: 0;
-          width: 0;
-          border-left: 4px dashed #e5e7eb;
-          transform: translateX(-2px);
-          pointer-events: none;
-          z-index: 1;
-        }
-        .rds-gap-row {
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 12px;
-          flex-wrap: wrap;
-          color: #f8fafc;
-          font-size: 0.8rem;
-        }
-        .rds-gap-row input[type="range"] {
-          width: min(360px, 50vw);
-          accent-color: #f8fafc;
-          cursor: pointer;
-        }
-        .rds-result {
-          flex-shrink: 0;
-          width: min(980px, 100%);
-          align-self: center;
-          background: rgba(255, 255, 255, 0.97);
-          color: #0f172a;
-          border: 1px solid #e2e8f0;
-          border-radius: 14px;
-          padding: 12px 16px;
-          box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
-        }
-        .rds-result-title {
-          font-size: 0.82rem;
-          font-weight: 800;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-          color: #475569;
-          margin-bottom: 4px;
-        }
-        .rds-screen-line {
-          font-size: 0.8rem;
-          color: #64748b;
-          margin-bottom: 8px;
-        }
-        .rds-result-grid {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 8px;
-        }
-        .rds-eye-card {
-          background: #f8fafc;
-          border: 1px solid #e2e8f0;
-          border-radius: 10px;
-          padding: 7px 10px;
-        }
-        .rds-eye-name {
-          font-size: 0.72rem;
-          font-weight: 800;
-          color: #64748b;
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
-        }
-        .rds-eye-value {
-          font-size: 1.35rem;
-          font-weight: 800;
-          line-height: 1.15;
-          color: #0f172a;
-          font-variant-numeric: tabular-nums;
-        }
-        .rds-eye-note {
-          font-size: 0.72rem;
-          color: #475569;
-          line-height: 1.3;
-        }
-        .rds-delta-card .rds-eye-value { color: #b91c1c; }
-        .rds-warning {
-          margin-top: 8px;
-          padding: 8px 10px;
-          border-radius: 9px;
-          font-size: 0.78rem;
-          font-weight: 700;
-          line-height: 1.4;
-        }
-        .rds-warning.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
-        .rds-warning.mild { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
-        .rds-warning.danger { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
-        .rds-actions {
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-          margin-top: 10px;
-          flex-wrap: wrap;
-        }
-        .rds-btn {
-          padding: 8px 14px;
-          border: 1px solid #cbd5e1;
-          border-radius: 8px;
-          background: #fff;
-          color: #334155;
-          font-size: 0.82rem;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .rds-btn:hover { background: #f1f5f9; }
-        .rds-btn-save { background: #15803d; border-color: #15803d; color: #fff; }
-        .rds-btn-save:hover { background: #166534; }
-        .rds-hint {
-          margin-top: 6px;
-          font-size: 0.7rem;
-          color: #94a3b8;
-          text-align: right;
-        }
-        @media (max-width: 760px) {
-          .rds-result-grid { grid-template-columns: 1fr; }
-          .rds-pair { gap: min(var(--rds-gap, 140px), 40px); }
-        }
-      </style>
     `;
 
     this._wireControls();
@@ -424,6 +208,8 @@ const redDesatModule = {
     if (leftSlider) {
       leftSlider.addEventListener('input', () => {
         this._sLeft = parseInt(leftSlider.value, 10) || 0;
+        this._saved = false;
+        this._saveAttempted = false;
         setSide('left');
         this._updateAll();
       });
@@ -431,6 +217,8 @@ const redDesatModule = {
     if (rightSlider) {
       rightSlider.addEventListener('input', () => {
         this._sRight = parseInt(rightSlider.value, 10) || 0;
+        this._saved = false;
+        this._saveAttempted = false;
         setSide('right');
         this._updateAll();
       });
@@ -438,15 +226,12 @@ const redDesatModule = {
     if (gapSlider) {
       gapSlider.addEventListener('input', () => {
         this._gap = parseInt(gapSlider.value, 10) || 140;
+        this._saved = false;
         this._updateAll();
       });
     }
     if (saveBtn) saveBtn.addEventListener('click', () => this._saveResult());
-    if (resetBtn) resetBtn.addEventListener('click', () => {
-      this._sLeft = 100;
-      this._sRight = 100;
-      this._updateAll();
-    });
+    if (resetBtn) resetBtn.addEventListener('click', () => this._resetValues());
 
     document.querySelectorAll('.rds-step-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -454,6 +239,8 @@ const redDesatModule = {
         const delta = parseInt(btn.dataset.delta, 10) || 0;
         if (side === 'left') this._sLeft = Math.max(0, Math.min(100, this._sLeft + delta));
         else this._sRight = Math.max(0, Math.min(100, this._sRight + delta));
+        this._saved = false;
+        this._saveAttempted = false;
         setSide(side);
         this._updateAll();
       });
@@ -463,6 +250,33 @@ const redDesatModule = {
       sideEl.addEventListener('pointerdown', () => setSide(sideEl.dataset.side));
       sideEl.addEventListener('focusin', () => setSide(sideEl.dataset.side));
     });
+
+    const startBtn = document.getElementById('rds-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSessionUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
+  },
+
+  _applyDynamicStyles() {
+    let style = document.getElementById('rds-dynamic-style');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'rds-dynamic-style';
+      document.head.appendChild(style);
+    }
+    style.textContent = `
+      #rds-pair { --rds-gap: ${this._gap}px; }
+      #rds-square-left { background: ${rgbCss(hslToRgb(0, this._sLeft, 50))}; }
+      #rds-square-right { background: ${rgbCss(hslToRgb(0, this._sRight, 50))}; }
+    `;
   },
 
   _computeResult() {
@@ -531,13 +345,7 @@ const redDesatModule = {
   },
 
   _updateAll() {
-    const leftColor = rgbCss(hslToRgb(0, this._sLeft, 50));
-    const rightColor = rgbCss(hslToRgb(0, this._sRight, 50));
-
-    const leftSquare = document.getElementById('rds-square-left');
-    const rightSquare = document.getElementById('rds-square-right');
-    if (leftSquare) leftSquare.style.background = leftColor;
-    if (rightSquare) rightSquare.style.background = rightColor;
+    this._applyDynamicStyles();
 
     const leftVal = document.getElementById('rds-value-left');
     const rightVal = document.getElementById('rds-value-right');
@@ -551,8 +359,6 @@ const redDesatModule = {
     if (rightSlider) rightSlider.value = this._sRight;
     if (gapSlider) gapSlider.value = this._gap;
 
-    const pair = document.getElementById('rds-pair');
-    if (pair) pair.style.setProperty('--rds-gap', `${this._gap}px`);
     const gapVal = document.getElementById('rds-gap-value');
     if (gapVal) gapVal.textContent = `${this._gap}px`;
 
@@ -594,6 +400,57 @@ const redDesatModule = {
       warnEl.className = `rds-warning ${warning.cls}`;
       warnEl.textContent = warning.text;
     }
+
+    this._updateSessionUI();
+  },
+
+  _updateSessionUI() {
+    const hasSession = !!window.__currentExam;
+    const banner = document.getElementById('rds-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('rds-save');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu kết quả vào bệnh án',
+        blockedLabel: 'Lưu kết quả vào bệnh án',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    }
+
+    const status = document.getElementById('rds-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả Red Desaturation vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else if (this._result) {
+        status.removeAttribute('data-tone');
+        status.textContent = `OD ${this._result.od}% · OS ${this._result.os}% · Chênh lệch ${this._result.delta}% — bấm “Lưu kết quả vào bệnh án” để ghi vào hồ sơ.`;
+      }
+    }
+  },
+
+  async _resetValues() {
+    if (this._sLeft !== 100 || this._sRight !== 100) {
+      const ok = await confirmDestructiveAction({
+        title: 'Đặt lại kết quả',
+        message: 'Đặt lại cả hai ngăn về mức 100%? Kết quả so sánh đang thiết lập sẽ bị xoá.',
+        confirmLabel: 'Đặt lại',
+        cancelLabel: 'Huỷ',
+        type: 'warning',
+      });
+      if (!ok) return;
+    }
+    this._sLeft = 100;
+    this._sRight = 100;
+    this._saved = false;
+    this._saveAttempted = false;
+    this._updateAll();
   },
 
   _bindKeydown() {
@@ -633,14 +490,14 @@ const redDesatModule = {
         const delta = e.key === 'ArrowUp' ? step : -step;
         if (this._activeSide === 'left') this._sLeft = Math.max(0, Math.min(100, this._sLeft + delta));
         else this._sRight = Math.max(0, Math.min(100, this._sRight + delta));
+        this._saved = false;
+        this._saveAttempted = false;
         this._updateAll();
         return;
       }
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
-        this._sLeft = 100;
-        this._sRight = 100;
-        this._updateAll();
+        this._resetValues();
         return;
       }
       if (e.key === 'Enter' || e.key === 's' || e.key === 'S') {
@@ -652,6 +509,16 @@ const redDesatModule = {
   },
 
   _saveResult() {
+    if (!window.__currentExam) {
+      this._saved = false;
+      this._saveAttempted = true;
+      this._updateSessionUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Red Desaturation chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
     const result = this._result || this._computeResult();
     const warning = result.warning || this._warningFor(result).text;
     const value = `OD: ${result.od}% | OS: ${result.os}% (Chênh lệch: ${result.delta}%)`;
@@ -670,6 +537,7 @@ const redDesatModule = {
 
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
+        testId: this.id,
         test_type: 'Red Desaturation (Bão hoà màu đỏ)',
         eye: 'OU (So sánh 2 mắt qua vách ngăn)',
         value,
@@ -679,6 +547,10 @@ const redDesatModule = {
       },
       bubbles: true,
     }));
+
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSessionUI();
 
     if (typeof window.showGlobalToast === 'function') {
       window.showGlobalToast(`Đã lưu Red Desaturation: ${value}`, 'success');
@@ -690,6 +562,12 @@ const redDesatModule = {
       document.removeEventListener('keydown', this._boundKeydown);
       this._boundKeydown = null;
     }
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
+    const style = document.getElementById('rds-dynamic-style');
+    if (style) style.remove();
     const board = document.getElementById('display-board');
     if (board) {
       board.style.padding = this._prevBoardPadding || '';
@@ -697,6 +575,7 @@ const redDesatModule = {
     }
     this._canvas = null;
     this._ctx = null;
+    try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
   },
 
   randomize() {

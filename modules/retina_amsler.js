@@ -6,9 +6,19 @@
  * id: 'retina-amsler'
  */
 
+import { getValidPxPerMm } from '../js/calibration.js';
+import {
+  renderNoSessionBanner,
+  setSaveButtonState,
+  confirmDestructiveAction,
+} from '../js/ui_helpers.js';
+
 // ================================================================
 //  Amsler Grid Module
 // ================================================================
+
+const AMSLER_SIZE_MM = 100;        // Lưới Amsler chuẩn 10 cm × 10 cm
+const AMSLER_DISTANCE_M = 0.33;    // Cự ly khóa 33 cm
 
 const amslerGrid = {
   id: 'retina-amsler',
@@ -19,10 +29,33 @@ const amslerGrid = {
   _darkMode: true,
   _keyHandler: null,
   _wheelHandler: null,
-  _marks: [],              // [{x,y,type:'distortion'|'scotoma'}] theo ô 0–19
-  _markMode: 'distortion', // 'distortion' | 'scotoma' | 'erase'
+  _marksByEye: { OD: [], OS: [] }, // [{x,y,type:'distortion'|'scotoma'}] theo ô 0–19
+  _markMode: 'distortion',         // 'distortion' | 'scotoma' | 'erase'
   _painting: false,
   _lastCellKey: null,
+  _selectedEye: 'OD',
+  _saved: false,
+  _saveAttempted: false,
+  _sessionStartedHandler: null,
+  _pxPerMm: 0,
+  _calibrated: false,
+
+  _getMarks() {
+    if (!this._marksByEye[this._selectedEye]) this._marksByEye[this._selectedEye] = [];
+    return this._marksByEye[this._selectedEye];
+  },
+
+  _sizePx() {
+    if (this._calibrated && this._pxPerMm > 0) {
+      return Math.round(AMSLER_SIZE_MM * this._pxPerMm);
+    }
+    const canvas = document.getElementById('amslerCanvas');
+    const container = canvas ? canvas.parentElement : null;
+    const w = container && container.clientWidth ? container.clientWidth : 480;
+    const h = container && container.clientHeight ? container.clientHeight : 480;
+    const fallback = Math.min(w, h, 600);
+    return Math.max(240, fallback);
+  },
 
   render() {
     const board = document.getElementById('display-board');
@@ -31,27 +64,53 @@ const amslerGrid = {
     // Clean up old handlers
     this.destroy();
 
+    this._saved = false;
+    this._saveAttempted = false;
+    this._pxPerMm = getValidPxPerMm();
+    this._calibrated = this._pxPerMm > 0;
+
     board.innerHTML = `
-      <div class="amsler-wrapper">
-        <div class="amsler-toolbar" style="flex-wrap:wrap;justify-content:center;">
+      <div class="amsler-wrapper amsler-shell">
+        <div class="amsler-toolbar">
           <span class="amsler-mode-label">${this._darkMode ? 'Nền đen / Kẻ trắng' : 'Nền trắng / Kẻ đen'}</span>
-          <button class="amsler-toggle-btn" id="amslerToggleBtn" title="Chuyển đổi tương phản">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="vt-btn vt-btn--secondary amsler-toggle-btn" id="amslerToggleBtn" title="Chuyển đổi tương phản">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"/>
               <path d="M12 2v20M2 12h20"/>
             </svg>
             Chuyển đổi
           </button>
 
-          <span style="width:1px;height:24px;background:#cbd5e1;"></span>
-          <span style="font-size:0.78rem;font-weight:700;color:#475569;">Đánh dấu:</span>
-          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="distortion" title="Tô vàng vùng méo hình / sóng lượn">🟨 Méo hình</button>
-          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="scotoma" title="Tô đỏ vùng ám điểm / mất lưới">🟥 Ám điểm</button>
-          <button class="amsler-toggle-btn amsler-mark-btn" data-mode="erase" title="Xoá ô đã đánh dấu">🧽 Tẩy</button>
-          <button class="amsler-toggle-btn" id="amslerSaveBtn" title="Lưu tọa độ vùng tổn thương vào bệnh án" style="background:#15803d;color:#fff;border-color:#15803d;font-weight:700;">💾 Lưu vùng</button>
-          <button class="amsler-toggle-btn" id="amslerClearBtn" title="Xoá tất cả đánh dấu">↺ Xoá</button>
+          <div class="vt-segmented amsler-eye" role="group" aria-label="Chọn mắt đo">
+            <button type="button" class="amsler-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
+            <button type="button" class="amsler-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
+          </div>
+
+          <span class="amsler-toolbar-sep" aria-hidden="true"></span>
+          <span class="amsler-mark-label">Đánh dấu:</span>
+          <button type="button" class="vt-btn vt-btn--secondary amsler-toggle-btn amsler-mark-btn" data-mode="distortion" title="Tô vàng vùng méo hình / sóng lượn">🟨 Méo hình</button>
+          <button type="button" class="vt-btn vt-btn--secondary amsler-toggle-btn amsler-mark-btn" data-mode="scotoma" title="Tô đỏ vùng ám điểm / mất lưới">🟥 Ám điểm</button>
+          <button type="button" class="vt-btn vt-btn--secondary amsler-toggle-btn amsler-mark-btn" data-mode="erase" title="Xoá ô đã đánh dấu">🧽 Tẩy</button>
+          <button type="button" class="vt-btn vt-btn--save amsler-save-btn" id="amslerSaveBtn" title="Lưu tọa độ vùng tổn thương vào bệnh án">
+            <span data-vt-save-label>Lưu vùng</span>
+          </button>
+          <button type="button" class="vt-btn vt-btn--danger-ghost amsler-toggle-btn" id="amslerClearBtn" title="Xoá tất cả đánh dấu">↺ Xoá</button>
           <span class="amsler-hint">(Phím cách / Con lăn: đổi nền)</span>
         </div>
+
+        <div class="amsler-banner">
+          ${renderNoSessionBanner({
+            bannerId: 'amsler-no-session',
+            startButtonId: 'amsler-start-exam-btn',
+            startButtonTestId: 'amsler-start-exam-btn',
+            hidden: !!window.__currentExam,
+          })}
+          <div id="amsler-calib-warning" class="vt-banner vt-banner--warning amsler-calib-warning"${this._calibrated ? ' hidden' : ''}>
+            ⚠️ Chưa hiệu chuẩn màn hình — lưới Amsler đang dùng kích thước tạm thay vì 100 mm tại 0,33 m.
+          </div>
+          <p id="amsler-status" class="amsler-status" role="status"></p>
+        </div>
+
         <div class="amsler-canvas-wrapper">
           <canvas id="amslerCanvas" class="amsler-canvas"></canvas>
         </div>
@@ -60,14 +119,14 @@ const amslerGrid = {
 
     this._drawGrid();
     this._wireEvents();
+    this._updateSaveUI();
   },
 
   _drawGrid() {
     const canvas = document.getElementById('amslerCanvas');
     if (!canvas) return;
 
-    const container = canvas.parentElement;
-    const size = Math.min(container.clientWidth, container.clientHeight, 600);
+    const size = this._sizePx();
 
     // Barrier 2: Device Pixel Ratio — back the canvas with device pixels
     // so lines stay crisp on Retina / 4K (otherwise the browser upscales a
@@ -75,8 +134,7 @@ const amslerGrid = {
     const dpr = window.devicePixelRatio || 1;
     canvas.width  = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
-    canvas.style.width  = size + 'px';
-    canvas.style.height = size + 'px';
+    this._applyCanvasSizeStyle(size);
 
     const ctx = canvas.getContext('2d');
     // Draw in CSS-px coordinates; the scale maps them to device pixels.
@@ -120,11 +178,22 @@ const amslerGrid = {
     this._drawMarks(ctx, size, cells);
   },
 
+  _applyCanvasSizeStyle(size) {
+    let style = document.getElementById('amsler-dynamic-style');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'amsler-dynamic-style';
+      document.head.appendChild(style);
+    }
+    style.textContent = `#amslerCanvas { width: ${size}px; height: ${size}px; }`;
+  },
+
   _drawMarks(ctx, size, cells) {
-    if (!this._marks || this._marks.length === 0) return;
+    const marks = this._getMarks();
+    if (!marks || marks.length === 0) return;
     const cell = size / cells;
     ctx.save();
-    this._marks.forEach((m) => {
+    marks.forEach((m) => {
       if (m.x < 0 || m.y < 0 || m.x >= cells || m.y >= cells) return;
       ctx.fillStyle = m.type === 'scotoma'
         ? 'rgba(239, 68, 68, 0.45)'
@@ -137,9 +206,10 @@ const amslerGrid = {
   _wireEvents() {
     document.getElementById('amslerToggleBtn')?.addEventListener('click', () => this._toggle());
     document.getElementById('amslerSaveBtn')?.addEventListener('click', () => this._saveMarks());
-    document.getElementById('amslerClearBtn')?.addEventListener('click', () => {
-      this._marks = [];
-      this._drawGrid();
+    document.getElementById('amslerClearBtn')?.addEventListener('click', () => this._clearMarks());
+
+    document.querySelectorAll('.amsler-eye-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._selectEye(btn.dataset.eye === 'OS' ? 'OS' : 'OD'));
     });
 
     document.querySelectorAll('.amsler-mark-btn').forEach((btn) => {
@@ -149,6 +219,19 @@ const amslerGrid = {
         document.querySelectorAll('.amsler-mark-btn').forEach((b) => this._syncMarkButton(b));
       });
     });
+
+    const startBtn = document.getElementById('amsler-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSaveUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
 
     // Mouse wheel toggles on canvas
     const canvas = document.getElementById('amslerCanvas');
@@ -173,14 +256,17 @@ const amslerGrid = {
         if (key === this._lastCellKey) return;
         this._lastCellKey = key;
 
+        const marks = this._getMarks();
         if (this._markMode === 'erase') {
-          this._marks = this._marks.filter((m) => !(m.x === cell.x && m.y === cell.y));
+          this._marksByEye[this._selectedEye] = marks.filter((m) => !(m.x === cell.x && m.y === cell.y));
         } else {
-          const existing = this._marks.find((m) => m.x === cell.x && m.y === cell.y);
+          const existing = marks.find((m) => m.x === cell.x && m.y === cell.y);
           if (existing) existing.type = this._markMode;
-          else this._marks.push({ x: cell.x, y: cell.y, type: this._markMode });
+          else marks.push({ x: cell.x, y: cell.y, type: this._markMode });
         }
+        this._saved = false;
         this._drawGrid();
+        this._updateSaveUI();
       };
       this._pointerDownHandler = (e) => {
         if (e.button !== undefined && e.button !== 0) return;
@@ -222,26 +308,99 @@ const amslerGrid = {
     }
   },
 
+  _selectEye(eye) {
+    if (eye !== 'OD' && eye !== 'OS') return;
+    if (this._selectedEye !== eye) {
+      this._selectedEye = eye;
+      this._saved = false;
+      this._saveAttempted = false;
+    }
+    this._drawGrid();
+    this._updateSaveUI();
+  },
+
   _syncMarkButton(btn) {
     const active = btn.dataset.mode === this._markMode;
-    btn.style.background = active ? '#1d4ed8' : '#fff';
-    btn.style.color = active ? '#fff' : '#333';
-    btn.style.borderColor = active ? '#1d4ed8' : '#ccc';
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  },
+
+  _updateSaveUI() {
+    const root = document.querySelector('.amsler-shell');
+    if (!root) return;
+
+    root.querySelectorAll('.amsler-eye-btn').forEach((btn) => {
+      const active = btn.dataset.eye === this._selectedEye;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    const hasSession = !!window.__currentExam;
+    const banner = document.getElementById('amsler-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('amslerSaveBtn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu vùng',
+        blockedLabel: 'Lưu vùng',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    }
+
+    const status = document.getElementById('amsler-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu vùng tổn thương Amsler vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Mắt ${this._selectedEye}: ${this._getMarks().length} ô được đánh dấu — bấm “Lưu vùng” để ghi vào hồ sơ.`;
+      }
+    }
+  },
+
+  async _clearMarks() {
+    const ok = await confirmDestructiveAction({
+      title: 'Xoá tất cả đánh dấu',
+      message: 'Bạn có chắc muốn xoá toàn bộ các ô đã đánh dấu trên lưới Amsler?',
+      confirmLabel: 'Xoá tất cả',
+      cancelLabel: 'Huỷ',
+      type: 'warning',
+    });
+    if (!ok) return;
+    this._marksByEye[this._selectedEye] = [];
+    this._saved = false;
+    this._drawGrid();
+    this._updateSaveUI();
   },
 
   _saveMarks() {
-    const distortion = this._marks.filter((m) => m.type === 'distortion');
-    const scotoma = this._marks.filter((m) => m.type === 'scotoma');
-    if (this._marks.length === 0) {
+    if (!window.__currentExam) {
+      this._saveAttempted = true;
+      this._saved = false;
+      this._updateSaveUI();
       if (typeof window.showGlobalToast === 'function') {
-        window.showGlobalToast('Chưa có ô nào được đánh dấu trên lưới Amsler.', 'warning');
+        window.showGlobalToast('Chưa mở phiên khám — kết quả Amsler chưa được lưu.', 'warning');
       }
       return;
     }
+
+    const marks = this._getMarks();
+    const distortion = marks.filter((m) => m.type === 'distortion');
+    const scotoma = marks.filter((m) => m.type === 'scotoma');
     const fmt = (arr) => arr.map((m) => `(${m.x},${m.y})`).join(' ');
     const payload = {
+      testId: this.id,
       test_type: 'Amsler Grid (Macular Mapping)',
+      eye_tested: this._selectedEye,
       clinical_metrics: {
+        'Mắt': this._selectedEye,
         'Nền lưới': this._darkMode ? 'Đen/trắng' : 'Trắng/đen',
         'Số ô méo hình': distortion.length,
         'Số ô ám điểm': scotoma.length,
@@ -250,6 +409,9 @@ const amslerGrid = {
       },
     };
     document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSaveUI();
     if (typeof window.showGlobalToast === 'function') {
       window.showGlobalToast('Đã lưu vùng tổn thương Amsler vào bệnh án.', 'success');
     }
@@ -264,6 +426,10 @@ const amslerGrid = {
     if (this._keyHandler) {
       document.removeEventListener('keydown', this._keyHandler);
       this._keyHandler = null;
+    }
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
     }
     if (this._wheelHandler) {
       const canvas = document.getElementById('amslerCanvas');
@@ -298,6 +464,8 @@ const amslerGrid = {
       this._dprQuery = null;
       this._dprQueryHandler = null;
     }
+    const style = document.getElementById('amsler-dynamic-style');
+    if (style) style.remove();
   },
 
   /** @deprecated Use cleanup() instead */
@@ -310,19 +478,7 @@ const amslerGrid = {
     this._darkMode = !this._darkMode;
     this.render();
   },
-
-  /**
-   * Ensure cleanup is called when module is destroyed
-   */
-  destroy() {
-    this.cleanup();
-    // Force remove any keyboard handlers that might be attached to document
-    if (this._keyHandler) {
-      document.removeEventListener('keydown', this._keyHandler);
-      this._keyHandler = null;
-    }
-  },
 };
 
 export default amslerGrid;
-export { amslerGrid };
+export { amslerGrid, AMSLER_SIZE_MM, AMSLER_DISTANCE_M };

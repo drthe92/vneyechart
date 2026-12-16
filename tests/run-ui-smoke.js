@@ -9128,6 +9128,454 @@ function readSwExpectations() {
       `caps=${accSaved.caps}, type=${accSaved.testType}, age=${accSaved.age}, ` +
       `hof=${accSaved.hof}, aaOD=${accSaved.aaOd}, saved=${accSaved.saved}/${accSaved.saveState}`);
 
+    // ================================================================
+    // Wave 4.3 — Võng mạc & Thần kinh: amsler, red-desat, pelli, okn
+    // ================================================================
+    await page.evaluate(() => {
+      window.__w43Caps = [];
+      if (!window.__w43Listener) {
+        window.__w43Listener = true;
+        window.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (['retina-amsler', 'neuro-red-desat', 'retina-pelli-robson', 'neuro-okn'].includes(d.testId) ||
+              /Amsler Grid|Red Desaturation|Retina Pelli-Robson|Neuro OKN/.test(d.test_type || '')) {
+            window.__w43Caps.push(JSON.parse(JSON.stringify(d)));
+          }
+        });
+      }
+      localStorage.setItem('vision-therapy-cc-pxpermm', '4.1');
+      if (window.SettingsStore) window.SettingsStore.set('vision-therapy-cc-pxpermm', '4.1');
+      window.__calibrator.reloadFromStorage();
+    });
+
+    // --- Amsler: OD/OS, kích thước 100mm theo pxPerMm tại 0.33m, lưu 0 ô ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('retina-amsler');
+    await page.waitForTimeout(350);
+    const amsler43 = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const canvas = document.getElementById('amslerCanvas');
+      const saveBtn = document.getElementById('amslerSaveBtn');
+      const eyeBtns = [...document.querySelectorAll('.amsler-eye-btn')];
+      const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      return {
+        inlineStyles: board.querySelectorAll('[style]').length,
+        eyeCount: eyeBtns.length,
+        eyeMin: eyeBtns.length
+          ? Math.min(...eyeBtns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+          : 0,
+        saveMin: saveBtn ? Math.min(saveBtn.getBoundingClientRect().width, saveBtn.getBoundingClientRect().height) : 0,
+        saveBg: saveBtn ? getComputedStyle(saveBtn).backgroundColor : '',
+        bannerVisible: document.getElementById('amsler-no-session')?.hidden === false,
+        calibHidden: document.getElementById('amsler-calib-warning')?.hidden === true,
+        canvasW: canvas ? parseFloat(getComputedStyle(canvas).width) : 0,
+        expectedW: Math.round(100 * pxPerMm),
+        pxPerMm,
+        dist: window.__calibrator.distanceM,
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      };
+    });
+    check('Wave 4.3 amsler: không inline style, chọn OD/OS, nút Lưu xanh ≥44px, banner phiên + kích thước 100mm theo pxPerMm tại 0.33m',
+      amsler43.inlineStyles === 0 && amsler43.eyeCount === 2 && amsler43.eyeMin >= 44 &&
+      amsler43.saveMin >= 44 && amsler43.saveBg === 'rgb(6, 95, 70)' &&
+      amsler43.bannerVisible && amsler43.calibHidden &&
+      Math.abs(amsler43.canvasW - amsler43.expectedW) <= 1 &&
+      Math.abs(amsler43.dist - 0.33) < 1e-6 && /Đo tại:\s*0\.33\s*m/.test(amsler43.chip),
+      `inline=${amsler43.inlineStyles}, eye=${amsler43.eyeCount}/${amsler43.eyeMin.toFixed(0)}px, ` +
+      `save=${amsler43.saveMin.toFixed(0)}px/${amsler43.saveBg}, banner=${amsler43.bannerVisible}, ` +
+      `canvas=${amsler43.canvasW}/${amsler43.expectedW}px @${amsler43.pxPerMm}px/mm, dist=${amsler43.dist}m, chip="${amsler43.chip}"`);
+
+    const amslerNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w43Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('amslerSaveBtn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w43Caps || []).length,
+        saved: window.__getTestModule('retina-amsler')._saved,
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('amsler-no-session')?.hidden === false,
+        saveState: document.getElementById('amslerSaveBtn')?.dataset.saveState || '',
+        status: document.getElementById('amsler-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.3 amsler: chưa mở phiên → không lưu EMR, không toast "Đã lưu", banner + trạng thái cảnh báo',
+      amslerNoSession.caps === 0 && amslerNoSession.saved === false &&
+      amslerNoSession.successToast === false && amslerNoSession.bannerVisible &&
+      amslerNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(amslerNoSession.status),
+      `caps=${amslerNoSession.caps}, saved=${amslerNoSession.saved}, toast=${amslerNoSession.successToast}, ` +
+      `banner=${amslerNoSession.bannerVisible}, state=${amslerNoSession.saveState}`);
+
+    const amslerSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w43Caps = [];
+      document.querySelector('.amsler-eye-btn[data-eye="OS"]')?.click();
+      document.getElementById('amslerSaveBtn')?.click();
+      const cap = (window.__w43Caps || [])[0] || null;
+      const mod = window.__getTestModule('retina-amsler');
+      return {
+        caps: (window.__w43Caps || []).length,
+        testType: cap?.test_type || '',
+        eyeTested: cap?.eye_tested || '',
+        metricEye: cap?.clinical_metrics?.['Mắt'] || '',
+        distortion: cap?.clinical_metrics?.['Số ô méo hình'],
+        scotoma: cap?.clinical_metrics?.['Số ô ám điểm'],
+        saved: mod._saved,
+        saveState: document.getElementById('amslerSaveBtn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('amsler-no-session')?.hidden === true,
+        eye: mod._selectedEye,
+      };
+    });
+    check('Wave 4.3 amsler: có phiên → lưu 0 ô bình thường, chọn OS ghi đúng mắt, nút "Đã lưu ✓"',
+      amslerSaved.caps === 1 && amslerSaved.testType === 'Amsler Grid (Macular Mapping)' &&
+      amslerSaved.eyeTested === 'OS' && amslerSaved.metricEye === 'OS' &&
+      amslerSaved.distortion === 0 && amslerSaved.scotoma === 0 &&
+      amslerSaved.saved && amslerSaved.saveState === 'saved' &&
+      amslerSaved.bannerHidden && amslerSaved.eye === 'OS',
+      `caps=${amslerSaved.caps}, type=${amslerSaved.testType}, eye=${amslerSaved.eyeTested}/${amslerSaved.metricEye}/${amslerSaved.eye}, ` +
+      `marks=${amslerSaved.distortion}/${amslerSaved.scotoma}, saved=${amslerSaved.saved}/${amslerSaved.saveState}`);
+
+    // --- Red Desaturation: 390×844 không tràn ngang, customControls, chưa/có phiên ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('neuro-red-desat');
+    await page.waitForTimeout(350);
+    const rds43 = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const pair = document.getElementById('rds-pair');
+      const save = document.getElementById('rds-save');
+      const sides = [...document.querySelectorAll('.rds-side')];
+      const stepBtns = [...document.querySelectorAll('.rds-step-btn')];
+      const pr = pair ? pair.getBoundingClientRect() : null;
+      return {
+        inlineStyles: board.querySelectorAll('[style]').length,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        pairW: pr ? pr.width : 0,
+        maxSideW: sides.length ? Math.max(...sides.map((e) => e.getBoundingClientRect().width)) : 0,
+        viewport: window.innerWidth,
+        saveMin: save ? Math.min(save.getBoundingClientRect().width, save.getBoundingClientRect().height) : 0,
+        saveBg: save ? getComputedStyle(save).backgroundColor : '',
+        stepMin: stepBtns.length
+          ? Math.min(...stepBtns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+          : 0,
+        bannerVisible: document.getElementById('rds-no-session')?.hidden === false,
+        customControls: !!window.__getTestModule('neuro-red-desat').customControls,
+      };
+    });
+    check('Wave 4.3 red-desat 390×844: không tràn ngang, 2 ngăn co vừa, nút ≥44px xanh, customControls + banner phiên',
+      rds43.inlineStyles === 0 && rds43.overflowX <= 2 &&
+      rds43.pairW <= rds43.viewport + 1 && rds43.maxSideW <= rds43.viewport &&
+      rds43.saveMin >= 44 && rds43.saveBg === 'rgb(6, 95, 70)' &&
+      rds43.stepMin >= 44 && rds43.bannerVisible && rds43.customControls,
+      `inline=${rds43.inlineStyles}, overflowX=${rds43.overflowX}, pair=${rds43.pairW.toFixed(0)}/${rds43.viewport}, ` +
+      `side=${rds43.maxSideW.toFixed(0)}px, save=${rds43.saveMin.toFixed(0)}px/${rds43.saveBg}, step=${rds43.stepMin.toFixed(0)}px, ` +
+      `banner=${rds43.bannerVisible}, custom=${rds43.customControls}`);
+
+    const rdsNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w43Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('rds-save')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w43Caps || []).length,
+        saved: window.__getTestModule('neuro-red-desat')._saved,
+        successToast: news.some((m) => /Đã lưu Red Desaturation/.test(m)),
+        bannerVisible: document.getElementById('rds-no-session')?.hidden === false,
+        saveState: document.getElementById('rds-save')?.dataset.saveState || '',
+        status: document.getElementById('rds-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.3 red-desat: chưa mở phiên → không lưu EMR, không toast "Đã lưu", banner + trạng thái cảnh báo',
+      rdsNoSession.caps === 0 && rdsNoSession.saved === false &&
+      rdsNoSession.successToast === false && rdsNoSession.bannerVisible &&
+      rdsNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(rdsNoSession.status),
+      `caps=${rdsNoSession.caps}, saved=${rdsNoSession.saved}, toast=${rdsNoSession.successToast}, ` +
+      `banner=${rdsNoSession.bannerVisible}, state=${rdsNoSession.saveState}`);
+
+    const rdsSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w43Caps = [];
+      document.getElementById('rds-save')?.click();
+      const cap = (window.__w43Caps || [])[0] || null;
+      return {
+        caps: (window.__w43Caps || []).length,
+        testType: cap?.test_type || '',
+        saved: window.__getTestModule('neuro-red-desat')._saved,
+        saveState: document.getElementById('rds-save')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('rds-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.3 red-desat: có phiên → lưu EMR + nút "Đã lưu ✓"',
+      rdsSaved.caps === 1 && rdsSaved.testType === 'Red Desaturation (Bão hoà màu đỏ)' &&
+      rdsSaved.saved && rdsSaved.saveState === 'saved' && rdsSaved.bannerHidden,
+      `caps=${rdsSaved.caps}, type=${rdsSaved.testType}, saved=${rdsSaved.saved}/${rdsSaved.saveState}`);
+
+    // --- Pelli-Robson: OD/OS/OU, chữ 49mm theo pxPerMm tại 1m, chưa/có phiên ---
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('retina-pelli-robson');
+    await page.waitForTimeout(350);
+    const pelli43 = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const svgs = [...document.querySelectorAll('.pelli-triplet svg')];
+      const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      const expected = 49 * pxPerMm;
+      const widths = svgs.map((s) => parseFloat(s.getAttribute('width')));
+      const eyeBtns = [...document.querySelectorAll('.pelli-eye-btn')];
+      const save = document.getElementById('pelli-save');
+      return {
+        inlineStyles: board.querySelectorAll('[style]').length,
+        eyeCount: eyeBtns.length,
+        eyeMin: eyeBtns.length
+          ? Math.min(...eyeBtns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+          : 0,
+        saveMin: save ? Math.min(save.getBoundingClientRect().width, save.getBoundingClientRect().height) : 0,
+        saveBg: save ? getComputedStyle(save).backgroundColor : '',
+        bannerVisible: document.getElementById('pelli-no-session')?.hidden === false,
+        calibHidden: document.getElementById('pelli-calib-warning')?.hidden === true,
+        svgCount: svgs.length,
+        widthErr: widths.length ? Math.max(...widths.map((w) => Math.abs(w - expected))) : 999,
+        expected,
+        dist: window.__calibrator.distanceM,
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+      };
+    });
+    check('Wave 4.3 pelli: không inline style, chọn OD/OS/OU, nút Lưu xanh ≥44px, chữ 49mm theo pxPerMm tại 1m',
+      pelli43.inlineStyles === 0 && pelli43.eyeCount === 3 && pelli43.eyeMin >= 44 &&
+      pelli43.saveMin >= 44 && pelli43.saveBg === 'rgb(6, 95, 70)' &&
+      pelli43.bannerVisible && pelli43.calibHidden &&
+      pelli43.svgCount >= 6 && pelli43.widthErr < 0.05 &&
+      Math.abs(pelli43.dist - 1) < 1e-6 && /Đo tại:\s*1\s*m/.test(pelli43.chip),
+      `inline=${pelli43.inlineStyles}, eye=${pelli43.eyeCount}/${pelli43.eyeMin.toFixed(0)}px, ` +
+      `save=${pelli43.saveMin.toFixed(0)}px/${pelli43.saveBg}, svg=${pelli43.svgCount}, ` +
+      `widthErr=${pelli43.widthErr.toFixed(3)}px (expected ${pelli43.expected.toFixed(2)}), dist=${pelli43.dist}m, chip="${pelli43.chip}"`);
+
+    const pelliNoSession = await page.evaluate(() => {
+      const sel = document.getElementById('pelli-triplet');
+      sel.value = '6';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      window.__currentExam = null;
+      window.__w43Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('pelli-save')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w43Caps || []).length,
+        saved: window.__getTestModule('retina-pelli-robson')._saved,
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+        bannerVisible: document.getElementById('pelli-no-session')?.hidden === false,
+        saveState: document.getElementById('pelli-save')?.dataset.saveState || '',
+        status: document.getElementById('pelli-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.3 pelli: chưa mở phiên → không lưu EMR, không toast "Đã lưu", banner + trạng thái cảnh báo',
+      pelliNoSession.caps === 0 && pelliNoSession.saved === false &&
+      pelliNoSession.successToast === false && pelliNoSession.bannerVisible &&
+      pelliNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(pelliNoSession.status),
+      `caps=${pelliNoSession.caps}, saved=${pelliNoSession.saved}, toast=${pelliNoSession.successToast}, ` +
+      `banner=${pelliNoSession.bannerVisible}, state=${pelliNoSession.saveState}`);
+
+    const pelliSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w43Caps = [];
+      document.querySelector('.pelli-eye-btn[data-eye="OS"]')?.click();
+      document.getElementById('pelli-save')?.click();
+      const cap = (window.__w43Caps || [])[0] || null;
+      return {
+        caps: (window.__w43Caps || []).length,
+        testType: cap?.test_type || '',
+        eyeTested: cap?.eye_tested || '',
+        metricEye: cap?.clinical_metrics?.['Mắt'] || '',
+        logcs: cap?.clinical_metrics?.['LogCS'] || '',
+        saved: window.__getTestModule('retina-pelli-robson')._saved,
+        saveState: document.getElementById('pelli-save')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('pelli-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.3 pelli: có phiên → lưu EMR kèm mắt OS + LogCS, nút "Đã lưu ✓"',
+      pelliSaved.caps === 1 && pelliSaved.testType === 'Retina Pelli-Robson' &&
+      pelliSaved.eyeTested === 'OS' && pelliSaved.metricEye === 'OS' &&
+      pelliSaved.logcs !== '' && pelliSaved.saved &&
+      pelliSaved.saveState === 'saved' && pelliSaved.bannerHidden,
+      `caps=${pelliSaved.caps}, type=${pelliSaved.testType}, eye=${pelliSaved.eyeTested}/${pelliSaved.metricEye}, ` +
+      `logcs=${pelliSaved.logcs}, saved=${pelliSaved.saved}/${pelliSaved.saveState}`);
+
+    // --- OKN: cảnh báo .vt-dialog Escape, HUD tránh menu, nút chạm 390, chưa/có phiên ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('neuro-okn');
+    await page.waitForTimeout(400);
+    const okn43Setup = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const save = document.getElementById('oknx-save-btn');
+      const start = document.getElementById('oknx-start-btn');
+      const liveIds = ['oknx-live-pause', 'oknx-live-dir', 'oknx-live-cpd-minus', 'oknx-live-cpd-plus'];
+      const live = liveIds.map((id) => {
+        const el = document.getElementById(id);
+        return { id, exists: !!el, minH: el ? parseFloat(getComputedStyle(el).minHeight) : 0 };
+      });
+      const hud = document.getElementById('okn-hud');
+      const hudCs = hud ? getComputedStyle(hud) : null;
+      return {
+        inlineStyles: board.querySelectorAll('[style]').length,
+        saveMin: save ? Math.min(save.getBoundingClientRect().width, save.getBoundingClientRect().height) : 0,
+        saveBg: save ? getComputedStyle(save).backgroundColor : '',
+        startMin: start ? Math.min(start.getBoundingClientRect().width, start.getBoundingClientRect().height) : 0,
+        live,
+        bannerVisible: document.getElementById('oknx-no-session')?.hidden === false,
+        customControls: !!window.__getTestModule('neuro-okn').customControls,
+        hudLeft: hudCs ? parseFloat(hudCs.left) : 0,
+      };
+    });
+    check('Wave 4.3 okn: không inline style, nút Lưu xanh ≥44px, customControls, banner phiên, nút chạm Pause/Đổi hướng/cpd + HUD tránh menu',
+      okn43Setup.inlineStyles === 0 && okn43Setup.saveMin >= 44 &&
+      okn43Setup.saveBg === 'rgb(6, 95, 70)' && okn43Setup.startMin >= 44 &&
+      okn43Setup.live.every((x) => x.exists && x.minH >= 44) &&
+      okn43Setup.bannerVisible && okn43Setup.customControls &&
+      okn43Setup.hudLeft >= 52,
+      `inline=${okn43Setup.inlineStyles}, save=${okn43Setup.saveMin.toFixed(0)}px/${okn43Setup.saveBg}, ` +
+      `start=${okn43Setup.startMin.toFixed(0)}px, live=${okn43Setup.live.map((x) => `${x.exists ? x.minH : 'no'}`).join('/')}, ` +
+      `banner=${okn43Setup.bannerVisible}, custom=${okn43Setup.customControls}, hudLeft=${okn43Setup.hudLeft}px`);
+
+    await page.evaluate(() => document.getElementById('oknx-start-btn')?.click());
+    await page.waitForTimeout(200);
+    const oknWarnOpen = await page.evaluate(() => ({
+      overlay: !!document.querySelector('.okn-warning-overlay'),
+      vtDialog: !!document.querySelector('.okn-warning-overlay .vt-dialog'),
+      checkbox: !!document.getElementById('okn-warning-check'),
+      confirmDisabled: document.querySelector('.okn-warning-btn-confirm')?.disabled === true,
+    }));
+    check('Wave 4.3 okn: cảnh báo động kinh dùng .vt-dialog + checkbox an toàn bắt buộc',
+      oknWarnOpen.overlay && oknWarnOpen.vtDialog && oknWarnOpen.checkbox && oknWarnOpen.confirmDisabled,
+      `overlay=${oknWarnOpen.overlay}, dialog=${oknWarnOpen.vtDialog}, check=${oknWarnOpen.checkbox}, disabled=${oknWarnOpen.confirmDisabled}`);
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    const oknWarnClosed = await page.evaluate(() => ({
+      overlays: document.querySelectorAll('.okn-warning-overlay').length,
+      running: !!window.__getTestModule('neuro-okn')._renderer,
+    }));
+    check('Wave 4.3 okn: Escape đóng cảnh báo, chưa bắt đầu OKN',
+      oknWarnClosed.overlays === 0 && oknWarnClosed.running === false,
+      `overlays=${oknWarnClosed.overlays}, running=${oknWarnClosed.running}`);
+
+    await page.evaluate(() => document.getElementById('oknx-start-btn')?.click());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      const chk = document.getElementById('okn-warning-check');
+      if (chk) { chk.checked = true; chk.dispatchEvent(new Event('change', { bubbles: true })); }
+      document.querySelector('.okn-warning-btn-confirm')?.click();
+    });
+    await page.waitForTimeout(400);
+    const oknStart = await page.evaluate(() => {
+      const mod = window.__getTestModule('neuro-okn');
+      const stage = document.getElementById('oknx-stage');
+      const hud = document.getElementById('okn-hud');
+      const menu = document.getElementById('menu-toggle-btn');
+      const hudR = hud.getBoundingClientRect();
+      const menuR = menu ? menu.getBoundingClientRect() : null;
+      const ids = ['oknx-live-pause', 'oknx-live-dir', 'oknx-live-cpd-minus', 'oknx-live-cpd-plus'];
+      const touch = ids.map((id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return Math.min(r.width, r.height);
+      });
+      return {
+        stageVisible: stage?.hidden === false,
+        renderer: !!mod._renderer,
+        disabled: mod._renderer?.disabled === true,
+        touchMin: Math.min(...touch),
+        hudAvoidMenu: !menuR || hudR.left >= menuR.right - 1 || hudR.top >= menuR.bottom - 1,
+      };
+    });
+    check('Wave 4.3 okn 390×844: bắt đầu OKN, nút chạm Pause/Đổi hướng/cpd ≥44px, HUD không đè nút menu',
+      oknStart.stageVisible && oknStart.renderer && !oknStart.disabled &&
+      oknStart.touchMin >= 44 && oknStart.hudAvoidMenu,
+      `stage=${oknStart.stageVisible}, renderer=${oknStart.renderer}, disabled=${oknStart.disabled}, ` +
+      `touch=${oknStart.touchMin.toFixed(0)}px, hudAvoid=${oknStart.hudAvoidMenu}`);
+
+    const oknTouch = await page.evaluate(() => {
+      const r = window.__getTestModule('neuro-okn')._renderer;
+      if (!r) return { ok: false };
+      const dirBefore = r._currentDirKey;
+      const cpdBefore = r.cpd;
+      document.getElementById('oknx-live-cpd-plus')?.click();
+      const cpdAfter = r.cpd;
+      document.getElementById('oknx-live-dir')?.click();
+      const dirAfter = r._currentDirKey;
+      document.getElementById('oknx-live-pause')?.click();
+      const paused1 = r.paused;
+      const pauseLabel1 = document.getElementById('oknx-live-pause')?.textContent || '';
+      document.getElementById('oknx-live-pause')?.click();
+      const paused2 = r.paused;
+      return {
+        ok: true,
+        dirChanged: dirAfter !== dirBefore,
+        cpdChanged: cpdAfter > cpdBefore,
+        paused1,
+        pauseLabel1,
+        paused2,
+      };
+    });
+    check('Wave 4.3 okn: nút chạm Pause/Đổi hướng/cpd điều khiển renderer đúng',
+      oknTouch.ok && oknTouch.dirChanged && oknTouch.cpdChanged &&
+      oknTouch.paused1 === true && /Tiếp tục/.test(oknTouch.pauseLabel1) &&
+      oknTouch.paused2 === false,
+      `ok=${oknTouch.ok}, dir=${oknTouch.dirChanged}, cpd=${oknTouch.cpdChanged}, ` +
+      `paused=${oknTouch.paused1}/${oknTouch.paused2}, label="${oknTouch.pauseLabel1}"`);
+
+    await page.evaluate(() => document.getElementById('oknx-live-stop')?.click());
+    await page.waitForTimeout(150);
+
+    const oknNoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w43Caps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('oknx-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w43Caps || []).length,
+        saved: window.__getTestModule('neuro-okn')._saved,
+        successToast: news.some((m) => /Đã lưu OKN/.test(m)),
+        bannerVisible: document.getElementById('oknx-no-session')?.hidden === false,
+        saveState: document.getElementById('oknx-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('oknx-status')?.textContent || '',
+      };
+    });
+    check('Wave 4.3 okn: chưa mở phiên → không lưu EMR, không toast "Đã lưu", banner + trạng thái cảnh báo',
+      oknNoSession.caps === 0 && oknNoSession.saved === false &&
+      oknNoSession.successToast === false && oknNoSession.bannerVisible &&
+      oknNoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(oknNoSession.status),
+      `caps=${oknNoSession.caps}, saved=${oknNoSession.saved}, toast=${oknNoSession.successToast}, ` +
+      `banner=${oknNoSession.bannerVisible}, state=${oknNoSession.saveState}`);
+
+    const oknSaved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w43Caps = [];
+      document.getElementById('oknx-save-btn')?.click();
+      const cap = (window.__w43Caps || [])[0] || null;
+      return {
+        caps: (window.__w43Caps || []).length,
+        testType: cap?.test_type || '',
+        saved: window.__getTestModule('neuro-okn')._saved,
+        saveState: document.getElementById('oknx-save-btn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('oknx-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.3 okn: có phiên → lưu EMR + nút "Đã lưu ✓"',
+      oknSaved.caps === 1 && oknSaved.testType === 'Neuro OKN (Rung giật nhãn cầu quang động)' &&
+      oknSaved.saved && oknSaved.saveState === 'saved' && oknSaved.bannerHidden,
+      `caps=${oknSaved.caps}, type=${oknSaved.testType}, saved=${oknSaved.saved}/${oknSaved.saveState}`);
+
+    await page.evaluate(() => {
+      localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+      if (window.SettingsStore) window.SettingsStore.set('vision-therapy-cc-pxpermm', '3.78');
+      window.__calibrator.reloadFromStorage();
+      window.__currentExam = null;
+    });
+
     // Trả lại trạng thái nền cho artifact ui-smoke cuối.
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.evaluate(() => {

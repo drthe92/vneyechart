@@ -287,9 +287,13 @@ const TEST_DISTANCE_GROUPS = {
  * Tra SAU khi xác định nhóm; chỉ đổi distanceM đang active cho bài đó, không
  * sửa preset chung nên không ảnh hưởng bài khác.
  * - Ishihara chuẩn đọc ở 75cm theo hướng dẫn test.
+ * - Pelli-Robson: chữ 49 mm tại cự ly khóa 1 m.
+ * - Amsler: lưới vật lý 100 mm tại cự ly khóa 0.33 m.
  */
 const TEST_DISTANCE_M = {
   'retina-ishihara': 0.75,
+  'retina-pelli-robson': 1,
+  'retina-amsler': 0.33,
 };
 
 /**
@@ -320,6 +324,8 @@ const DISTANCE_INDICATOR_IDS = new Set([
   // Điểm vào Stereo duy nhất (alias 'binocular-stereo' vẫn trỏ về engine này).
   'binocular-auto-stereo-random-dot',
   'retina-ishihara',
+  'retina-pelli-robson',
+  'retina-amsler',
   'neuro-red-desat',
   'color-vision-d15',
 ]);

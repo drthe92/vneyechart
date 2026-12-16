@@ -14,6 +14,7 @@
  */
 
 import { getActiveNearDistanceM } from '../js/calibration.js';
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -192,12 +193,16 @@ function directionLabelFor(mode, eye, dirKey) {
 function showWarningDialog(onConfirm) {
   document.querySelectorAll('.okn-warning-overlay').forEach((el) => el.remove());
   const overlay = document.createElement('div');
-  overlay.className = 'okn-warning-overlay';
+  overlay.className = 'vt-dialog-overlay okn-warning-overlay';
   const box = document.createElement('div');
-  box.className = 'okn-warning-box';
+  box.className = 'vt-dialog okn-warning-box';
+  box.dataset.type = 'error';
   box.innerHTML = `
-    <div class="okn-warning-title">⚠ CẢNH BÁO AN TOÀN LÂM SÀNG</div>
-    <div class="okn-warning-body">
+    <div class="vt-dialog__header">
+      <span class="vt-dialog__icon">⚠</span>
+      <span class="okn-warning-title">CẢNH BÁO AN TOÀN LÂM SÀNG</span>
+    </div>
+    <div class="vt-dialog__body okn-warning-body">
       <p class="okn-warning-danger">Chống chỉ định tuyệt đối:</p>
       <p>Khởi chạy test OKN trên bệnh nhân có tiền sử</p>
       <p class="okn-warning-danger"><strong>ĐỘNG KINH NHẠY CẢM ÁNH SÁNG</strong></p>
@@ -208,9 +213,9 @@ function showWarningDialog(onConfirm) {
       <input type="checkbox" id="okn-warning-check" />
       <label for="okn-warning-check">Tôi đã đọc và hiểu cảnh báo trên.</label>
     </div>
-    <div class="okn-warning-actions">
-      <button class="okn-warning-btn okn-warning-btn-confirm" disabled>Xác nhận & Bắt đầu</button>
-      <button class="okn-warning-btn okn-warning-btn-cancel">Huỷ</button>
+    <div class="vt-dialog__actions okn-warning-actions">
+      <button type="button" class="vt-btn vt-btn--secondary okn-warning-btn-cancel">Huỷ</button>
+      <button type="button" class="vt-btn vt-btn--primary okn-warning-btn-confirm" disabled>Xác nhận &amp; Bắt đầu</button>
     </div>
   `;
   overlay.appendChild(box);
@@ -218,10 +223,26 @@ function showWarningDialog(onConfirm) {
   const check = box.querySelector('#okn-warning-check');
   const confirmBtn = box.querySelector('.okn-warning-btn-confirm');
   const cancelBtn = box.querySelector('.okn-warning-btn-cancel');
+  const escHandler = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
+  const close = () => {
+    document.removeEventListener('keydown', escHandler);
+    overlay.remove();
+  };
   check.addEventListener('change', () => { confirmBtn.disabled = !check.checked; });
-  confirmBtn.addEventListener('click', () => { if (!check.checked) return; overlay.remove(); onConfirm(); });
-  cancelBtn.addEventListener('click', () => overlay.remove());
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  confirmBtn.addEventListener('click', () => {
+    if (!check.checked) return;
+    document.removeEventListener('keydown', escHandler);
+    overlay.remove();
+    onConfirm();
+  });
+  cancelBtn.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  document.addEventListener('keydown', escHandler);
 }
 
 // ================================================================
@@ -391,7 +412,7 @@ class WebGLOKNRenderer {
     window.addEventListener('resize', this._boundResize);
     this._startTime = performance.now();
     this._totalPausedDuration = 0;
-    this.hud.style.display = 'block';
+    this.hud.hidden = false;
     this._updateHUD();
     this._animId = requestAnimationFrame(this._loop.bind(this));
   }
@@ -404,7 +425,7 @@ class WebGLOKNRenderer {
     }
     document.removeEventListener('keydown', this._boundKeydown);
     window.removeEventListener('resize', this._boundResize);
-    if (this.hud) this.hud.style.display = 'none';
+    if (this.hud) this.hud.hidden = true;
   }
 
   togglePause() {
@@ -468,19 +489,19 @@ class WebGLOKNRenderer {
 
   _updateHUD() {
     if (!this.hud) return;
-    const status = this.paused ? ' <span style="color:#fbbf24;">[TẠM DỪNG]</span>' : '';
+    const status = this.paused ? ' <span class="oknx-hud-paused">[TẠM DỪNG]</span>' : '';
     const ft = this._temporalHz || getTemporalHz(this.cpd, this.angVelDeg);
-    const ftColor = ft > 10 ? '#f87171' : (ft > 6 ? '#fbbf24' : '#34d399');
+    const ftTone = ft > 10 ? 'high' : (ft > 6 ? 'mid' : 'good');
     const sw = (this._ppd / (2.0 * this.cpd)).toFixed(2);
     const modeLabel = CLINICAL_MODES[this.mode]?.short || this.mode;
     this.hud.innerHTML = `
-      <div style="font-size:18px;color:#FFE;font-weight:bold;margin-bottom:8px;">OKN${status} — ${modeLabel} · ${this.eye}</div>
-      <div style="font-size:14px;color:#e2e8f0;">${this._directionLabel()}</div>
-      <div style="font-size:14px;color:#CCC;margin-top:4px;">f_s: ${this.cpd.toFixed(1)} cpd · v: ${this.angVelDeg.toFixed(1)} °/s</div>
-      <div style="font-size:14px;color:${ftColor};font-weight:700;">f_t: ${ft.toFixed(1)} Hz</div>
-      <div style="font-size:13px;color:#CCC;">Stripe: ${sw} px · PPD: ${this._ppd.toFixed(1)}</div>
-      <div style="font-size:13px;color:#CCC;margin-bottom:10px;">Distance: ${(this.distanceM * 100).toFixed(0)} cm · ${this.ctx2d ? 'Canvas 2D' : 'WebGL'}</div>
-      <div style="font-size:11px;color:#94a3b8;">[ESC] Thoát &nbsp; [SPACE] Pause &nbsp; [←→] Hướng &nbsp; [↑↓] Vận tốc &nbsp; [+/-] cpd</div>
+      <div class="oknx-hud-title">OKN${status} — ${modeLabel} · ${this.eye}</div>
+      <div class="oknx-hud-line">${this._directionLabel()}</div>
+      <div class="oknx-hud-line oknx-hud-muted">f_s: ${this.cpd.toFixed(1)} cpd · v: ${this.angVelDeg.toFixed(1)} °/s</div>
+      <div class="oknx-hud-line oknx-hud-ft" data-tone="${ftTone}">f_t: ${ft.toFixed(1)} Hz</div>
+      <div class="oknx-hud-line oknx-hud-muted">Stripe: ${sw} px · PPD: ${this._ppd.toFixed(1)}</div>
+      <div class="oknx-hud-line oknx-hud-muted">Distance: ${(this.distanceM * 100).toFixed(0)} cm · ${this.ctx2d ? 'Canvas 2D' : 'WebGL'}</div>
+      <div class="oknx-hud-keys">[ESC] Thoát &nbsp; [SPACE] Pause &nbsp; [←→] Hướng &nbsp; [↑↓] Vận tốc &nbsp; [+/-] cpd</div>
     `;
   }
 
@@ -525,6 +546,7 @@ class WebGLOKNRenderer {
 const neuroOknModule = {
   id: 'neuro-okn',
   label: 'OKN Test',
+  customControls: true,
   steps: [0],
 
   _mode: 'infant',
@@ -544,12 +566,18 @@ const neuroOknModule = {
   _prevBoardOverflow: '',
   _boardPatched: false,
   _ppi: 96,
+  _saved: false,
+  _saveAttempted: false,
+  _sessionStartedHandler: null,
 
   render() {
     const board = document.getElementById('display-board');
     if (!board) return;
 
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
     this._stopRenderer();
+    this._saved = false;
+    this._saveAttempted = false;
     const pid = localStorage.getItem('currentPatientId') || 'anonymous';
     if (this._statePid !== pid) {
       this._statePid = pid;
@@ -630,7 +658,7 @@ const neuroOknModule = {
                 <div><span>PPD · bề rộng sọc</span><strong id="oknx-stripe">—</strong></div>
                 <div class="oknx-readout-acuity"><span>Thị lực quy đổi</span><strong id="oknx-acuity">≈ 20/400</strong></div>
               </div>
-              <div id="oknx-pixel-warning" class="oknx-warn-inline"></div>
+              <div id="oknx-pixel-warning" class="oknx-warn-inline" hidden></div>
             </section>
 
             <section class="oknx-card">
@@ -638,83 +666,49 @@ const neuroOknModule = {
               <label class="oknx-label" for="oknx-outcome">Kết quả quan sát</label>
               <select id="oknx-outcome" class="oknx-select"></select>
               <p class="oknx-help">Chọn kết luận trước hoặc sau khi chạy; nút Lưu sẽ ghi kèm thông số hiện tại.</p>
+              <div class="oknx-banner">
+                ${renderNoSessionBanner({
+                  bannerId: 'oknx-no-session',
+                  startButtonId: 'oknx-start-exam-btn',
+                  startButtonTestId: 'oknx-start-exam-btn',
+                  hidden: !!window.__currentExam,
+                })}
+              </div>
               <div class="oknx-actions">
                 <button type="button" class="oknx-btn oknx-btn-primary" id="oknx-start-btn">▶ Bắt đầu OKN Test</button>
-                <button type="button" class="oknx-btn oknx-btn-save" id="oknx-save-btn">💾 Lưu kết quả OKN vào bệnh án</button>
+                <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-save-btn">
+                  <span data-vt-save-label>Lưu kết quả OKN vào bệnh án</span>
+                </button>
               </div>
+              <p id="oknx-status" class="oknx-status" role="status"></p>
               <p class="oknx-hint">Mặc định khóa an toàn f_t ≤ 12 Hz. Nếu sọc &lt; 2 px, hãy tăng khoảng cách lên 1 m hoặc giảm cpd.</p>
             </section>
           </div>
         </div>
 
-        <div class="oknx-stage" id="oknx-stage" style="display:none;">
+        <div class="oknx-stage" id="oknx-stage" hidden>
           <canvas id="okn-canvas" class="okn-canvas"></canvas>
-          <div id="okn-hud" style="display:none;position:absolute;top:16px;left:16px;z-index:5;background:rgba(0,0,0,0.68);padding:16px;border-radius:8px;pointer-events:none;max-width:min(520px,90vw);"></div>
+          <div id="okn-hud" class="oknx-hud" hidden></div>
           <div class="oknx-live-actions">
-            <button type="button" class="oknx-btn oknx-btn-save" id="oknx-live-save">💾 Lưu kết quả</button>
+            <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-pause">⏸ Tạm dừng</button>
+            <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-dir">⇄ Đổi hướng</button>
+            <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-cpd-minus">− cpd</button>
+            <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-cpd-plus">+ cpd</button>
+            <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-live-save">
+              <span data-vt-save-label>Lưu kết quả</span>
+            </button>
             <button type="button" class="oknx-btn" id="oknx-live-stop">■ Dừng</button>
             <button type="button" class="oknx-btn" id="oknx-live-docs">📖 Tài liệu</button>
           </div>
         </div>
       </div>
-
-      <style>
-        .oknx-root { width:100%;height:100%;min-height:0;display:flex;flex-direction:column;background:#f8fafc;color:#0f172a;font-family:'Segoe UI',system-ui,sans-serif;overflow-y:auto; }
-        .oknx-setup { width:100%;max-width:1280px;margin:0 auto;padding:20px 22px 28px;box-sizing:border-box; }
-        .oknx-top { display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:16px; }
-        .oknx-top h1 { margin:0;font-size:1.45rem;color:#0056b3; }
-        .oknx-top p { margin:4px 0 0;color:#64748b;font-size:0.86rem; }
-        .oknx-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px;align-items:start; }
-        .oknx-card { background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,0.03); }
-        .oknx-card h2 { margin:0 0 12px;font-size:1rem;color:#0f172a; }
-        .oknx-label { display:block;font-size:0.8rem;font-weight:700;color:#475569;margin:0 0 5px; }
-        .oknx-select,.oknx-input { width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-size:0.9rem;font-weight:600; }
-        .oknx-select-sm { width:auto;min-width:160px; }
-        .oknx-field-row { display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap; }
-        .oknx-field-row .oknx-label { margin:0; }
-        .oknx-field { margin-bottom:10px; }
-        .oknx-field-head { display:flex;justify-content:space-between;gap:8px;font-size:0.8rem;font-weight:700;color:#475569;margin-bottom:4px; }
-        .oknx-field-head strong { color:#0056b3;font-variant-numeric:tabular-nums; }
-        .oknx-field input[type="range"] { width:100%;accent-color:#0056b3;cursor:pointer; }
-        .oknx-check { display:flex;align-items:flex-start;gap:7px;font-size:0.78rem;color:#334155;margin:6px 0 10px;line-height:1.35;cursor:pointer; }
-        .oknx-check input { margin-top:2px;accent-color:#0056b3; }
-        .oknx-help { font-size:0.78rem;color:#64748b;line-height:1.45;margin:8px 0 0; }
-        .oknx-hint { font-size:0.72rem;color:#94a3b8;line-height:1.4;margin:10px 0 0; }
-        .oknx-presets { display:flex;flex-direction:column;gap:6px;margin-top:10px; }
-        .oknx-preset { text-align:left;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;cursor:pointer;font-size:0.78rem;font-weight:600; }
-        .oknx-preset:hover { border-color:#0056b3;background:#eff6ff; }
-        .oknx-preset small { display:block;color:#64748b;font-weight:500;margin-top:2px; }
-        .oknx-dir-buttons { display:flex;gap:6px;flex-wrap:wrap;margin:10px 0; }
-        .oknx-dir-btn { padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-size:0.76rem;font-weight:700;cursor:pointer; }
-        .oknx-dir-btn.active { background:#0056b3;border-color:#0056b3;color:#fff; }
-        .oknx-readouts { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px; }
-        .oknx-readouts div { background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;min-width:0; }
-        .oknx-readouts .oknx-readout-acuity { grid-column:1 / -1; }
-        .oknx-readouts span { display:block;font-size:0.7rem;color:#64748b;font-weight:700; }
-        .oknx-readouts strong { display:block;font-size:0.84rem;color:#0f172a;line-height:1.35;margin-top:2px;overflow-wrap:anywhere; }
-        #oknx-ft.oknx-good { color:#15803d; } #oknx-ft.oknx-mid { color:#b45309; } #oknx-ft.oknx-high { color:#b91c1c; }
-        .oknx-warn-inline { margin-top:8px;padding:7px 9px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:0.75rem;font-weight:700;line-height:1.35;display:none; }
-        .oknx-actions { display:flex;flex-direction:column;gap:8px;margin-top:14px; }
-        .oknx-btn { padding:9px 13px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-size:0.82rem;font-weight:700;cursor:pointer; }
-        .oknx-btn:hover { background:#f1f5f9; }
-        .oknx-btn-primary { background:#0056b3;border-color:#0056b3;color:#fff; }
-        .oknx-btn-primary:hover { background:#004494; }
-        .oknx-btn-save { background:#15803d;border-color:#15803d;color:#fff; }
-        .oknx-btn-save:hover { background:#166534; }
-        .oknx-btn-doc { background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8; }
-        .oknx-stage { position:relative;flex:1;min-height:0;width:100%;height:100%;background:#000; }
-        .oknx-stage .okn-canvas { display:block;position:absolute;inset:0;width:100%;height:100%; }
-        .oknx-live-actions { position:absolute;top:14px;right:14px;z-index:10;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end; }
-        .oknx-live-actions .oknx-btn { background:rgba(255,255,255,0.94);box-shadow:0 3px 10px rgba(0,0,0,0.2); }
-        .oknx-live-actions .oknx-btn-save { background:#15803d;color:#fff; }
-        @media (max-width: 760px) { .oknx-readouts { grid-template-columns:1fr; } .oknx-readouts .oknx-readout-acuity { grid-column:auto; } .oknx-top h1 { font-size:1.2rem; } }
-      </style>
     `;
 
     this._wireControls();
     this._applyModeDefaults(this._mode, false);
     this._refreshModeUI();
     this._refreshControls();
+    this._updateSessionUI();
   },
 
   _modeConfig() {
@@ -723,6 +717,8 @@ const neuroOknModule = {
 
   _applyModeDefaults(modeKey, refresh = true) {
     const cfg = CLINICAL_MODES[modeKey] || CLINICAL_MODES.infant;
+    this._saved = false;
+    this._saveAttempted = false;
     this._mode = CLINICAL_MODES[modeKey] ? modeKey : 'infant';
     this._cpd = cfg.cpd;
     this._velocity = cfg.vel;
@@ -733,6 +729,7 @@ const neuroOknModule = {
     if (refresh) {
       this._refreshModeUI();
       this._refreshControls();
+      this._updateSessionUI();
     }
   },
 
@@ -766,7 +763,10 @@ const neuroOknModule = {
           if (this._eye === 'OU') this._eye = 'OD';
           this._setAnatomicalDirection(this._anatomicalDir);
         }
+        this._saved = false;
+        this._saveAttempted = false;
         this._refreshControls();
+        this._updateSessionUI();
       });
     }
     if (cpd) {
@@ -774,7 +774,9 @@ const neuroOknModule = {
         this._cpd = clamp(parseFloat(cpd.value), CPD_MIN, CPD_MAX);
         if (this._autoLock) this._velocity = this._effectiveVelocity();
         this._clampVelocityToSafety();
+        this._saved = false;
         this._refreshControls();
+        this._updateSessionUI();
       });
     }
     if (vel) {
@@ -818,7 +820,12 @@ const neuroOknModule = {
       });
     }
     if (outcome) {
-      outcome.addEventListener('change', () => { this._outcome = outcome.value; });
+      outcome.addEventListener('change', () => {
+        this._outcome = outcome.value;
+        this._saved = false;
+        this._saveAttempted = false;
+        this._updateSessionUI();
+      });
     }
 
     const start = document.getElementById('oknx-start-btn');
@@ -833,6 +840,46 @@ const neuroOknModule = {
     if (liveStop) liveStop.addEventListener('click', () => this._stopOKN());
     const liveDocs = document.getElementById('oknx-live-docs');
     if (liveDocs) liveDocs.addEventListener('click', () => this._openDocsModal());
+    const livePause = document.getElementById('oknx-live-pause');
+    if (livePause) livePause.addEventListener('click', () => {
+      if (!this._renderer) return;
+      this._renderer.togglePause();
+      this._updateLiveControls();
+    });
+    const liveDir = document.getElementById('oknx-live-dir');
+    if (liveDir) liveDir.addEventListener('click', () => {
+      if (!this._renderer) return;
+      const idx = DIRECTION_KEYS.indexOf(this._renderer._currentDirKey);
+      const nextKey = DIRECTION_KEYS[(idx + 1) % DIRECTION_KEYS.length];
+      this._renderer.setParams({ direction: nextKey });
+      this._direction = nextKey;
+      this._updateLiveControls();
+    });
+    const cpdMinus = document.getElementById('oknx-live-cpd-minus');
+    if (cpdMinus) cpdMinus.addEventListener('click', () => {
+      if (!this._renderer) return;
+      this._renderer.setParams({ cpd: this._renderer.cpd - 0.5 });
+      this._updateLiveControls();
+    });
+    const cpdPlus = document.getElementById('oknx-live-cpd-plus');
+    if (cpdPlus) cpdPlus.addEventListener('click', () => {
+      if (!this._renderer) return;
+      this._renderer.setParams({ cpd: this._renderer.cpd + 0.5 });
+      this._updateLiveControls();
+    });
+
+    const startExam = document.getElementById('oknx-start-exam-btn');
+    if (startExam) {
+      startExam.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSessionUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
   },
 
   _setAnatomicalDirection(anat) {
@@ -858,8 +905,11 @@ const neuroOknModule = {
           ${p.label}<small>${p.note}</small>
         </button>
       `).join('');
-      presets.style.display = (cfg.presets && cfg.presets.length) ? 'flex' : 'none';
+      presets.hidden = !(cfg.presets && cfg.presets.length);
     }
+
+    const modeSel = document.getElementById('oknx-mode');
+    if (modeSel) modeSel.value = this._mode;
 
     const eyeSel = document.getElementById('oknx-eye');
     if (eyeSel) eyeSel.value = this._eye;
@@ -924,10 +974,10 @@ const neuroOknModule = {
     if (stripeEl) stripeEl.textContent = `${ppd.toFixed(1)} PPD · ${sw.toFixed(2)} px`;
     if (warnEl) {
       if (sw < 2.0) {
-        warnEl.style.display = 'block';
+        warnEl.hidden = false;
         warnEl.textContent = `⚠️ Bề rộng sọc ${sw.toFixed(2)} px < 2 px — hãy tăng khoảng cách lên 1 m hoặc giảm cpd để tránh nhòe/aliasing.`;
       } else {
-        warnEl.style.display = 'none';
+        warnEl.hidden = true;
         warnEl.textContent = '';
       }
     }
@@ -969,14 +1019,14 @@ const neuroOknModule = {
     const stage = document.getElementById('oknx-stage');
     if (!canvas || !hud || !setup || !stage) return;
 
-    setup.style.display = 'none';
-    stage.style.display = 'block';
-    canvas.style.display = 'block';
+    setup.hidden = true;
+    stage.hidden = false;
+    canvas.hidden = false;
 
     const renderer = new WebGLOKNRenderer(canvas, hud);
     if (renderer.disabled) {
-      setup.style.display = 'block';
-      stage.style.display = 'none';
+      setup.hidden = false;
+      stage.hidden = true;
       return;
     }
     renderer.ppi = this._ppi;
@@ -999,6 +1049,7 @@ const neuroOknModule = {
     window.__oknRenderer = renderer;
     renderer.setParams({ cpd: this._cpd, angVel: this._velocity, direction: this._direction });
     renderer.start();
+    this._updateLiveControls();
   },
 
   _stopRenderer() {
@@ -1014,10 +1065,53 @@ const neuroOknModule = {
     const canvas = document.getElementById('okn-canvas');
     const setup = document.getElementById('oknx-setup');
     const stage = document.getElementById('oknx-stage');
-    if (canvas) canvas.style.display = 'none';
-    if (stage) stage.style.display = 'none';
-    if (setup) setup.style.display = 'block';
+    if (canvas) canvas.hidden = true;
+    if (stage) stage.hidden = true;
+    if (setup) setup.hidden = false;
     this._refreshControls();
+    this._updateLiveControls();
+  },
+
+  _updateLiveControls() {
+    const pauseBtn = document.getElementById('oknx-live-pause');
+    if (pauseBtn) {
+      const paused = !!(this._renderer && this._renderer.paused);
+      pauseBtn.textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
+      pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    }
+  },
+
+  _updateSessionUI() {
+    const hasSession = !!window.__currentExam;
+    const banner = document.getElementById('oknx-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const updateSaveBtn = (btn) => {
+      if (!btn) return;
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(btn, state, {
+        idleLabel: btn.id === 'oknx-live-save' ? 'Lưu kết quả' : 'Lưu kết quả OKN vào bệnh án',
+        blockedLabel: btn.id === 'oknx-live-save' ? 'Lưu kết quả' : 'Lưu kết quả OKN vào bệnh án',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    };
+    updateSaveBtn(document.getElementById('oknx-save-btn'));
+    updateSaveBtn(document.getElementById('oknx-live-save'));
+
+    const status = document.getElementById('oknx-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = 'Đã lưu kết quả OKN vào hồ sơ phiên khám.';
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Sẵn sàng lưu OKN — chế độ ${this._modeConfig().short}, mắt ${this._eye}.`;
+      }
+    }
   },
 
   _currentParams() {
@@ -1040,6 +1134,15 @@ const neuroOknModule = {
   },
 
   _saveResult() {
+    if (!window.__currentExam) {
+      this._saved = false;
+      this._saveAttempted = true;
+      this._updateSessionUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả OKN chưa được lưu.', 'warning');
+      }
+      return;
+    }
     if (this._mode === 'asymmetry' && this._eye === 'OU') {
       this._eye = 'OD';
       this._setAnatomicalDirection('TN');
@@ -1064,6 +1167,7 @@ const neuroOknModule = {
     };
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
+        testId: this.id,
         test_type: 'Neuro OKN (Rung giật nhãn cầu quang động)',
         eye: this._eye,
         value,
@@ -1073,6 +1177,9 @@ const neuroOknModule = {
       },
       bubbles: true,
     }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSessionUI();
     if (typeof window.showGlobalToast === 'function') {
       window.showGlobalToast(`Đã lưu OKN: ${acuity.text} · ${ft.toFixed(1)} Hz`, 'success');
     }
@@ -1087,18 +1194,18 @@ const neuroOknModule = {
       this._docsPausedRenderer = true;
     }
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483002;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;';
+    overlay.className = 'oknx-docs-overlay';
     overlay.innerHTML = `
-      <div style="width:min(1200px,96vw);height:92vh;background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,0.35);">
-        <div style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
-          <strong style="font-size:0.95rem;color:#0f172a;">📖 Tài liệu Y khoa &amp; Phác đồ OKN</strong>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <a href="docs/index.html" target="_blank" rel="noopener" style="padding:7px 12px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;color:#475569;font-size:0.8rem;font-weight:700;text-decoration:none;">Docs Hub</a>
-            <a href="docs/okn_clinical_guide.html" target="_blank" rel="noopener" style="padding:7px 12px;border:1px solid #bfdbfe;border-radius:7px;background:#eff6ff;color:#1d4ed8;font-size:0.8rem;font-weight:700;text-decoration:none;">Mở tab riêng</a>
-            <button type="button" class="oknx-btn" style="background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:7px 12px;font-weight:700;cursor:pointer;">Đóng</button>
+      <div class="oknx-docs-box">
+        <div class="oknx-docs-head">
+          <strong class="oknx-docs-title">📖 Tài liệu Y khoa &amp; Phác đồ OKN</strong>
+          <div class="oknx-docs-actions">
+            <a href="docs/index.html" target="_blank" rel="noopener" class="oknx-docs-link">Docs Hub</a>
+            <a href="docs/okn_clinical_guide.html" target="_blank" rel="noopener" class="oknx-docs-link oknx-docs-link--primary">Mở tab riêng</a>
+            <button type="button" class="oknx-btn oknx-docs-close">Đóng</button>
           </div>
         </div>
-        <iframe src="docs/okn_clinical_guide.html" title="Tài liệu Y khoa OKN" style="flex:1;width:100%;border:0;background:#fff;"></iframe>
+        <iframe class="oknx-docs-frame" src="docs/okn_clinical_guide.html" title="Tài liệu Y khoa OKN"></iframe>
       </div>
     `;
     document.body.appendChild(overlay);
@@ -1131,12 +1238,17 @@ const neuroOknModule = {
     this._stopRenderer();
     this._closeDocsModal();
     document.querySelectorAll('.okn-warning-overlay').forEach((el) => el.remove());
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
     const board = document.getElementById('display-board');
     if (board) {
       board.style.padding = this._prevBoardPadding || '';
       board.style.overflow = this._prevBoardOverflow || '';
     }
     this._boardPatched = false;
+    try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
   },
 
   randomize() {},
