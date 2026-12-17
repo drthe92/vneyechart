@@ -9684,6 +9684,144 @@ function readSwExpectations() {
       oknSaved.saved && oknSaved.saveState === 'saved' && oknSaved.bannerHidden,
       `caps=${oknSaved.caps}, type=${oknSaved.testType}, saved=${oknSaved.saved}/${oknSaved.saveState}`);
 
+    // ================================================================
+    // Wave 4.5 — JCC + khoảng cách/dọn chéo
+    // ================================================================
+    const w45Dist = await page.evaluate(() => {
+      const menuIds = [...document.querySelectorAll('#menu-diagnostic .menu-item[data-test]')]
+        .map((el) => el.dataset.test);
+      const groups = window.__TEST_DISTANCE_GROUPS || {};
+      const missing = menuIds.filter((id) => !Object.prototype.hasOwnProperty.call(groups, id));
+      const cal = window.__calibrator;
+      const before = cal.distanceM;
+      const errors = [];
+      const origErr = console.error;
+      console.error = (...args) => { errors.push(args.join(' ')); };
+      let ret;
+      try { ret = window.__applyDistanceGroup('__unregistered_w45_test__'); }
+      catch (e) { ret = 'THREW:' + e.message; }
+      console.error = origErr;
+      return {
+        menuCount: menuIds.length,
+        missing,
+        ret,
+        errors,
+        distanceUnchanged: Math.abs(cal.distanceM - before) < 1e-9,
+        overrides: window.__TEST_DISTANCE_M || {},
+      };
+    });
+    check('Wave 4.5 distance: đủ 27/27 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
+      w45Dist.menuCount === 27 && w45Dist.missing.length === 0 &&
+      w45Dist.overrides['retina-pelli-robson'] === 1 &&
+      w45Dist.overrides['retina-amsler'] === 0.33 &&
+      w45Dist.overrides['accommodation'] === 0.4 &&
+      w45Dist.overrides['retina-ishihara'] === 0.75,
+      `menu=${w45Dist.menuCount}, missing=${JSON.stringify(w45Dist.missing)}, overrides=${JSON.stringify(w45Dist.overrides)}`);
+    check('Wave 4.5 distance: test chưa đăng ký KHÔNG fallback FAR im lặng (báo lỗi, giữ nguyên distanceM)',
+      w45Dist.ret === false && w45Dist.distanceUnchanged &&
+      w45Dist.errors.some((m) => /chưa đăng ký|fallback FAR/.test(m)),
+      `ret=${JSON.stringify(w45Dist.ret)}, unchanged=${w45Dist.distanceUnchanged}, errors=${JSON.stringify(w45Dist.errors.slice(0, 1))}`);
+
+    await page.evaluate(() => {
+      try { sessionStorage.setItem('vision-demo-uncalibrated', '1'); } catch (e) { /* ignore */ }
+      window.__currentExam = null;
+      window.__w45JccCaps = [];
+      if (!window.__w45JccListener) {
+        window.__w45JccListener = true;
+        window.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (d.testId === 'jcc-simulation') window.__w45JccCaps.push(JSON.parse(JSON.stringify(d)));
+        });
+      }
+    });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openTest('jcc-simulation');
+    await page.waitForTimeout(400);
+    const jccW45Open = await page.evaluate(() => {
+      const mod = window.__getTestModule('jcc-simulation');
+      const root = document.getElementById('jcc-root');
+      const btns = [...document.querySelectorAll('#jcc-root button')];
+      const rects = btns.map((b) => b.getBoundingClientRect());
+      const beforeAxis = mod._renderer.baseAxis;
+      const sidebar = document.getElementById('sidebar');
+      sidebar.classList.remove('sidebar-hidden');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      const afterAxis = mod._renderer.baseAxis;
+      sidebar.classList.add('sidebar-hidden');
+      return {
+        customControls: mod.customControls === true,
+        split: !!root && root.classList.contains('vt-shell--split'),
+        inlineStyles: document.querySelectorAll('#display-board [style]').length,
+        eyeBtns: document.querySelectorAll('.jcc-eye-btn').length,
+        minBtn: rects.length ? Math.min(...rects.map((r) => Math.min(r.width, r.height))) : 0,
+        bannerVisible: document.getElementById('jcc-no-session')?.hidden === false,
+        keyBlockedBySidebar: beforeAxis === afterAxis,
+        hasBannerCls: /vt-no-session-banner/.test(document.getElementById('jcc-no-session')?.className || ''),
+      };
+    });
+    check('Wave 4.5 JCC: customControls + Khuôn B token, không inline style, nút ≥44px, OD/OS, banner phiên, chặn phím khi sidebar mở',
+      jccW45Open.customControls && jccW45Open.split && jccW45Open.inlineStyles === 0 &&
+      jccW45Open.eyeBtns === 2 && jccW45Open.minBtn >= 44 &&
+      jccW45Open.bannerVisible && jccW45Open.hasBannerCls && jccW45Open.keyBlockedBySidebar,
+      `custom=${jccW45Open.customControls}, split=${jccW45Open.split}, inline=${jccW45Open.inlineStyles}, ` +
+      `eye=${jccW45Open.eyeBtns}, min=${jccW45Open.minBtn.toFixed(0)}px, banner=${jccW45Open.bannerVisible}, ` +
+      `blocked=${jccW45Open.keyBlockedBySidebar}`);
+
+    const jccW45NoSession = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__w45JccCaps = [];
+      const t0 = (window.__toastLog || []).length;
+      document.getElementById('jcc-save-btn')?.click();
+      const news = (window.__toastLog || []).slice(t0);
+      return {
+        caps: (window.__w45JccCaps || []).length,
+        saved: window.__getTestModule('jcc-simulation')._saved,
+        toast: (document.getElementById('global-toast-container')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        bannerVisible: document.getElementById('jcc-no-session')?.hidden === false,
+        saveState: document.getElementById('jcc-save-btn')?.dataset.saveState || '',
+        status: document.getElementById('jcc-status')?.textContent || '',
+        successToast: news.some((m) => /Đã lưu/.test(m)),
+      };
+    });
+    check('Wave 4.5 JCC: chưa mở phiên → không lưu EMR, banner + trạng thái cảnh báo, nút blocked',
+      jccW45NoSession.caps === 0 && jccW45NoSession.saved === false &&
+      jccW45NoSession.successToast === false && jccW45NoSession.bannerVisible &&
+      jccW45NoSession.saveState === 'blocked' && /Chưa mở phiên khám/.test(jccW45NoSession.status),
+      `caps=${jccW45NoSession.caps}, saved=${jccW45NoSession.saved}, state=${jccW45NoSession.saveState}, ` +
+      `banner=${jccW45NoSession.bannerVisible}, status="${jccW45NoSession.status.slice(0, 70)}"`);
+
+    const jccW45Saved = await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__w45JccCaps = [];
+      document.getElementById('jcc-save-btn')?.click();
+      const midState = document.getElementById('jcc-save-btn')?.dataset.saveState || '';
+      document.querySelector('.jcc-eye-btn[data-eye="OS"]')?.click();
+      document.getElementById('jcc-save-btn')?.click();
+      const caps = (window.__w45JccCaps || []).slice();
+      return {
+        caps,
+        midState,
+        count: caps.length,
+        odEye: caps[0]?.eye_tested || '',
+        osEye: caps[1]?.eye_tested || '',
+        odMetric: caps[0]?.clinical_metrics?.['Mắt'] || '',
+        osMetric: caps[1]?.clinical_metrics?.['Mắt'] || '',
+        testType: caps[1]?.test_type || '',
+        saved: window.__getTestModule('jcc-simulation')._saved,
+        saveState: document.getElementById('jcc-save-btn')?.dataset.saveState || '',
+        bannerHidden: document.getElementById('jcc-no-session')?.hidden === true,
+      };
+    });
+    check('Wave 4.5 JCC: có phiên → lưu EMR OD rồi OS (eye_tested + clinical_metrics Mắt), nút "Đã lưu ✓"',
+      jccW45Saved.count === 2 && jccW45Saved.midState === 'saved' &&
+      jccW45Saved.odEye === 'OD' && jccW45Saved.osEye === 'OS' &&
+      jccW45Saved.odMetric === 'OD' && jccW45Saved.osMetric === 'OS' &&
+      /JCC/.test(jccW45Saved.testType) && jccW45Saved.saved &&
+      jccW45Saved.saveState === 'saved' && jccW45Saved.bannerHidden,
+      `caps=${jccW45Saved.count}, eyes=${jccW45Saved.odEye}/${jccW45Saved.osEye}, ` +
+      `metrics=${jccW45Saved.odMetric}/${jccW45Saved.osMetric}, type=${jccW45Saved.testType}, ` +
+      `state=${jccW45Saved.midState}/${jccW45Saved.saveState}`);
+
     await page.evaluate(() => {
       localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
       if (window.SettingsStore) window.SettingsStore.set('vision-therapy-cc-pxpermm', '3.78');

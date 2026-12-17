@@ -80,38 +80,67 @@ function loadTest(testId, steps) {
   // đánh dấu "chưa hiệu chỉnh" trên báo cáo) nhưng chỉ lần đầu.
   let isDemoUncalibrated = false;
   try { isDemoUncalibrated = sessionStorage.getItem('vision-demo-uncalibrated') === '1'; } catch (e) { /* ignore */ }
-  if (!isDemoUncalibrated &&
-      typeof window.isCalibrationValid === 'function' &&
-      TEST_DISTANCE_GROUPS[testId] &&
-      !window.isCalibrationValid()) {
-    const msg = 'Bài test ' + (testId || '') + ' cần hiệu chuẩn màn hình (thẻ tín dụng) để cho kết quả đo chính xác.\n\n'
-      + 'Vui lòng đặt thẻ tín dụng/CCCD lên màn hình và hiệu chỉnh kích thước. Quá trình chỉ mất ~30 giây.';
-    if (typeof window.showGlobalConfirm === 'function') {
-      // Đánh dấu đã có cổng hiệu chuẩn mềm → popup chào mừng lúc boot không
-      // mở chồng thêm một dialog thứ hai (tránh 2 overlay chặn click nhau).
-      window.__calibrationGateShown = true;
-      window.showGlobalConfirm(msg, {
-        title: 'Bắt buộc hiệu chuẩn trước khi đo',
-        confirmText: '▶ Hiệu chỉnh ngay',
-        cancelText: '⏭ Xem demo (bỏ qua trong phiên này)',
-        type: 'warning',
-        onConfirm: () => {
-          // Sau khi lưu hiệu chuẩn, mở lại ĐÚNG bài test vừa chọn.
-          // Trước đây loadTest() return sớm nên state.currentTest vẫn là bài
-          // cũ → người dùng phải bấm lại menu lần nữa.
-          window.__afterCalibration = () => loadTest(testId, steps);
-          if (window.__ccCal) window.__ccCal.showModal();
-        },
-        onCancel: () => {
-          // Cho xem demo: gắn cờ để báo cáo đánh dấu "chưa hiệu chỉnh"
-          try { sessionStorage.setItem('vision-demo-uncalibrated', '1'); } catch (e) { /* ignore */ }
-          loadTest(testId, steps);
-        }
-      });
-    } else {
-      alert('Bắt buộc hiệu chuẩn màn hình trước khi đo.');
+  const calibrated = typeof window.isCalibrationValid === 'function' ? window.isCalibrationValid() : true;
+  const testRegistered = Object.prototype.hasOwnProperty.call(TEST_DISTANCE_GROUPS, testId);
+  const noCalibrationGate = CALIBRATION_NO_GATE_IDS.has(testId);
+  if (testRegistered && !noCalibrationGate && !calibrated) {
+    // Cổng cứng: Amsler/Pelli-Robson bắt buộc hiệu chuẩn, không có
+    // đường "Xem demo" (kích thước vật lý sai sẽ làm kết quả vô nghĩa).
+    if (CALIBRATION_HARD_GATE_IDS.has(testId)) {
+      const locked = TEST_DISTANCE_M[testId];
+      const msg = 'Bài test ' + (testId || '') + ' bắt buộc hiệu chuẩn màn hình (thẻ tín dụng/CCCD)'
+        + (locked ? ' vì cự ly khóa ' + locked + ' m.' : '.')
+        + '\n\nVui lòng hiệu chỉnh kích thước trước khi đo. Quá trình chỉ mất ~30 giây.';
+      if (typeof window.showGlobalConfirm === 'function') {
+        window.__calibrationGateShown = true;
+        window.showGlobalConfirm(msg, {
+          title: 'Bắt buộc hiệu chuẩn trước khi đo',
+          confirmText: '▶ Hiệu chỉnh ngay',
+          cancelText: '↩ Quay lại',
+          type: 'warning',
+          onConfirm: () => {
+            window.__afterCalibration = () => loadTest(testId, steps);
+            if (window.__ccCal) window.__ccCal.showModal();
+          }
+        });
+      } else {
+        alert('Bắt buộc hiệu chuẩn màn hình trước khi đo bài ' + (testId || '') + '.');
+      }
+      return; // gate cứng: không cho vào test khi chưa hiệu chuẩn
     }
-    return; // chặn lần đầu, chờ user chọn
+    // Cổng mềm (vd Ishihara khóa 0.75 m): vẫn cho xem demo một lần trong phiên.
+    if (!isDemoUncalibrated) {
+      const locked = TEST_DISTANCE_M[testId];
+      const msg = 'Bài test ' + (testId || '') + ' cần hiệu chuẩn màn hình (thẻ tín dụng) để cho kết quả đo chính xác.'
+        + (locked ? '\nCự ly khóa của bài: ' + locked + ' m.' : '')
+        + '\n\nVui lòng đặt thẻ tín dụng/CCCD lên màn hình và hiệu chỉnh kích thước. Quá trình chỉ mất ~30 giây.';
+      if (typeof window.showGlobalConfirm === 'function') {
+        // Đánh dấu đã có cổng hiệu chuẩn mềm → popup chào mừng lúc boot không
+        // mở chồng thêm một dialog thứ hai (tránh 2 overlay chặn click nhau).
+        window.__calibrationGateShown = true;
+        window.showGlobalConfirm(msg, {
+          title: 'Bắt buộc hiệu chuẩn trước khi đo',
+          confirmText: '▶ Hiệu chỉnh ngay',
+          cancelText: '⏭ Xem demo (bỏ qua trong phiên này)',
+          type: 'warning',
+          onConfirm: () => {
+            // Sau khi lưu hiệu chuẩn, mở lại ĐÚNG bài test vừa chọn.
+            // Trước đây loadTest() return sớm nên state.currentTest vẫn là bài
+            // cũ → người dùng phải bấm lại menu lần nữa.
+            window.__afterCalibration = () => loadTest(testId, steps);
+            if (window.__ccCal) window.__ccCal.showModal();
+          },
+          onCancel: () => {
+            // Cho xem demo: gắn cờ để báo cáo đánh dấu "chưa hiệu chuẩn"
+            try { sessionStorage.setItem('vision-demo-uncalibrated', '1'); } catch (e) { /* ignore */ }
+            loadTest(testId, steps);
+          }
+        });
+      } else {
+        alert('Bắt buộc hiệu chuẩn màn hình trước khi đo.');
+      }
+      return; // chặn lần đầu, chờ user chọn
+    }
   }
 
   // Cleanup previous module (e.g., OKN render loop)
@@ -238,9 +267,10 @@ window.__comboResults = {};
  * Ánh xạ nhóm khoảng cách theo ID bài test (Map thay vì Prefix).
  * - FAR : bài đo Nhìn Xa   → áp window.__calibrator.distanceFarM
  * - NEAR: bài đo Nhìn Gần  → áp window.__calibrator.distanceNearM
- * Bài test không có trong map → fallback nhóm FAR mặc định.
+ * Đăng ký ĐỦ 27/27 test trong menu (kèm alias cũ). KHÔNG còn fallback FAR
+ * im lặng: testId không đăng ký sẽ báo lỗi rõ và từ chối áp khoảng cách.
  */
-const TEST_DISTANCE_GROUPS = {
+const TEST_DISTANCE_GROUPS = Object.freeze({
   // ----- Nhìn Xa -----
   'far-vision-etdrs': 'FAR',
   'far-vision-snellen': 'FAR',
@@ -258,10 +288,11 @@ const TEST_DISTANCE_GROUPS = {
   'astigmatism': 'FAR',
   'jcc-simulation': 'FAR',
   'maddox-grid': 'FAR',
+  'binocular': 'FAR',
   // ----- Nhìn Gần -----
   'near-vision-logmar': 'NEAR',
-  'near-vision-npoint': 'NEAR',
   'near-vision-lea': 'NEAR',
+  'near-vision-npoint': 'NEAR',
   'near-vision-auto-near-va': 'NEAR',
   'neuro-okn': 'NEAR',
   'binocular-auto-stereo-random-dot': 'NEAR',
@@ -280,27 +311,48 @@ const TEST_DISTANCE_GROUPS = {
   'dynamic-vergence': 'NEAR',
   // Điều tiết & Flipper đo ở cự ly gần (NPA/Tiêu bản nhìn gần ~40 cm).
   'accommodation': 'NEAR',
-};
+  // Võng mạc: Amsler/Pelli-Robson/Ishihara có override cự ly khóa bên dưới.
+  'retina-amsler': 'NEAR',
+  'retina-ishihara': 'NEAR',
+  'retina-pelli-robson': 'NEAR',
+  // Nhi khoa: Định thị & Hiding Heidi chỉ hiện chip khoảng cách, không gate.
+  'dynamic-fixation': 'NEAR',
+  'hiding-heidi': 'NEAR',
+});
 
 /**
- * Cự ly riêng của một số bài không dùng 2 preset chung (Xa 4m / Gần 0.4m).
- * Tra SAU khi xác định nhóm; chỉ đổi distanceM đang active cho bài đó, không
- * sửa preset chung nên không ảnh hưởng bài khác.
- * - Ishihara chuẩn đọc ở 75cm theo hướng dẫn test.
+ * Cự ly khóa cứng của một số bài không dùng 2 preset chung (Xa 4m / Gần 0.4m).
+ * Tra TRƯỚC nhóm; chỉ đổi distanceM đang active cho bài đó, không sửa preset
+ * chung nên không ảnh hưởng bài khác. Object.freeze để không bị ghi đè.
  * - Pelli-Robson: chữ 49 mm tại cự ly khóa 1 m.
  * - Amsler: lưới vật lý 100 mm tại cự ly khóa 0.33 m.
+ * - Điều tiết: tiêu bản nhìn gần 40 cm (0.4 m).
+ * - Ishihara: chuẩn đọc ở 75 cm (0.75 m) theo hướng dẫn test.
  */
-const TEST_DISTANCE_M = {
-  'retina-ishihara': 0.75,
+const TEST_DISTANCE_M = Object.freeze({
   'retina-pelli-robson': 1,
   'retina-amsler': 0.33,
-};
+  'accommodation': 0.4,
+  'retina-ishihara': 0.75,
+});
+
+/** Cổng hiệu chuẩn cứng — bắt buộc, không cho "Xem demo". */
+const CALIBRATION_HARD_GATE_IDS = new Set([
+  'retina-amsler',
+  'retina-pelli-robson',
+]);
+
+/** Chỉ hiện chip khoảng cách, không mở cổng hiệu chuẩn. */
+const CALIBRATION_NO_GATE_IDS = new Set([
+  'dynamic-fixation',
+  'hiding-heidi',
+]);
 
 /**
- * Các bài test CÓ ĐỌC biến khoảng cách (window.__calibrator.distanceM) →
- * đủ điều kiện hiển thị chip "Đo tại: X m". Bài nào không dùng khoảng cách
- * (vd maddox-grid chỉ dùng pxPerMm) sẽ KHÔNG hiển thị chip. Gồm cả bài FAR
- * lẫn bài NEAR đọc distanceM (dynamic-vergence).
+ * Các bài test CÓ ĐỌC biến khoảng cách (window.__calibrator.distanceM) hoặc
+ * cần ghi nhận đúng cự ly đã đo → hiển thị chip "Đo tại: X m".
+ * Bài không dùng khoảng cách (astigmatism/jcc/maddox/binocular) sẽ KHÔNG hiện chip.
+ * Dynamic Fixation & Hiding Heidi: chỉ chip (không gate hiệu chuẩn).
  */
 const DISTANCE_INDICATOR_IDS = new Set([
   'far-vision-etdrs',
@@ -309,11 +361,15 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'far-vision-lea',
   'far-vision-landolt',
   'far-vision-tumbling-e',
-  'far-vision-auto-bcva-crowding',
-  'far-vision-auto-distance-va',
   'far-vision-numbers',
   'far-vision-auckland',
   'far-vision-hotv',
+  'far-vision-auto-bcva-crowding',
+  'far-vision-auto-distance-va',
+  'near-vision-logmar',
+  'near-vision-lea',
+  'near-vision-npoint',
+  'near-vision-auto-near-va',
   'retina-auto-contrast-e',
   'neuro-duochrome',
   'schober-heterophoria',
@@ -326,29 +382,56 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'retina-ishihara',
   'retina-pelli-robson',
   'retina-amsler',
+  'retina-hrr',
   'neuro-red-desat',
+  'neuro-okn',
   'color-vision-d15',
+  'accommodation',
+  'dynamic-fixation',
+  'hiding-heidi',
 ]);
+
+/**
+ * Cự ly mục tiêu của bài test: override khóa cứng nếu có, ngược lại theo
+ * preset nhóm FAR/NEAR. Trả null nếu testId chưa đăng ký.
+ * @param {string} testId
+ * @returns {number|null}
+ */
+function getExpectedDistanceForTest(testId) {
+  if (!Object.prototype.hasOwnProperty.call(TEST_DISTANCE_GROUPS, testId)) return null;
+  if (Object.prototype.hasOwnProperty.call(TEST_DISTANCE_M, testId)) {
+    return TEST_DISTANCE_M[testId];
+  }
+  const cal = window.__calibrator;
+  if (!cal) return null;
+  const group = TEST_DISTANCE_GROUPS[testId];
+  if (group === 'NEAR') return parseFloat(cal.distanceNearM) || 0.4;
+  return parseFloat(cal.distanceFarM) || 4;
+}
 
 /**
  * Áp dụng khoảng cách khám đúng nhóm của bài test (Nhìn Xa / Nhìn Gần).
  * Giá trị được lấy từ window.__calibrator.distanceFarM / distanceNearM
  * (2 cấu hình độc lập, lưu vĩnh viễn trong localStorage).
+ * Test chưa đăng ký → KHÔNG fallback FAR im lặng: log lỗi + trả false.
  * @param {string} testId
  * @returns {boolean} true nếu đã đổi khoảng cách active
  */
 function applyDistanceGroup(testId) {
-  if (!testId) return;
+  if (!testId) return false;
   const cal = window.__calibrator;
-  if (!cal) return;
+  if (!cal) return false;
 
-  // Đọc nhóm từ Map ID; không có trong map → nhóm FAR mặc định
-  const group = TEST_DISTANCE_GROUPS[testId] || 'FAR';
+  if (!Object.prototype.hasOwnProperty.call(TEST_DISTANCE_GROUPS, testId)) {
+    console.error(`[Main] Test "${testId}" chưa đăng ký trong TEST_DISTANCE_GROUPS — từ chối fallback FAR.`);
+    return false;
+  }
+  const group = TEST_DISTANCE_GROUPS[testId];
 
   let changed = false;
 
-  // Cự ly riêng theo từng bài (vd Ishihara 0.75m): áp thẳng distanceM đang
-  // active, KHÔNG đổi preset chung 0.4m/4m nên không ảnh hưởng bài khác.
+  // Cự ly khóa cứng theo từng bài (Pelli 1m / Amsler 0.33m / Điều tiết 0.4m /
+  // Ishihara 0.75m): áp thẳng distanceM, KHÔNG đổi preset chung 0.4m/4m.
   const overrideM = TEST_DISTANCE_M[testId];
   if (overrideM > 0) {
     if (Math.abs(cal.distanceM - overrideM) > 0.001) {
@@ -897,7 +980,6 @@ function updateDistanceIndicator() {
       chip = document.createElement('div');
       chip.id = 'distance-indicator';
       chip.setAttribute('role', 'button');
-      chip.setAttribute('title', 'Bấm để mở cài đặt khoảng cách');
       chip.addEventListener('click', () => {
         if (window.__calibrator && typeof window.__calibrator.showModal === 'function') {
           window.__calibrator.showModal();
@@ -905,7 +987,16 @@ function updateDistanceIndicator() {
       });
       document.body.appendChild(chip);
     }
-    chip.textContent = `Đo tại: ${distanceM} m`;
+    const expectedM = getExpectedDistanceForTest(testId);
+    const mismatch = expectedM !== null && Math.abs(distanceM - expectedM) > 0.001;
+    chip.textContent = mismatch
+      ? `Đo tại: ${distanceM} m ⚠️ lệch preset (${expectedM} m)`
+      : `Đo tại: ${distanceM} m`;
+    chip.dataset.presetMismatch = mismatch ? 'true' : 'false';
+    chip.classList.toggle('is-preset-mismatch', mismatch);
+    chip.setAttribute('title', mismatch
+      ? `Khoảng cách đang áp dụng ${distanceM} m lệch mốc ${expectedM} m — bấm để chỉnh`
+      : 'Bấm để mở cài đặt khoảng cách');
     chip.style.display = 'block';
   } else if (chip) {
     chip.style.display = 'none';
@@ -1354,6 +1445,9 @@ function init() {
   // Cho module (vd ETDRS resize) đi qua cùng cơ chế khoảng cách như mọi đường vào.
   window.__applyDistanceGroup = applyDistanceGroup;
   window.updateDistanceIndicator = updateDistanceIndicator;
+  window.__TEST_DISTANCE_GROUPS = TEST_DISTANCE_GROUPS;
+  window.__TEST_DISTANCE_M = TEST_DISTANCE_M;
+  window.__getExpectedDistanceForTest = getExpectedDistanceForTest;
 
   // B8 phần 7: deps tiêm từ closure main.js — getter cho universalInput vì
   // setupSidebar() chạy TRƯỚC setupInput() (lúc đó universalInput còn null).

@@ -20,15 +20,12 @@
     // Global calibrated colors (default: soft Red and Cyan for anaglyph)
     window.__anaglyphColors = { red: '#FF4D4D', cyan: '#4DFFFF' };
 
-    // Available test names for manual entry datalist
+    // Available test names for manual entry datalist (đồng bộ 27 test hiện hành
+    // + tên test_type thực tế + vài tên cũ để báo cáo/EMR cũ vẫn gợi ý đúng).
     const TEST_NAMES_LIST = [
-        'Schober Heterophoria',
-        'Dynamic Fusional Vergence',
-        'Dynamic Fixation Stability',
-        'Preferential Looking Heidi',
-        'LogMAR Distance VA',
         'ETDRS Distance VA',
         'Snellen Chart',
+        'LogMAR Distance VA',
         'Number Chart',
         'Landolt C',
         'HOTV Letters',
@@ -38,21 +35,40 @@
         'Lea Symbols Heart',
         'Lea Symbols House',
         'Lea Symbols Square',
-        'Ishihara Color Test',
-        'HRR Color Vision (Screening)',
-        'Pelli-Robson Contrast',
-        'Duochrome Test',
-        'JCC (Jackson Cross Cylinder)',
-        'Astigmatism (JCC Simulation)',
-        'Worth 4 Dot',
-        'Crosstalk 3D',
-        'Red Desaturation',
-        'Retina Amsler',
-        'Neuro OKN',
         'Near LogMAR',
         'Near Lea Symbols',
         'Near N-Point',
-        'Auckland LogMAR'
+        'Auckland LogMAR',
+        'Auto Distance VA',
+        'Auto Near VA',
+        'Auto BCVA (Crowding Eval)',
+        'Auto Contrast E',
+        'Auto Stereo Random Dot',
+        'Astigmatism Dial (Rule of 30)',
+        'JCC (Jackson Cross Cylinder)',
+        'Astigmatism (JCC Simulation)',
+        'Worth 4 Dot',
+        'Accommodation & Flipper ±2.00D',
+        'Duochrome (Red-Green)',
+        'Ishihara Color Test',
+        'HRR Color Vision (Screening)',
+        'Farnsworth D-15',
+        'Pelli-Robson Contrast',
+        'Retina Pelli-Robson',
+        'Retina Amsler',
+        'Amsler Grid (Macular Mapping)',
+        'Red Desaturation (Bão hoà màu đỏ)',
+        'Neuro OKN',
+        'Neuro OKN (Rung giật nhãn cầu quang động)',
+        'Schober Heterophoria',
+        'Schober_Heterophoria',
+        'Dynamic Fusional Vergence',
+        'Dynamic Fusional Vergence Manual',
+        'Dynamic Fixation Stability',
+        'Preferential_Looking_Heidi',
+        'Preferential Looking Heidi',
+        'Maddox Grid',
+        'Crosstalk 3D'
     ];
 
     // Manual Entry Modal elements reference
@@ -625,38 +641,25 @@
     /**
      * Global function to refresh all active test views with new anaglyph colors.
      * Called after saveClinicSettings() updates window.__anaglyphColors.
+     * Chỉ gọi hook thật của module đang có (không còn tham chiếu biến toàn
+     * cục cũ không tồn tại).
      */
     window.refreshTestViews = function() {
-        // Schober Test: check if canvas is visible on DOM
-        const schoberCanvas = document.getElementById('schober-canvas');
-        if (schoberCanvas && schoberCanvas.offsetParent !== null && typeof SchoberTestRender === 'function') {
-            SchoberTestRender();
-        }
-
-        // Worth 4 Dot: check if SVG container is visible
-        const worthSvg = document.querySelector('.worth4dot-svg');
-        if (worthSvg && typeof Worth4DotRender === 'function') {
-            Worth4DotRender();
-        }
-
-        // Stereo random-dot: đã gộp về engine Auto Stereo (menu chỉ còn 1 mục);
-        // engine đó vẽ kênh đỏ/xanh cố định, không đọc __anaglyphColors.
-        // (Khối refresh Stereo Anaglyph cũ đã bỏ cùng module stereo_anaglyph.js.)
-
         // Dynamic Vergence: cập nhật màu 2 lớp anaglyph theo cài đặt mới.
-        const dvSidebar = document.getElementById('dv-sidebar');
-        if (dvSidebar) {
-            const dvMod = (typeof window.__getTestModule === 'function')
-                ? window.__getTestModule('dynamic-vergence') : null;
-            if (dvMod && typeof dvMod.refreshColors === 'function') {
-                dvMod.refreshColors();
-            }
+        const dvMod = (typeof window.__getTestModule === 'function')
+            ? window.__getTestModule('dynamic-vergence') : null;
+        if (dvMod && typeof dvMod.refreshColors === 'function') {
+            dvMod.refreshColors();
         }
 
-        // Dynamic Fixation: check if fixation container exists
-        const dfContainer = document.getElementById('dynamic-fixation-container');
-        if (dfContainer && dfContainer.offsetParent !== null && typeof DynamicFixationRefresh === 'function') {
-            DynamicFixationRefresh();
+        // Module đang mở có hook refreshColors riêng → dùng luôn.
+        const state = window.__state;
+        const currentId = state && state.currentTest;
+        if (currentId && currentId !== 'dynamic-vergence' && typeof window.__getTestModule === 'function') {
+            const mod = window.__getTestModule(currentId);
+            if (mod && typeof mod.refreshColors === 'function') {
+                mod.refreshColors();
+            }
         }
     };
 
@@ -825,18 +828,10 @@
         }
     }
 
-    // Try to auto-detect current module and trigger its internal save
+    // Try to auto-detect current module and trigger its internal save.
+    // Chỉ gọi hook thật (module registry); đã xóa các nhánh chết trỏ tới
+    // biến toàn cục cũ không tồn tại.
     function tryAutoDetectAndSave() {
-        // Check for Schober test canvas
-        const schoberCanvas = document.getElementById('schober-canvas');
-        if (schoberCanvas && schoberCanvas.offsetParent !== null) {
-            // Trigger SchoberTest save if available
-            if (window.SchoberTest && window.SchoberTest.prototype?.saveResults) {
-                window.SchoberTest.prototype.saveResults.call(window.SchoberInstance);
-                return true;
-            }
-        }
-
         // Check for Dynamic Vergence (module thật: #dv-sidebar + saveResults)
         const dvSidebar = document.getElementById('dv-sidebar');
         if (dvSidebar && dvSidebar.isConnected) {
@@ -847,12 +842,13 @@
             }
         }
 
-        // Check for Dynamic Fixation
-        const dfContainer = document.getElementById('dynamic-fixation-container');
-        if (dfContainer && dfContainer.offsetParent !== null) {
-            if (window.DynamicFixation && window.DynamicFixation.prototype?.saveResults) {
-                window.DynamicFixation.prototype.saveResults.call(window.DynamicFixationInstance);
-                return true;
+        // Fallback: module đang active có saveResults() (vd JCC).
+        const state = window.__state;
+        const currentId = state && state.currentTest;
+        if (currentId && typeof window.__getTestModule === 'function') {
+            const mod = window.__getTestModule(currentId);
+            if (mod && typeof mod.saveResults === 'function') {
+                return mod.saveResults() === true;
             }
         }
 

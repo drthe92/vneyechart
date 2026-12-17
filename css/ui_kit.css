@@ -5152,3 +5152,172 @@
     min-width: 44px;
   }
 }
+
+/* ============================================================
+   ĐỢT 4.5 — JCC (Trụ chéo Jackson)
+   Khuôn B: stage quang học + sidepanel điều khiển; chỉ token --vt-*,
+   mọi nút ≥ 44×44 px, không inline style.
+   ============================================================ */
+.jcc-shell {
+  overflow: hidden;
+}
+
+.jcc-stage {
+  background: var(--vt-surface, #ffffff);
+  overflow: hidden;
+}
+
+.jcc-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.jcc-panel {
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.jcc-title {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.jcc-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.jcc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.jcc-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+}
+
+.jcc-metric__label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.jcc-metric__value {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+.jcc-eye-wrap,
+.jcc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jcc-group__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--vt-text-soft, #475569);
+}
+
+.jcc-eye > button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.jcc-eye > button.is-active,
+.jcc-eye > button[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.jcc-control-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.jcc-control-row .vt-btn {
+  min-height: 44px;
+  min-width: 44px;
+  flex: 1 1 auto;
+}
+
+.jcc-axis-btn--plus {
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary, #2563eb);
+}
+
+.jcc-axis-btn--minus {
+  border-color: var(--vt-danger, #dc2626);
+  color: var(--vt-danger, #dc2626);
+}
+
+.jcc-value {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--vt-text-muted, #64748b);
+  white-space: nowrap;
+}
+
+.jcc-flip-btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.jcc-banner {
+  width: 100%;
+}
+
+.jcc-status {
+  margin: 0;
+  min-height: 1.1em;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.jcc-status[data-tone="warning"] {
+  padding: 6px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+.jcc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.jcc-actions .vt-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  .jcc-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .jcc-actions > .vt-btn {
+    width: 100%;
+  }
+}

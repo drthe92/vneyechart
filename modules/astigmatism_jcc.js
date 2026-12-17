@@ -9,6 +9,8 @@
  * - Bàn phím: [1] / [2] để lật kính, [Left] / [Right] xoay trục, [Up] / [Down] tăng/giảm công suất.
  */
 
+import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+
 class JCCRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -22,6 +24,9 @@ class JCCRenderer {
     this.isOption2 = false; // Trạng thái lật kính (1 hoặc 2)
     this.blurPower = 2.0; // Biên độ nhòe (tương đương công suất JCC)
     this.optotypeSize = 150; // Kích thước thị tiêu mô phỏng
+    // Callback sang module vỏ (cập nhật HUD/session, đánh dấu thay đổi).
+    this.onStateChange = null;
+    this.onUserChange = null;
 
     if (!this.gl) {
       // FALLBACK CANVAS 2D — Kiosk/Android Box tắt WebGL vẫn phải mô phỏng JCC.
@@ -328,87 +333,70 @@ class JCCRenderer {
     this._updateHUD();
   }
 
-  _updateHUD() {
-    const hud = document.getElementById('jcc-hud');
-    if (hud) {
-      hud.innerHTML = `
-        <div style="font-size: 20px; font-weight: bold; color: ${this.isOption2 ? '#dc3545' : '#0056b3'}">
-          Lựa chọn: ${this.isOption2 ? '2' : '1'}
-        </div>
-
-        <!-- Cụm điều khiển Công suất -->
-        <div style="font-size: 14px; color: #333; margin-top: 10px; display: flex; align-items: center; gap: 8px;">
-          Công suất mô phỏng: <strong>${this.blurPower.toFixed(1)}</strong>
-          <button id="jcc-btn-power-minus" style="padding: 2px 10px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px;">-</button>
-          <button id="jcc-btn-power-plus" style="padding: 2px 10px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px;">+</button>
-        </div>
-
-        <!-- Cụm điều khiển Trục (Color-Coded cho chuẩn Trụ Âm) -->
-        <div style="font-size: 14px; margin-top: 10px; display: flex; align-items: center; gap: 8px;">
-          Trục cơ sở: <strong style="font-size: 16px;">${this.baseAxis}°</strong>
-        </div>
-        <div style="display: flex; gap: 6px; margin-top: 6px;">
-          <!-- Nút Xoay Lựa chọn 1 (Màu Xanh) -->
-          <button id="jcc-btn-axis-plus" style="padding: 4px 8px; cursor: pointer; border: 2px solid #0056b3; color: #0056b3; border-radius: 4px; background: #f0f7ff; font-weight: bold;" title="Bệnh nhân chọn 1 -> Xoay theo Lựa chọn 1">
-            +5° ↺ (Chọn 1)
-          </button>
-          <!-- Nút Xoay Lựa chọn 2 (Màu Đỏ) -->
-          <button id="jcc-btn-axis-minus" style="padding: 4px 8px; cursor: pointer; border: 2px solid #dc3545; color: #dc3545; border-radius: 4px; background: #fff0f0; font-weight: bold;" title="Bệnh nhân chọn 2 -> Xoay theo Lựa chọn 2">
-            -5° ↻ (Chọn 2)
-          </button>
-        </div>
-
-        <div style="margin-top: 12px;">
-          <button id="jcc-btn-flip" style="width: 100%; padding: 8px 12px; cursor: pointer; background: #333; color: #fff; border: none; border-radius: 4px; font-weight: bold;">
-            Lật Kính (1 / 2)
-          </button>
-        </div>
-      `;
-
-      // 2. Gắn sự kiện chống lan truyền (stopPropagation) cho các nút
-      document.getElementById('jcc-btn-flip').onclick = (e) => {
-        e.stopPropagation();
-        this.isOption2 = !this.isOption2;
-        requestAnimationFrame(() => this.renderFrame());
-      };
-
-      document.getElementById('jcc-btn-axis-minus').onclick = (e) => {
-        e.stopPropagation();
-        this.baseAxis = (this.baseAxis - 5 + 180) % 180;
-        requestAnimationFrame(() => this.renderFrame());
-      };
-
-      document.getElementById('jcc-btn-axis-plus').onclick = (e) => {
-        e.stopPropagation();
-        this.baseAxis = (this.baseAxis + 5) % 180;
-        requestAnimationFrame(() => this.renderFrame());
-      };
-
-      // 3. Logic điều khiển Công suất mới
-      document.getElementById('jcc-btn-power-minus').onclick = (e) => {
-        e.stopPropagation();
-        this.blurPower = Math.max(0.0, this.blurPower - 0.5);
-        requestAnimationFrame(() => this.renderFrame());
-      };
-
-      document.getElementById('jcc-btn-power-plus').onclick = (e) => {
-        e.stopPropagation();
-        this.blurPower = Math.min(10.0, this.blurPower + 0.5);
-        requestAnimationFrame(() => this.renderFrame());
-      };
+  /** Báo cho module biết người dùng vừa đổi thông số (cần reset trạng thái đã lưu). */
+  _notifyUserChange() {
+    if (typeof this.onUserChange === 'function') {
+      try { this.onUserChange(); } catch (e) { /* ignore */ }
     }
+  }
+
+  /** Báo cho module cập nhật trạng thái HUD/banner/nút lưu. */
+  _notifyStateChange() {
+    if (typeof this.onStateChange === 'function') {
+      try { this.onStateChange(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  /** Có modal/dialog/sidebar đang mở chặn phím tắt bài test không? */
+  _isKeyBlocked() {
+    try {
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar && !sidebar.classList.contains('sidebar-hidden')) return true;
+      const overlays = document.querySelectorAll(
+        '.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .vt-dialog-overlay, .okn-warning-overlay, .custom-modal'
+      );
+      for (const el of overlays) {
+        const cs = window.getComputedStyle(el);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' &&
+            el.getBoundingClientRect().width > 0) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  _updateHUD() {
+    const optionEl = document.getElementById('jcc-option-value');
+    if (optionEl) optionEl.textContent = this.isOption2 ? '2' : '1';
+    const powerEl = document.getElementById('jcc-power-value');
+    if (powerEl) powerEl.textContent = this.blurPower.toFixed(1);
+    const axisEl = document.getElementById('jcc-axis-value');
+    if (axisEl) axisEl.textContent = `${this.baseAxis}°`;
+    const root = document.getElementById('jcc-root');
+    if (root) root.dataset.option = this.isOption2 ? '2' : '1';
+    const flipBtn = document.getElementById('jcc-btn-flip');
+    if (flipBtn) flipBtn.setAttribute('aria-pressed', this.isOption2 ? 'true' : 'false');
+    this._notifyStateChange();
   }
 
   _onCanvasClick() {
     this.isOption2 = !this.isOption2;
+    this._notifyUserChange();
     requestAnimationFrame(() => this.renderFrame());
   }
 
   _onKeydown(e) {
-    if (e.target.tagName === 'INPUT') return;
+    // Chặn phím khi sidebar/modal đang mở (tránh đổi kính sau lưng menu).
+    if (this._isKeyBlocked()) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
 
     let updated = false;
     switch (e.key) {
+      case 'Escape':
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        document.dispatchEvent(new CustomEvent('app:back'));
+        return;
       case '1':
         this.isOption2 = false;
         updated = true;
@@ -437,6 +425,8 @@ class JCCRenderer {
 
     if (updated) {
       e.preventDefault();
+      e.stopImmediatePropagation();
+      this._notifyUserChange();
       requestAnimationFrame(() => this.renderFrame());
     }
   }
@@ -444,9 +434,14 @@ class JCCRenderer {
 
 const jccModule = {
   id: 'jcc-simulation',
-  label: 'Mô phỏng JCC (WebGL)',
+  label: 'Mô phỏng JCC (Trụ chéo Jackson)',
+  customControls: true,
   steps: ['jcc'],
   _renderer: null,
+  _selectedEye: 'OD',
+  _saved: false,
+  _saveAttempted: false,
+  _sessionStartedHandler: null,
 
   render(idx) {
     const board = document.getElementById('display-board');
@@ -456,23 +451,260 @@ const jccModule = {
     if (this._renderer) {
       this.cleanup();
     }
+    try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
+
+    this._saved = false;
+    this._saveAttempted = false;
+    if (this._selectedEye !== 'OD' && this._selectedEye !== 'OS') this._selectedEye = 'OD';
 
     board.innerHTML = `
-      <div style="position: relative; width: 100%; height: 100%; background: #fff;">
-        <canvas id="jcc-canvas" style="width: 100%; height: 100%; display: block; cursor: pointer;" title="Click để lật kính"></canvas>
-        <div id="jcc-hud" style="position: absolute; top: 20px; left: 20px; background: rgba(255,255,255,0.95); padding: 15px; border-radius: 8px; border: 1px solid #ccc; font-family: sans-serif; box-shadow: 0 4px 6px rgba(0,0,0,0.1);"></div>
-        <div style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: #888; font-family: sans-serif; font-size: 13px; background: rgba(255,255,255,0.9); padding: 6px 12px; border-radius: 4px; max-width: 90%; text-align: center;">
-          <strong>Hướng dẫn:</strong> Click trực tiếp vào màn hình hoặc bấm phím [1]/[2] để lật kính. Mũi tên Trái/Phải để xoay trục.
+      <div id="jcc-root" class="vt-shell vt-shell--split jcc-shell" data-test="jcc-root">
+        <div id="jcc-stage" class="vt-stage jcc-stage" data-test="jcc-stage">
+          <canvas id="jcc-canvas" class="jcc-canvas" title="Click để lật kính"></canvas>
         </div>
+
+        <aside id="jcc-sidebar" class="vt-sidepanel jcc-panel" aria-label="Bảng điều khiển JCC">
+          <h1 class="vt-hud__title jcc-title">Mô phỏng JCC (Trụ chéo Jackson)</h1>
+          <p class="jcc-hint">Click vùng đo hoặc phím [1]/[2] để lật kính · ←/→ xoay trục · ↑/↓ công suất.</p>
+
+          <div class="jcc-metrics" role="group" aria-label="Thông số JCC">
+            <div class="jcc-metric">
+              <span class="jcc-metric__label">Lựa chọn</span>
+              <strong id="jcc-option-value" class="jcc-metric__value" data-test="jcc-option-value">1</strong>
+            </div>
+            <div class="jcc-metric">
+              <span class="jcc-metric__label">Công suất</span>
+              <strong id="jcc-power-value" class="jcc-metric__value" data-test="jcc-power-value">2.0</strong>
+            </div>
+            <div class="jcc-metric">
+              <span class="jcc-metric__label">Trục cơ sở</span>
+              <strong id="jcc-axis-value" class="jcc-metric__value" data-test="jcc-axis-value">90°</strong>
+            </div>
+          </div>
+
+          <div class="jcc-eye-wrap">
+            <span class="jcc-group__label">Mắt đo</span>
+            <div class="vt-segmented jcc-eye" role="group" aria-label="Chọn mắt đo">
+              <button type="button" class="jcc-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
+              <button type="button" class="jcc-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
+            </div>
+          </div>
+
+          <div class="jcc-group">
+            <span class="jcc-group__label">Công suất mô phỏng</span>
+            <div class="jcc-control-row">
+              <button id="jcc-btn-power-minus" type="button" class="vt-btn vt-btn--secondary"
+                data-test="jcc-power-minus" aria-label="Giảm công suất">−</button>
+              <span class="jcc-value">0.5 bước</span>
+              <button id="jcc-btn-power-plus" type="button" class="vt-btn vt-btn--secondary"
+                data-test="jcc-power-plus" aria-label="Tăng công suất">+</button>
+            </div>
+          </div>
+
+          <div class="jcc-group">
+            <span class="jcc-group__label">Tinh chỉnh trục</span>
+            <div class="jcc-control-row">
+              <button id="jcc-btn-axis-plus" type="button" class="vt-btn vt-btn--secondary jcc-axis-btn jcc-axis-btn--plus"
+                data-test="jcc-axis-plus" title="Bệnh nhân chọn 1 → xoay +5°">+5° ↺ (Chọn 1)</button>
+              <button id="jcc-btn-axis-minus" type="button" class="vt-btn vt-btn--secondary jcc-axis-btn jcc-axis-btn--minus"
+                data-test="jcc-axis-minus" title="Bệnh nhân chọn 2 → xoay -5°">-5° ↻ (Chọn 2)</button>
+            </div>
+          </div>
+
+          <button id="jcc-btn-flip" type="button" class="vt-btn vt-btn--primary jcc-flip-btn"
+            data-test="jcc-flip" aria-pressed="false">Lật kính (1 / 2)</button>
+
+          <div class="jcc-banner">
+            ${renderNoSessionBanner({
+              bannerId: 'jcc-no-session',
+              startButtonId: 'jcc-start-exam-btn',
+              startButtonTestId: 'jcc-start-exam-btn',
+              hidden: !!window.__currentExam,
+            })}
+          </div>
+          <p id="jcc-status" class="jcc-status" role="status"></p>
+
+          <div class="jcc-actions">
+            <button id="jcc-save-btn" type="button" class="vt-btn vt-btn--save" data-test="jcc-save-btn">
+              <span data-vt-save-label>Lưu kết quả</span>
+            </button>
+          </div>
+        </aside>
       </div>
     `;
 
     const canvas = board.querySelector('#jcc-canvas');
     this._renderer = new JCCRenderer(canvas);
+    this._renderer.onStateChange = () => this._updateSessionUI();
+    this._renderer.onUserChange = () => {
+      this._saved = false;
+      this._saveAttempted = false;
+      this._updateSessionUI();
+    };
+
+    const r = this._renderer;
+    const flipBtn = document.getElementById('jcc-btn-flip');
+    if (flipBtn) {
+      flipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        r.isOption2 = !r.isOption2;
+        r._notifyUserChange();
+        requestAnimationFrame(() => r.renderFrame());
+      });
+    }
+    const axisPlus = document.getElementById('jcc-btn-axis-plus');
+    if (axisPlus) {
+      axisPlus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        r.baseAxis = (r.baseAxis + 5) % 180;
+        r._notifyUserChange();
+        requestAnimationFrame(() => r.renderFrame());
+      });
+    }
+    const axisMinus = document.getElementById('jcc-btn-axis-minus');
+    if (axisMinus) {
+      axisMinus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        r.baseAxis = (r.baseAxis - 5 + 180) % 180;
+        r._notifyUserChange();
+        requestAnimationFrame(() => r.renderFrame());
+      });
+    }
+    const powerMinus = document.getElementById('jcc-btn-power-minus');
+    if (powerMinus) {
+      powerMinus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        r.blurPower = Math.max(0.0, r.blurPower - 0.5);
+        r._notifyUserChange();
+        requestAnimationFrame(() => r.renderFrame());
+      });
+    }
+    const powerPlus = document.getElementById('jcc-btn-power-plus');
+    if (powerPlus) {
+      powerPlus.addEventListener('click', (e) => {
+        e.stopPropagation();
+        r.blurPower = Math.min(10.0, r.blurPower + 0.5);
+        r._notifyUserChange();
+        requestAnimationFrame(() => r.renderFrame());
+      });
+    }
+
+    board.querySelectorAll('.jcc-eye-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eye = btn.dataset.eye === 'OS' ? 'OS' : 'OD';
+        if (eye !== this._selectedEye) {
+          this._selectedEye = eye;
+          this._saved = false;
+          this._saveAttempted = false;
+        }
+        this._updateSessionUI();
+      });
+    });
+
+    const saveBtn = document.getElementById('jcc-save-btn');
+    if (saveBtn) saveBtn.addEventListener('click', () => this._saveResult());
+
+    const startBtn = document.getElementById('jcc-start-exam-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const btn = document.getElementById('start-exam-btn');
+        if (btn) btn.click();
+      });
+    }
+
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSessionUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
+
     this._renderer.start();
+    this._updateSessionUI();
+  },
+
+  _updateSessionUI() {
+    const hasSession = !!window.__currentExam;
+    const eye = this._selectedEye;
+
+    document.querySelectorAll('.jcc-eye-btn').forEach((btn) => {
+      const active = btn.dataset.eye === eye;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    const banner = document.getElementById('jcc-no-session');
+    if (banner) banner.hidden = hasSession || this._saved;
+
+    const saveBtn = document.getElementById('jcc-save-btn');
+    if (saveBtn) {
+      const state = this._saved ? 'saved' : (hasSession ? 'idle' : 'blocked');
+      setSaveButtonState(saveBtn, state, {
+        idleLabel: 'Lưu kết quả',
+        blockedLabel: 'Lưu kết quả',
+        savedLabel: 'Đã lưu ✓',
+        disabled: this._saved,
+      });
+    }
+
+    const status = document.getElementById('jcc-status');
+    if (status) {
+      if (this._saved) {
+        status.removeAttribute('data-tone');
+        status.textContent = `Đã lưu kết quả JCC mắt ${eye} vào hồ sơ phiên khám.`;
+      } else if (!hasSession) {
+        status.setAttribute('data-tone', 'warning');
+        status.textContent = 'Chưa mở phiên khám — kết quả JCC chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+      } else {
+        status.removeAttribute('data-tone');
+        status.textContent = `Mắt ${eye} — bấm “Lưu kết quả” để ghi vào hồ sơ.`;
+      }
+    }
+  },
+
+  _saveResult() {
+    const r = this._renderer;
+    if (!r) return;
+    const eye = this._selectedEye === 'OS' ? 'OS' : 'OD';
+
+    if (!window.__currentExam) {
+      this._saveAttempted = true;
+      this._saved = false;
+      this._updateSessionUI();
+      if (typeof window.showGlobalToast === 'function') {
+        window.showGlobalToast('Chưa mở phiên khám — kết quả JCC chưa được lưu.', 'warning');
+      }
+      return;
+    }
+
+    const payload = {
+      testId: this.id,
+      test_type: 'JCC (Jackson Cross Cylinder)',
+      eye_tested: eye,
+      clinical_metrics: {
+        'Mắt': eye,
+        'Lựa chọn': r.isOption2 ? '2' : '1',
+        'Trục cơ sở': `${r.baseAxis}°`,
+        'Công suất mô phỏng': Number(r.blurPower.toFixed(1)),
+      },
+    };
+    document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
+    this._saved = true;
+    this._saveAttempted = false;
+    this._updateSessionUI();
+    if (typeof window.showGlobalToast === 'function') {
+      window.showGlobalToast(`Đã lưu kết quả JCC mắt ${eye} vào bệnh án.`, 'success');
+    }
+  },
+
+  saveResults() {
+    this._saveResult();
+    return this._saved === true;
   },
 
   cleanup() {
+    if (this._sessionStartedHandler) {
+      document.removeEventListener('exam:session-started', this._sessionStartedHandler);
+      this._sessionStartedHandler = null;
+    }
     if (this._renderer) {
       this._renderer.stop();
       const gl = this._renderer.gl;
@@ -494,6 +726,9 @@ const jccModule = {
 
       this._renderer = null;
     }
+    this._saved = false;
+    this._saveAttempted = false;
+    this._selectedEye = 'OD';
   }
 };
 

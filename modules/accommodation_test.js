@@ -74,7 +74,12 @@ const accommodationModule = {
     // Nếu back() từ bài khác để lại cờ suspend, trả lại ngay.
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
     this._saved = false;
-    const distanceCm = Math.round((window.__calibrator?.distanceNearM || 0.4) * 100);
+    const _cal = window.__calibrator;
+    const _activeM = parseFloat(_cal && _cal.distanceM);
+    const _distM = (!isNaN(_activeM) && _activeM > 0)
+      ? _activeM
+      : ((_cal && _cal.distanceNearM) || 0.4);
+    const distanceCm = Math.round(_distM * 100);
 
     board.innerHTML = `
       <div class="acc-wrap">
