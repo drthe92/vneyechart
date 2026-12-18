@@ -20,6 +20,9 @@ const SLOAN_KEYS = ['C', 'D', 'H', 'K', 'N', 'O', 'R', 'S', 'V', 'Z'];
 /** Number of triplets in a standard Pelli‑Robson chart. */
 const NUM_TRIPLETS = 16;
 
+/** Số bộ ba tối đa mỗi slide (giữ 4 slide khi màn hình đủ chỗ). */
+const MAX_TRIPLETS_PER_SLIDE = 4;
+
 /** LogCS values: 0.00, 0.15, 0.30, … 2.25 */
 const LogCS_VALUES = Array.from({ length: NUM_TRIPLETS }, (_, i) => +(i * 0.15).toFixed(2));
 
@@ -27,6 +30,12 @@ const LogCS_VALUES = Array.from({ length: NUM_TRIPLETS }, (_, i) => +(i * 0.15).
 const PELLI_LETTER_MM = 49;
 const PELLI_DISTANCE_M = 1;
 const PELLI_FALLBACK_PX_PER_MM = 3.78;
+
+// Hằng hình học khớp với CSS (.pelli-triplet-cell / .pelli-triplet).
+const PELLI_GEOM = {
+  desktop: { gap: 10, cellPad: 6, labelH: 15, rootPadX: 8 },
+  compact: { gap: 4, cellPad: 2, labelH: 10, rootPadX: 4 },
+};
 
 // ================================================================
 //  Helpers
@@ -172,6 +181,9 @@ const pelliRobson = {
   _calibrated: false,
   _letterPx: 162,
   _lastPelli: null,
+  _layout: null,
+  _resizeHandler: null,
+  _resizeTimer: null,
 
   _getLetters() {
     if (this._letters) return this._letters;
@@ -179,12 +191,83 @@ const pelliRobson = {
     return this._letters;
   },
 
+  /**
+   * Tính số bộ ba vừa màn hình theo cỡ chữ 49 mm cố định.
+   * Không bao giờ thu nhỏ chữ: nếu không đủ chỗ thì giảm bộ ba/slide và
+   * xếp chữ trong bộ ba theo chiều dọc khi màn hình quá hẹp.
+   */
+  _computeLayout(letterPx) {
+    const board = document.getElementById('display-board');
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    let availW = vw - 48;
+    let availH = vh - 48;
+    if (board && board.clientWidth > 0 && board.clientHeight > 0) {
+      const cs = getComputedStyle(board);
+      const pl = parseFloat(cs.paddingLeft) || 0;
+      const pr = parseFloat(cs.paddingRight) || 0;
+      const pt = parseFloat(cs.paddingTop) || 0;
+      const pb = parseFloat(cs.paddingBottom) || 0;
+      availW = board.clientWidth - pl - pr;
+      availH = board.clientHeight - pt - pb;
+    }
+    const compact = availW <= 700;
+    const geo = compact ? PELLI_GEOM.compact : PELLI_GEOM.desktop;
+    const innerW = Math.max(120, availW - geo.rootPadX);
+    const stageH = Math.max(
+      160,
+      availH - (compact ? 30 : 34) - (compact ? 156 : 54) - (compact ? 8 : 14)
+    );
+
+    const cellBorder = 2;
+    const horizontalW = 3 * letterPx + 2 * geo.gap + 2 * geo.cellPad + cellBorder;
+    const stacked = horizontalW > innerW;
+    let tripletW;
+    let tripletH;
+    if (stacked) {
+      tripletW = letterPx + 2 * geo.cellPad + cellBorder;
+      tripletH = 3 * letterPx + 2 * geo.gap + 2 * geo.cellPad + cellBorder + geo.labelH;
+    } else {
+      tripletW = horizontalW;
+      tripletH = letterPx + 2 * geo.cellPad + cellBorder + geo.labelH;
+    }
+    let maxCols = Math.max(1, Math.floor((innerW + geo.gap) / (tripletW + geo.gap)));
+    if (stacked) maxCols = Math.min(maxCols, 2);
+    const maxRows = Math.max(1, Math.floor((stageH + geo.gap) / (tripletH + geo.gap)));
+    const capacity = Math.max(1, maxCols * maxRows);
+    const perSlide = Math.min(MAX_TRIPLETS_PER_SLIDE, capacity);
+
+    let cols;
+    if (perSlide <= maxCols) cols = perSlide;
+    else if (perSlide === 4 && maxCols >= 2 && maxRows >= 2) cols = 2;
+    else cols = maxCols;
+    const rows = Math.ceil(perSlide / cols);
+
+    return {
+      perSlide,
+      cols,
+      rows,
+      stacked,
+      compact,
+      totalSlides: Math.ceil(NUM_TRIPLETS / perSlide),
+    };
+  },
+
+  _syncSteps(totalSlides) {
+    if (this.steps.length === totalSlides) return;
+    this.steps.length = 0;
+    for (let i = 0; i < totalSlides; i++) this.steps.push(i);
+    if (window.__state) {
+      if (window.__state.currentTest === this.id || !window.__state.currentTest) {
+        window.__state.steps = this.steps;
+        if (window.__state.stepIndex >= totalSlides) window.__state.stepIndex = totalSlides - 1;
+      }
+    }
+  },
+
   render(index = 0) {
     const board = document.getElementById('display-board');
     if (!board) return;
-
-    if (index < 0) index = 0;
-    if (index > 3) index = 3;
 
     this.destroy();
     this._saved = false;
@@ -196,46 +279,46 @@ const pelliRobson = {
     const PX_SIZE = +(PELLI_LETTER_MM * effectivePxPerMm).toFixed(2);
     this._letterPx = PX_SIZE;
 
+    const layout = this._computeLayout(PX_SIZE);
+    this._layout = layout;
+    const totalSlides = layout.totalSlides;
+    this._syncSteps(totalSlides);
+
+    if (index < 0) index = 0;
+    if (index > totalSlides - 1) index = totalSlides - 1;
+
     const letters = this._getLetters();
-    
-    // Ma trận hiển thị tối ưu chống tràn (4 dòng x 1 cụm)
-    const ROWS_PER_SLIDE = 2; 
-    const TRIPLETS_PER_ROW = 2; 
-    const TRIPLETS_PER_SLIDE = ROWS_PER_SLIDE * TRIPLETS_PER_ROW;
+    const { perSlide, cols, rows } = layout;
 
     const parts = [];
 
-    parts.push('<div class="pelli-scroll-wrap">');
-    parts.push('<div class="pelli-title">Pelli‑Robson Contrast Sensitivity Chart</div>');
-    parts.push(`<div class="pelli-subtitle">Slide ${index + 1} / 4 — Cố định Tần số không gian (0.5 - 1 cpd) — Khoảng cách 1 m</div>`);
+    parts.push(`<div class="pelli-scroll-wrap${layout.compact ? ' pelli-shell--compact' : ''}${layout.stacked ? ' pelli-shell--stacked' : ''}">`);
 
+    // HUD trên: 1 hàng ngang, chỉ thông tin — KHÔNG có phần tử thao tác.
     parts.push(`
-      <div class="pelli-toolbar">
-        <div class="vt-segmented pelli-eye" role="group" aria-label="Chọn mắt đo">
-          ${['OD', 'OS', 'OU'].map((eye) =>
-            `<button type="button" class="pelli-eye-btn" data-eye="${eye}" aria-pressed="${this._selectedEye === eye ? 'true' : 'false'}">${eye}</button>`
-          ).join('')}
-        </div>
-        <span class="pelli-scale-info">Chữ 49 mm tại 1 m · ${PX_SIZE.toFixed(1)} px @ ${effectivePxPerMm.toFixed(2)} px/mm${this._calibrated ? '' : ' (fallback)'}</span>
+      <div class="pelli-hud">
+        <span class="pelli-title">Pelli‑Robson</span>
+        <span class="pelli-subtitle">Slide ${index + 1}/${totalSlides} · 0.5–1 cpd · 1 m</span>
+        <span class="pelli-scale-info" title="Cố định Tần số không gian (0.5 - 1 cpd) — Khoảng cách 1 m">Chữ 49 mm tại 1 m · ${PX_SIZE.toFixed(1)} px @ ${effectivePxPerMm.toFixed(2)} px/mm${this._calibrated ? '' : ' (fallback)'}</span>
+        <span id="pelli-calib-warning" class="vt-banner vt-banner--warning pelli-calib-warning"${this._calibrated ? ' hidden' : ''} title="Chưa hiệu chuẩn màn hình — cỡ chữ Pelli-Robson đang dùng fallback ${PELLI_FALLBACK_PX_PER_MM.toFixed(2)} px/mm">⚠️ Chưa hiệu chuẩn — fallback ${PELLI_FALLBACK_PX_PER_MM.toFixed(2)} px/mm</span>
+        <span id="pelli-score-result" class="pelli-score-result" data-tone="muted"></span>
+        <span id="pelli-status" class="pelli-status" role="status"></span>
       </div>
     `);
 
-    parts.push(`
-      <div id="pelli-calib-warning" class="vt-banner vt-banner--warning pelli-calib-warning"${this._calibrated ? ' hidden' : ''}>
-        ⚠️ Chưa hiệu chuẩn màn hình — cỡ chữ Pelli-Robson đang dùng fallback ${PELLI_FALLBACK_PX_PER_MM.toFixed(2)} px/mm (49 mm tại 1 m có thể chưa chính xác).
-      </div>
-    `);
-
+    // Vùng chữ: co giãn theo phần còn lại, không cuộn.
+    parts.push('<div class="pelli-stage">');
     parts.push('<div class="pelli-table-wrapper">');
     parts.push('<table class="pelli-table">');
-    
-    let startTripletIdx = index * TRIPLETS_PER_SLIDE;
 
-    for (let row = 0; row < ROWS_PER_SLIDE; row++) {
+    const startTripletIdx = index * perSlide;
+
+    for (let row = 0; row < rows; row++) {
       parts.push('<tr>');
-      for (let t = 0; t < TRIPLETS_PER_ROW; t++) {
-        const tripletIdx = startTripletIdx + row * TRIPLETS_PER_ROW + t;
-        if (tripletIdx >= NUM_TRIPLETS) break;
+      for (let col = 0; col < cols; col++) {
+        const offset = row * cols + col;
+        const tripletIdx = startTripletIdx + offset;
+        if (offset >= perSlide || tripletIdx >= NUM_TRIPLETS) break;
 
         const logcs = LogCS_VALUES[tripletIdx];
         const triplet = letters[tripletIdx];
@@ -253,14 +336,9 @@ const pelliRobson = {
     }
     parts.push('</table>');
     parts.push('</div>');
-
-    parts.push('<div class="pelli-nav">');
-    parts.push(`  <button type="button" class="vt-btn vt-btn--secondary pelli-nav-btn" id="pelliPrev" ${index === 0 ? 'disabled' : ''}>← Trước</button>`);
-    parts.push(`  <button type="button" class="vt-btn vt-btn--secondary pelli-nav-btn" id="pelliNext" ${index === 3 ? 'disabled' : ''}>Sau →</button>`);
     parts.push('</div>');
-    parts.push('<div class="pelli-hint">(Hỗ trợ: Phím Mũi tên, Con lăn chuột, Vuốt cảm ứng)</div>');
 
-    // ===== CHẤM ĐIỂM TỪNG CHỮ (0.05 LogCS) =====
+    // ===== VÙNG THAO TÁC DƯỚI: 1 hàng ngang (desktop), gọn 2 hàng khi hẹp =====
     const pid = localStorage.getItem('currentPatientId') || 'anonymous';
     if (this._scoreStatePid !== pid) {
       this._scoreState = null;
@@ -269,7 +347,38 @@ const pelliRobson = {
     const st = this._scoreState || (this._scoreState = { tripletIdx: null, correct: 2, age: this._defaultAge() });
     const tripletOptions = LogCS_VALUES.map((v, i) => `<option value="${i}" ${st.tripletIdx === i ? 'selected' : ''}>LogCS ${v.toFixed(2)}</option>`).join('');
     parts.push(`
-      <div id="pelli-score-panel" class="pelli-score-panel">
+      <div id="pelli-score-panel" class="pelli-actions">
+        <div class="pelli-controls">
+          <div class="pelli-ctrl-row pelli-ctrl-row--a">
+            <div class="vt-segmented pelli-eye" role="group" aria-label="Chọn mắt đo">
+              ${['OD', 'OS', 'OU'].map((eye) =>
+                `<button type="button" class="pelli-eye-btn" data-eye="${eye}" aria-pressed="${this._selectedEye === eye ? 'true' : 'false'}">${eye}</button>`
+              ).join('')}
+            </div>
+            <div class="pelli-nav">
+              <button type="button" class="vt-btn vt-btn--secondary pelli-nav-btn" id="pelliPrev" aria-label="Slide trước" title="Slide trước" ${index === 0 ? 'disabled' : ''}><span class="pelli-nav-label">← Trước</span><span class="pelli-nav-short" aria-hidden="true">←</span></button>
+              <button type="button" class="vt-btn vt-btn--secondary pelli-nav-btn" id="pelliNext" aria-label="Slide sau" title="Slide sau" ${index === totalSlides - 1 ? 'disabled' : ''}><span class="pelli-nav-label">Sau →</span><span class="pelli-nav-short" aria-hidden="true">→</span></button>
+            </div>
+            <select id="pelli-triplet" class="vt-select pelli-select" aria-label="Chọn bộ 3 chữ cuối cùng">
+              <option value="">— Chọn —</option>
+              ${tripletOptions}
+            </select>
+          </div>
+          <div class="pelli-ctrl-row pelli-ctrl-row--b">
+            <label class="pelli-score-label" for="pelli-triplet">Chọn bộ 3 chữ cuối cùng:</label>
+            <div class="pelli-correct-group">
+              <button type="button" id="pelli-correct-minus" class="vt-btn vt-btn--secondary pelli-step-btn" aria-label="Giảm số chữ đúng">−</button>
+              <span id="pelli-correct-val" class="pelli-correct-val">${st.correct}/3</span>
+              <button type="button" id="pelli-correct-plus" class="vt-btn vt-btn--secondary pelli-step-btn" aria-label="Tăng số chữ đúng">+</button>
+            </div>
+            <label class="pelli-age-label" for="pelli-age">Tuổi
+              <input id="pelli-age" class="pelli-age-input" type="number" min="5" max="100" step="1" value="${st.age ?? ''}">
+            </label>
+            <button type="button" id="pelli-save" class="vt-btn vt-btn--save pelli-save-btn">
+              <span data-vt-save-label>Lưu kết quả</span>
+            </button>
+          </div>
+        </div>
         <div class="pelli-banner">
           ${renderNoSessionBanner({
             bannerId: 'pelli-no-session',
@@ -278,35 +387,35 @@ const pelliRobson = {
             hidden: !!window.__currentExam,
           })}
         </div>
-        <label class="pelli-score-label" for="pelli-triplet">Chọn bộ 3 chữ cuối cùng:</label>
-        <select id="pelli-triplet" class="vt-select pelli-select">
-          <option value="">— Chọn —</option>
-          ${tripletOptions}
-        </select>
-        <div class="pelli-correct-group">
-          <button type="button" id="pelli-correct-minus" class="vt-btn vt-btn--secondary pelli-step-btn" aria-label="Giảm số chữ đúng">−</button>
-          <span id="pelli-correct-val" class="pelli-correct-val">${st.correct}/3</span>
-          <button type="button" id="pelli-correct-plus" class="vt-btn vt-btn--secondary pelli-step-btn" aria-label="Tăng số chữ đúng">+</button>
-        </div>
-        <label class="pelli-age-label" for="pelli-age">Tuổi
-          <input id="pelli-age" class="pelli-age-input" type="number" min="5" max="100" step="1" value="${st.age ?? ''}">
-        </label>
-        <div id="pelli-score-result" class="pelli-score-result" data-tone="muted"></div>
-        <button type="button" id="pelli-save" class="vt-btn vt-btn--save pelli-save-btn">
-          <span data-vt-save-label>Lưu kết quả</span>
-        </button>
-        <p id="pelli-status" class="pelli-status" role="status"></p>
       </div>
     `);
     parts.push('</div>');
 
     board.innerHTML = parts.join('');
 
-    this._wireEvents(index);
+    this._wireEvents(index, totalSlides);
+    this._wireResize();
     this._wireScorePanel();
   },
 
-  _wireEvents(currentIndex) {
+  _wireResize() {
+    if (this._resizeHandler) return;
+    this._resizeHandler = () => {
+      if (this._resizeTimer) clearTimeout(this._resizeTimer);
+      this._resizeTimer = setTimeout(() => {
+        this._resizeTimer = null;
+        if (!document.querySelector('.pelli-scroll-wrap')) return;
+        const idx = window.__state && window.__state.currentTest === this.id
+          ? (window.__state.stepIndex || 0)
+          : 0;
+        const clamped = Math.min(idx, Math.max(0, this.steps.length - 1));
+        this.render(clamped);
+      }, 120);
+    };
+    window.addEventListener('resize', this._resizeHandler);
+  },
+
+  _wireEvents(currentIndex, totalSlides) {
     const prev = () => {
       if (currentIndex > 0) {
         if (window.__state) window.__state.stepIndex = currentIndex - 1;
@@ -314,7 +423,7 @@ const pelliRobson = {
       }
     };
     const next = () => {
-      if (currentIndex < 3) {
+      if (currentIndex < totalSlides - 1) {
         if (window.__state) window.__state.stepIndex = currentIndex + 1;
         this.render(currentIndex + 1);
       }
@@ -533,6 +642,14 @@ const pelliRobson = {
     if (this._keyHandler) {
       document.removeEventListener('keydown', this._keyHandler);
       this._keyHandler = null;
+    }
+    if (this._resizeHandler) {
+      window.removeEventListener('resize', this._resizeHandler);
+      this._resizeHandler = null;
+    }
+    if (this._resizeTimer) {
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = null;
     }
     if (this._sessionStartedHandler) {
       document.removeEventListener('exam:session-started', this._sessionStartedHandler);

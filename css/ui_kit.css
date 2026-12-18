@@ -3470,6 +3470,18 @@
   color: var(--vt-text-muted, #64748b);
 }
 
+.acc-flipper-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  min-width: 0;
+}
+
+.acc-card__title--target {
+  font-size: 0.9rem;
+  color: var(--vt-text-soft, #475569);
+}
+
 .acc-flipper-controls {
   display: flex;
   align-items: end;
@@ -4165,15 +4177,15 @@
 .pelli-scroll-wrap {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
+  gap: 4px;
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 8px 0 12px;
+  padding: 4px 8px;
   box-sizing: border-box;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   background: var(--vt-surface, #ffffff);
   color: var(--vt-text, #0f172a);
   font-family: var(--vt-font-family);
@@ -4183,69 +4195,153 @@
   display: none !important;
 }
 
-.pelli-title {
-  margin-bottom: 4px;
-  color: var(--vt-text, #0f172a);
-  font-size: var(--vt-font-title, 1.125rem);
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-align: center;
-}
-
-.pelli-subtitle {
-  margin-bottom: var(--vt-gap-sm, 8px);
-  color: var(--vt-text-muted, #64748b);
-  font-size: var(--vt-font-label, 0.875rem);
-  font-style: italic;
-  text-align: center;
-}
-
-.pelli-toolbar {
+/* HUD trên: 1 hàng ngang, chỉ thông tin (không có control thao tác). */
+.pelli-hud {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
-  width: min(980px, 96%);
-  margin-bottom: var(--vt-gap-sm, 8px);
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  padding: 0 4px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-bottom: 1px solid var(--vt-border, #e2e8f0);
+  white-space: nowrap;
 }
 
-.pelli-eye > button {
-  min-height: 44px;
-  min-width: 44px;
+.pelli-scroll-wrap .pelli-title {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--vt-text, #0f172a);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.2px;
+  text-align: left;
 }
 
-.pelli-eye > button.is-active,
-.pelli-eye > button[aria-pressed="true"] {
-  background: var(--vt-primary, #2563eb);
-  color: var(--vt-on-primary, #ffffff);
+.pelli-scroll-wrap .pelli-subtitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--vt-text-muted, #64748b);
+  font-size: 0.74rem;
+  font-style: normal;
+  line-height: 1.2;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pelli-scale-info {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--vt-text-muted, #64748b);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pelli-hud .pelli-calib-warning {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pelli-score-result {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  overflow: hidden;
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pelli-score-result[data-tone="muted"] { color: var(--vt-text-muted, #64748b); }
+.pelli-score-result[data-tone="danger"] { color: var(--vt-danger-hover, #b91c1c); }
+.pelli-score-result[data-tone="warning"] { color: var(--vt-warning-text, #92400e); }
+.pelli-score-result[data-tone="success"] { color: var(--vt-success-hover, #047857); }
+
+.pelli-score-value {
+  color: var(--vt-text, #0f172a);
+  font-size: 1rem;
+}
+
+.pelli-status {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--vt-text-muted, #64748b);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pelli-hud .pelli-status[data-tone="warning"] {
+  padding: 1px 6px;
+  border-radius: 6px;
   font-weight: 600;
 }
 
-.pelli-calib-warning {
-  width: min(980px, 96%);
-  margin-bottom: var(--vt-gap-sm, 8px);
+/* Vùng chữ: luôn vừa khung, không có thanh cuộn. */
+.pelli-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .pelli-table-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  height: 100%;
+  overflow: hidden;
 }
 
 .pelli-table {
-  margin: 0 auto;
+  margin: 0;
+  max-width: 100%;
   border-collapse: separate;
-  border-spacing: 10px 15px;
+  border-spacing: 6px;
 }
 
 .pelli-triplet-cell {
-  padding: 10px;
+  padding: 6px;
   background: var(--vt-surface, #ffffff);
   border: 1px solid var(--vt-border, #e8e8e8);
   border-radius: var(--vt-radius-md, 10px);
@@ -4258,77 +4354,111 @@
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 10px;
+}
+
+.pelli-scroll-wrap.pelli-shell--stacked .pelli-triplet {
+  flex-direction: column;
 }
 
 .pelli-triplet svg {
   display: block;
+  flex: 0 0 auto;
+  max-width: none;
 }
 
 .pelli-logcs-label {
-  margin-top: 10px;
+  margin-top: 2px;
   color: var(--vt-text-soft, #475569);
-  font-size: 1.1rem;
+  font-size: 0.68rem;
   font-weight: 600;
+  line-height: 1.1;
   text-align: center;
+}
+
+/* Vùng thao tác dưới: 1 hàng ngang trên desktop. */
+.pelli-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0 0;
+  box-sizing: border-box;
+}
+
+.pelli-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pelli-ctrl-row {
+  display: contents;
+}
+
+.pelli-eye {
+  flex: 0 0 auto;
+  padding: 2px;
+}
+
+.pelli-eye > button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+}
+
+.pelli-eye > button.is-active,
+.pelli-eye > button[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
 }
 
 .pelli-nav {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
-  margin-top: var(--vt-gap-lg, 20px);
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 0;
 }
 
 .pelli-nav-btn {
   min-height: 44px;
   min-width: 44px;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 
-.pelli-hint {
-  margin-top: 10px;
-  color: var(--vt-text-muted, #64748b);
-  font-size: 0.85rem;
-  text-align: center;
-}
-
-.pelli-score-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: min(760px, 96%);
-  margin: 14px auto 0;
-  padding: 12px 14px;
-  box-sizing: border-box;
-  background: var(--vt-surface-muted, #f8fafc);
-  border: 1px solid var(--vt-border-strong, #cbd5e1);
-  border-radius: var(--vt-radius-lg, 14px);
-  font-family: var(--vt-font-family);
-}
-
-.pelli-banner {
-  width: 100%;
+.pelli-nav-short {
+  display: none;
 }
 
 .pelli-score-label {
   color: var(--vt-text-soft, #475569);
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .pelli-select {
+  flex: 0 0 auto;
   min-height: 44px;
+  max-width: 132px;
+  font-size: 0.78rem;
   font-weight: 600;
 }
 
 .pelli-correct-group {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .pelli-step-btn {
@@ -4340,23 +4470,29 @@
 }
 
 .pelli-correct-val {
-  min-width: 42px;
+  min-width: 32px;
   color: var(--vt-text, #0f172a);
+  font-size: 0.85rem;
   font-weight: 800;
   text-align: center;
 }
 
 .pelli-age-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
   color: var(--vt-text-soft, #475569);
-  font-size: 0.8rem;
+  font-size: 0.74rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .pelli-age-input {
-  width: 64px;
+  width: 52px;
   min-height: 44px;
-  margin-left: 4px;
-  padding: 6px 7px;
+  margin: 0;
+  padding: 4px 5px;
   box-sizing: border-box;
   border: 1px solid var(--vt-border-strong, #cbd5e1);
   border-radius: var(--vt-radius-sm, 6px);
@@ -4364,70 +4500,201 @@
   color: var(--vt-text, #0f172a);
 }
 
-.pelli-score-result {
-  width: 100%;
-  color: var(--vt-text-soft, #475569);
-  font-size: 0.82rem;
-  font-weight: 700;
-  text-align: center;
-}
-
-.pelli-score-result[data-tone="muted"] { color: var(--vt-text-muted, #64748b); }
-.pelli-score-result[data-tone="danger"] { color: var(--vt-danger-hover, #b91c1c); }
-.pelli-score-result[data-tone="warning"] { color: var(--vt-warning-text, #92400e); }
-.pelli-score-result[data-tone="success"] { color: var(--vt-success-hover, #047857); }
-
-.pelli-score-value {
-  color: var(--vt-text, #0f172a);
-  font-size: 1.05rem;
-}
-
 .pelli-save-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.pelli-banner {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.pelli-banner .vt-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.pelli-banner .vt-banner__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pelli-banner .vt-banner__actions {
+  flex: 0 0 auto;
+  width: auto;
+  margin-left: 0;
+}
+
+.pelli-banner .vt-btn {
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+/* Bản gọn cho màn hình hẹp/điện thoại: chữ 49 mm vẫn giữ nguyên. */
+.pelli-scroll-wrap.pelli-shell--compact {
+  gap: 2px;
+  padding: 2px 4px;
+}
+
+.pelli-shell--compact .pelli-hud {
+  height: 30px;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.pelli-shell--compact .pelli-title {
+  font-size: 0.74rem;
+}
+
+.pelli-shell--compact .pelli-subtitle {
+  font-size: 0.66rem;
+}
+
+.pelli-shell--compact .pelli-scale-info,
+.pelli-shell--compact .pelli-status {
+  display: none;
+}
+
+.pelli-shell--compact .pelli-score-result {
+  font-size: 0.68rem;
+}
+
+.pelli-shell--compact .pelli-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0 0;
+}
+
+.pelli-shell--compact .pelli-controls {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.pelli-shell--compact .pelli-ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pelli-shell--compact .pelli-score-label {
+  display: none;
+}
+
+.pelli-shell--compact .pelli-eye {
+  gap: 1px;
+  padding: 2px;
+}
+
+.pelli-shell--compact .pelli-eye > button {
+  padding: 0 6px;
+}
+
+.pelli-shell--compact .pelli-nav {
+  gap: 4px;
+}
+
+.pelli-shell--compact .pelli-nav-btn {
+  min-width: 44px;
+  padding: 0;
+}
+
+.pelli-shell--compact .pelli-nav-label {
+  display: none;
+}
+
+.pelli-shell--compact .pelli-nav-short {
+  display: inline;
+}
+
+.pelli-shell--compact .pelli-select {
+  width: 88px;
+  min-width: 0;
+  max-width: 88px;
+  padding: 4px 2px;
+  font-size: 0.68rem;
+}
+
+.pelli-shell--compact .pelli-correct-group {
+  gap: 3px;
+}
+
+.pelli-shell--compact .pelli-step-btn {
+  min-width: 44px;
   min-height: 44px;
 }
 
-.pelli-status {
-  width: 100%;
-  margin: 0;
-  min-height: 1.1em;
-  color: var(--vt-text-muted, #64748b);
-  font-size: 0.8rem;
-  line-height: 1.45;
-  text-align: center;
+.pelli-shell--compact .pelli-correct-val {
+  min-width: 28px;
+  font-size: 0.78rem;
 }
 
-.pelli-status[data-tone="warning"] {
-  padding: 6px 10px;
-  border: 1px solid var(--vt-warning-border, #f59e0b);
-  border-radius: var(--vt-radius-sm, 6px);
-  background: var(--vt-warning-bg, #fffbeb);
-  color: var(--vt-warning-text, #92400e);
-  font-weight: 600;
+.pelli-shell--compact .pelli-age-label {
+  font-size: 0.68rem;
 }
 
-@media (max-width: 600px) {
-  .pelli-title {
-    padding: 0 8px;
-    font-size: 1.02rem;
-  }
+.pelli-shell--compact .pelli-age-input {
+  width: 48px;
+  padding: 3px 4px;
+}
 
-  .pelli-subtitle {
-    padding: 0 8px;
-    font-size: 0.78rem;
-  }
+.pelli-shell--compact .pelli-save-btn {
+  max-width: 96px;
+  padding: 0 6px;
+  overflow: hidden;
+  font-size: 0.68rem;
+}
 
-  .pelli-triplet {
-    gap: 12px;
-  }
+.pelli-shell--compact .pelli-banner {
+  flex: 1 1 100%;
+}
 
-  .pelli-triplet-cell {
-    padding: 6px;
-  }
+.pelli-shell--compact .pelli-banner .vt-banner {
+  min-height: 44px;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+}
 
-  .pelli-score-panel {
-    padding: 10px;
-    gap: 8px;
-  }
+.pelli-shell--compact .pelli-table {
+  border-spacing: 2px;
+}
+
+.pelli-shell--compact .pelli-triplet-cell {
+  padding: 2px;
+}
+
+.pelli-shell--compact .pelli-triplet {
+  gap: 4px;
+}
+
+.pelli-shell--compact .pelli-logcs-label {
+  margin-top: 0;
+  font-size: 0.58rem;
+  line-height: 1.1;
 }
 
 /* ---------- 29. OKN — Optokinetic Nystagmus ---------- */

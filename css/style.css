@@ -132,7 +132,7 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* [CHỐNG MẤT FULLSCREEN] Chặn double-tap zoom + cử chỉ hệ thống làm
-     nhiễu input (vẫn cho phép pan/pinch cho vùng cuộn như bảng Pelli) */
+     nhiễu input */
   touch-action: manipulation;
 }
 
@@ -2024,7 +2024,7 @@ button {
 /* Pelli‑Robson table */
 .pelli-table-wrapper {
   width: 100%;
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .pelli-table {

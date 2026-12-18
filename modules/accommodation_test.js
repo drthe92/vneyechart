@@ -139,6 +139,18 @@ const accommodationModule = {
           <div id="acc-panel-flipper" class="acc-panel" role="tabpanel" aria-labelledby="acc-tab-flipper" hidden>
             <section class="acc-card acc-card--flipper">
               <h3 class="acc-card__title">2) Linh hoạt điều tiết — Flipper ±2.00 D (60 giây)</h3>
+              <div class="acc-flipper-target">
+                <div class="acc-card__head">
+                  <span class="acc-card__title acc-card__title--target">Tiêu bản nhìn gần</span>
+                  <span id="acc-flipper-target-index" class="acc-pill">1 / 6</span>
+                </div>
+                <div id="acc-flipper-target-letters" class="acc-target-letters" aria-label="Tiêu bản nhìn gần hiện tại cho Flipper"></div>
+                <div class="acc-target-nav">
+                  <button id="acc-flipper-target-prev" class="vt-btn vt-btn--secondary" type="button" title="Tiêu bản trước (← / ↑)">← Trước</button>
+                  <span class="acc-hint">Dùng ← ↑ / → ↓ hoặc chạm để đổi tiêu bản</span>
+                  <button id="acc-flipper-target-next" class="vt-btn vt-btn--secondary" type="button" title="Tiêu bản sau (→ / ↓)">Sau →</button>
+                </div>
+              </div>
               <div class="acc-flipper-controls">
                 <label class="acc-field acc-field--mode">Chế độ
                   <select id="acc-flipper-mode" class="acc-input">
@@ -208,10 +220,14 @@ const accommodationModule = {
     const modeSel = document.getElementById('acc-flipper-mode');
     const targetPrev = document.getElementById('acc-target-prev');
     const targetNext = document.getElementById('acc-target-next');
+    const flipperTargetPrev = document.getElementById('acc-flipper-target-prev');
+    const flipperTargetNext = document.getElementById('acc-flipper-target-next');
 
     if (calcBtn) calcBtn.addEventListener('click', () => this._calculate());
     if (targetPrev) targetPrev.addEventListener('click', () => this._changeTarget(-1));
     if (targetNext) targetNext.addEventListener('click', () => this._changeTarget(1));
+    if (flipperTargetPrev) flipperTargetPrev.addEventListener('click', () => this._changeTarget(-1));
+    if (flipperTargetNext) flipperTargetNext.addEventListener('click', () => this._changeTarget(1));
     if (saveBtn) saveBtn.addEventListener('click', () => this._save());
     if (startBtn) startBtn.addEventListener('click', () => this._startTimer());
     if (resetBtn) resetBtn.addEventListener('click', () => this._resetTimer());
@@ -270,10 +286,16 @@ const accommodationModule = {
   },
 
   _renderTarget() {
-    const box = document.getElementById('acc-target-letters');
-    const idxEl = document.getElementById('acc-target-index');
-    if (box) box.innerHTML = this._targetHTML(this._targetIndex);
-    if (idxEl) idxEl.textContent = `${this._targetIndex + 1} / ${this._targets.length}`;
+    const html = this._targetHTML(this._targetIndex);
+    const idxText = `${this._targetIndex + 1} / ${this._targets.length}`;
+    ['acc-target-letters', 'acc-flipper-target-letters'].forEach((id) => {
+      const box = document.getElementById(id);
+      if (box) box.innerHTML = html;
+    });
+    ['acc-target-index', 'acc-flipper-target-index'].forEach((id) => {
+      const idxEl = document.getElementById(id);
+      if (idxEl) idxEl.textContent = idxText;
+    });
   },
 
   _changeTarget(delta) {

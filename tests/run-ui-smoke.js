@@ -9144,13 +9144,20 @@ function readSwExpectations() {
 
     await page.evaluate(() => document.getElementById('acc-tab-flipper')?.click());
     await page.waitForTimeout(150);
-    const accTab2 = await page.evaluate(() => ({
-      targetsHidden: document.getElementById('acc-panel-targets')?.hidden,
-      flipperHidden: document.getElementById('acc-panel-flipper')?.hidden,
-    }));
-    check('Wave 4.2 accommodation: tab Flipper hiện đúng panel, ẩn panel Tiêu bản + Hofstetter',
-      accTab2.targetsHidden === true && accTab2.flipperHidden === false,
-      `targetsHidden=${accTab2.targetsHidden}, flipperHidden=${accTab2.flipperHidden}`);
+    const accTab2 = await page.evaluate(() => {
+      const t = document.getElementById('acc-flipper-target-letters');
+      return {
+        targetsHidden: document.getElementById('acc-panel-targets')?.hidden,
+        flipperHidden: document.getElementById('acc-panel-flipper')?.hidden,
+        flipperTargetSvg: t ? t.querySelectorAll('svg').length : 0,
+        flipperTargetVisible: !!t && t.getBoundingClientRect().height > 20,
+      };
+    });
+    check('Wave 4.2 accommodation: tab Flipper hiện đúng panel + tiêu bản nhìn gần, ẩn panel Tiêu bản + Hofstetter',
+      accTab2.targetsHidden === true && accTab2.flipperHidden === false &&
+      accTab2.flipperTargetSvg === 3 && accTab2.flipperTargetVisible,
+      `targetsHidden=${accTab2.targetsHidden}, flipperHidden=${accTab2.flipperHidden}, ` +
+      `flipperTarget=${accTab2.flipperTargetSvg}svg/${accTab2.flipperTargetVisible}`);
 
     await page.evaluate(() => {
       document.getElementById('acc-flipper-start')?.click();
@@ -9468,6 +9475,53 @@ function readSwExpectations() {
       `save=${pelli43.saveMin.toFixed(0)}px/${pelli43.saveBg}, svg=${pelli43.svgCount}, ` +
       `widthErr=${pelli43.widthErr.toFixed(3)}px (expected ${pelli43.expected.toFixed(2)}), dist=${pelli43.dist}m, chip="${pelli43.chip}"`);
 
+    const pelli1920Layout = await page.evaluate(() => {
+      const root = document.querySelector('.pelli-scroll-wrap');
+      const hud = document.querySelector('.pelli-hud');
+      const stage = document.querySelector('.pelli-stage');
+      const actions = document.querySelector('.pelli-actions');
+      const table = document.querySelector('.pelli-table');
+      const svgs = [...document.querySelectorAll('.pelli-triplet svg')];
+      const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      const expected = 49 * pxPerMm;
+      const widths = svgs.map((s) => parseFloat(s.getAttribute('width')));
+      const overflow = (el) => el ? {
+        x: el.scrollWidth - el.clientWidth,
+        y: el.scrollHeight - el.clientHeight,
+      } : { x: 999, y: 999 };
+      return {
+        root: overflow(root),
+        hud: overflow(hud),
+        stage: overflow(stage),
+        actions: overflow(actions),
+        table: overflow(table),
+        docX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        hudInteractive: hud ? hud.querySelectorAll('button, select, input, a, [role="button"]').length : -1,
+        hudHeight: hud ? hud.getBoundingClientRect().height : 999,
+        actionsHeight: actions ? actions.getBoundingClientRect().height : 999,
+        svgCount: svgs.length,
+        widthErr: widths.length ? Math.max(...widths.map((w) => Math.abs(w - expected))) : 999,
+        overflowStyle: root ? getComputedStyle(root).overflow : '',
+      };
+    });
+    check('Pelli 1920×1080: HUD 1 hàng không thao tác, vùng thao tác 1 hàng, không overflow scroll, giữ chữ 49mm',
+      pelli1920Layout.root.x <= 2 && pelli1920Layout.root.y <= 2 &&
+      pelli1920Layout.hud.x <= 2 && pelli1920Layout.hud.y <= 2 &&
+      pelli1920Layout.stage.x <= 2 && pelli1920Layout.stage.y <= 2 &&
+      pelli1920Layout.actions.x <= 2 && pelli1920Layout.actions.y <= 2 &&
+      pelli1920Layout.table.x <= 2 && pelli1920Layout.table.y <= 2 &&
+      pelli1920Layout.docX <= 2 &&
+      pelli1920Layout.hudInteractive === 0 &&
+      pelli1920Layout.hudHeight <= 40 &&
+      pelli1920Layout.actionsHeight <= 84 &&
+      pelli1920Layout.svgCount >= 6 &&
+      pelli1920Layout.widthErr < 0.05 &&
+      pelli1920Layout.overflowStyle !== 'auto' && pelli1920Layout.overflowStyle !== 'scroll',
+      `root=${JSON.stringify(pelli1920Layout.root)}, hud=${JSON.stringify(pelli1920Layout.hud)}/${pelli1920Layout.hudHeight}px, ` +
+      `stage=${JSON.stringify(pelli1920Layout.stage)}, actions=${JSON.stringify(pelli1920Layout.actions)}/${pelli1920Layout.actionsHeight.toFixed(0)}px, ` +
+      `table=${JSON.stringify(pelli1920Layout.table)}, docX=${pelli1920Layout.docX}, hudInteractive=${pelli1920Layout.hudInteractive}, ` +
+      `svg=${pelli1920Layout.svgCount}, widthErr=${pelli1920Layout.widthErr.toFixed(3)}, overflow=${pelli1920Layout.overflowStyle}`);
+
     const pelliNoSession = await page.evaluate(() => {
       const sel = document.getElementById('pelli-triplet');
       sel.value = '6';
@@ -9517,6 +9571,61 @@ function readSwExpectations() {
       pelliSaved.saveState === 'saved' && pelliSaved.bannerHidden,
       `caps=${pelliSaved.caps}, type=${pelliSaved.testType}, eye=${pelliSaved.eyeTested}/${pelliSaved.metricEye}, ` +
       `logcs=${pelliSaved.logcs}, saved=${pelliSaved.saved}/${pelliSaved.saveState}`);
+
+    // Pelli 390×844: vẫn giữ chữ 49mm, giảm bộ ba/slide + xếp dọc, không cuộn.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { window.__currentExam = null; });
+    await openTest('retina-pelli-robson');
+    await page.waitForTimeout(350);
+    const pelli390Layout = await page.evaluate(() => {
+      const root = document.querySelector('.pelli-scroll-wrap');
+      const hud = document.querySelector('.pelli-hud');
+      const stage = document.querySelector('.pelli-stage');
+      const actions = document.querySelector('.pelli-actions');
+      const table = document.querySelector('.pelli-table');
+      const svgs = [...document.querySelectorAll('.pelli-triplet svg')];
+      const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      const expected = 49 * pxPerMm;
+      const widths = svgs.map((s) => parseFloat(s.getAttribute('width')));
+      const overflow = (el) => el ? {
+        x: el.scrollWidth - el.clientWidth,
+        y: el.scrollHeight - el.clientHeight,
+      } : { x: 999, y: 999 };
+      return {
+        root: overflow(root),
+        hud: overflow(hud),
+        stage: overflow(stage),
+        actions: overflow(actions),
+        table: overflow(table),
+        docX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        hudInteractive: hud ? hud.querySelectorAll('button, select, input, a, [role="button"]').length : -1,
+        hudHeight: hud ? hud.getBoundingClientRect().height : 999,
+        svgCount: svgs.length,
+        tripletCells: document.querySelectorAll('.pelli-triplet-cell').length,
+        widthErr: widths.length ? Math.max(...widths.map((w) => Math.abs(w - expected))) : 999,
+        stacked: root ? root.classList.contains('pelli-shell--stacked') : false,
+        overflowStyle: root ? getComputedStyle(root).overflow : '',
+      };
+    });
+    check('Pelli 390×844: chữ 49mm giữ nguyên (giảm bộ ba/slide + xếp dọc), HUD 1 hàng, không overflow scroll',
+      pelli390Layout.root.x <= 2 && pelli390Layout.root.y <= 2 &&
+      pelli390Layout.hud.x <= 2 && pelli390Layout.hud.y <= 2 &&
+      pelli390Layout.stage.x <= 2 && pelli390Layout.stage.y <= 2 &&
+      pelli390Layout.actions.x <= 2 && pelli390Layout.actions.y <= 2 &&
+      pelli390Layout.table.x <= 2 && pelli390Layout.table.y <= 2 &&
+      pelli390Layout.docX <= 2 &&
+      pelli390Layout.hudInteractive === 0 &&
+      pelli390Layout.hudHeight <= 36 &&
+      pelli390Layout.stacked === true &&
+      pelli390Layout.tripletCells >= 1 && pelli390Layout.tripletCells <= 2 &&
+      pelli390Layout.svgCount >= 3 &&
+      pelli390Layout.widthErr < 0.05 &&
+      pelli390Layout.overflowStyle !== 'auto' && pelli390Layout.overflowStyle !== 'scroll',
+      `root=${JSON.stringify(pelli390Layout.root)}, hud=${JSON.stringify(pelli390Layout.hud)}/${pelli390Layout.hudHeight}px, ` +
+      `stage=${JSON.stringify(pelli390Layout.stage)}, actions=${JSON.stringify(pelli390Layout.actions)}, ` +
+      `table=${JSON.stringify(pelli390Layout.table)}, docX=${pelli390Layout.docX}, hudInteractive=${pelli390Layout.hudInteractive}, ` +
+      `cells=${pelli390Layout.tripletCells}, svg=${pelli390Layout.svgCount}, widthErr=${pelli390Layout.widthErr.toFixed(3)}, ` +
+      `stacked=${pelli390Layout.stacked}, overflow=${pelli390Layout.overflowStyle}`);
 
     // --- OKN: cảnh báo .vt-dialog Escape, HUD tránh menu, nút chạm 390, chưa/có phiên ---
     await page.setViewportSize({ width: 390, height: 844 });
