@@ -267,6 +267,10 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
       const errFrom = consoleErrors.length;
       await page.evaluate(() => document.querySelector('[data-test="maddox-grid"]').click());
       await page.waitForTimeout(900);
+      // Sidebar Maddox nay ẩn mặc định để không che lưới; mở bằng nút
+      // hiện bảng trước khi đổi khoảng cách (không nới assertion).
+      await page.click('[data-test="maddox-panel-toggle"]');
+      await page.waitForTimeout(250);
       let selectOk = true;
       try {
         await page.selectOption('#sel-far-dist', '500');
