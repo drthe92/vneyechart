@@ -427,6 +427,7 @@ const accommodationModule = {
     if (!this._running) return;
     this._flips += 1;
     this._saved = false;
+    this._changeTarget(1);
     this._updateTimerUI();
   },
 
@@ -588,6 +589,18 @@ const accommodationModule = {
         e.preventDefault();
         e.stopImmediatePropagation();
         this._changeTarget((e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1);
+        return;
+      }
+
+      // Space khi đang đo luôn là lật kính, kể cả focus đang ở nút (vd nút Sau).
+      // Chặn native click để Space không kích hoạt nút gây nhảy tiêu bản 2 lần.
+      if (e.key === ' ' && this._running) {
+        if (tag === 'BUTTON' || tag === 'SELECT') {
+          try { t.blur(); } catch (err) { /* ignore */ }
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this._countFlip();
         return;
       }
 

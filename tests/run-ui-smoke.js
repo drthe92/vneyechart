@@ -9159,6 +9159,51 @@ function readSwExpectations() {
       `targetsHidden=${accTab2.targetsHidden}, flipperHidden=${accTab2.flipperHidden}, ` +
       `flipperTarget=${accTab2.flipperTargetSvg}svg/${accTab2.flipperTargetVisible}`);
 
+    // Hồi quy 18/12: Space lật kính + tự nhảy tiêu bản ngay từ đầu phiên đo,
+    // không cần click "Sau" trước; focus ở nút Sau không được gây nhảy đôi.
+    await page.evaluate(() => {
+      const mod = window.__getTestModule('accommodation');
+      mod._resetTimer();
+      mod._targetIndex = 0;
+      mod._renderTarget();
+      document.getElementById('acc-flipper-start')?.click();
+    });
+    await page.waitForTimeout(80);
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(120);
+    const accSpaceImmediate = await page.evaluate(() => {
+      const mod = window.__getTestModule('accommodation');
+      return {
+        running: mod._running,
+        flips: mod._flips,
+        index: mod._targetIndex,
+        idxText: (document.getElementById('acc-flipper-target-index')?.textContent || '').trim(),
+      };
+    });
+    await page.focus('#acc-flipper-target-next');
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(120);
+    const accSpaceFocused = await page.evaluate(() => {
+      const mod = window.__getTestModule('accommodation');
+      return {
+        running: mod._running,
+        flips: mod._flips,
+        index: mod._targetIndex,
+        idxText: (document.getElementById('acc-flipper-target-index')?.textContent || '').trim(),
+        focused: document.activeElement?.id || '',
+      };
+    });
+    await page.evaluate(() => document.getElementById('acc-flipper-reset')?.click());
+    check('Hồi quy Flipper 18/12: Space ngay từ đầu phiên (chưa click Sau) → vật tiêu nhảy + đếm lật tăng; focus nút Sau không nhảy đôi',
+      accSpaceImmediate.running === true && accSpaceImmediate.flips === 1 &&
+      accSpaceImmediate.index === 1 && accSpaceImmediate.idxText === '2 / 6' &&
+      accSpaceFocused.running === true && accSpaceFocused.flips === 2 &&
+      accSpaceFocused.index === 2 && accSpaceFocused.idxText === '3 / 6',
+      `immediate: running=${accSpaceImmediate.running}, flips=${accSpaceImmediate.flips}, ` +
+      `target=${accSpaceImmediate.idxText} (#${accSpaceImmediate.index}); ` +
+      `focused-next: flips=${accSpaceFocused.flips}, target=${accSpaceFocused.idxText} (#${accSpaceFocused.index}), ` +
+      `focus=${accSpaceFocused.focused}`);
+
     await page.evaluate(() => {
       document.getElementById('acc-flipper-start')?.click();
       document.getElementById('acc-flipper-reset')?.focus();
