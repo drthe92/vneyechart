@@ -71,7 +71,6 @@ const ishiharaTest = {
   _presetId: ISHIHARA_DEFAULT_PRESET,
   _selectedEye: 'OD',
   _hints: false,
-  _autoAdvance: true,
   _marksByEye: { OD: {}, OS: {}, OU: {} },
   _eyeResults: {},
   _savedKeys: new Set(),
@@ -79,7 +78,6 @@ const ishiharaTest = {
   _orderPreset: null,
   _renderToken: 0,
   _keydownHandler: null,
-  _autoTimer: null,
   _tickTimer: null,
   _plateStartedAt: 0,
   _pid: null,
@@ -141,7 +139,6 @@ const ishiharaTest = {
 
   render(index) {
     const token = ++this._renderToken;
-    this._clearAutoTimer();
     this._clearTickTimer();
 
     const pid = (typeof localStorage !== 'undefined' && localStorage.getItem('currentPatientId')) || 'anonymous';
@@ -177,7 +174,6 @@ const ishiharaTest = {
 
   cleanup() {
     this._renderToken++;
-    this._clearAutoTimer();
     this._clearTickTimer();
     if (this._keydownHandler) {
       document.removeEventListener('keydown', this._keydownHandler, true);
@@ -231,10 +227,10 @@ const ishiharaTest = {
         <div class="ishihara-stage" data-test="ishihara-stage">
           ${this._viewMode === VIEW_SLIDER ? this._sliderHTML(index, plate, plates.length) : this._gridHTML()}
         </div>
-        <div class="ishihara-visual-warning">
-          Đo ở ~75 cm · Tắt Night Shift / Lọc ánh sáng xanh · Mỗi bảng ≤ 3 giây
-        </div>
         <div id="ishihara-score-panel" class="ishihara-score-panel vt-hud-bottom" data-test="ishihara-score-panel">
+          <div class="ishihara-visual-warning" data-test="ishihara-visual-warning">
+            Đo ở ~75 cm · Tắt Night Shift / Lọc ánh sáng xanh · Mỗi bảng ≤ 3 giây
+          </div>
           <div class="ishihara-controls-row" data-test="ishihara-controls">
             ${this._controlsHTML()}
           </div>
@@ -297,8 +293,7 @@ const ishiharaTest = {
           testId: 'ishihara-doc-link',
           className: 'ishihara-tool-btn',
         })}
-        <a class="ishihara-tool-btn" href="#" data-test="ishihara-d15-link"
-          title="Chuyển sang Farnsworth–Munsell D-15">Mở D-15 →</a>`;
+      `;
   },
 
   _discPx() {
@@ -434,10 +429,6 @@ const ishiharaTest = {
       <div class="ishihara-progressbar"><span style="width:${pct}%"></span></div>
       <div class="ishihara-score-actions">${options}</div>
       <div class="ishihara-score-meta">
-        <label class="ishihara-auto-label">
-          <input type="checkbox" id="ishihara-auto-advance" ${this._autoAdvance ? 'checked' : ''}>
-          Tự chuyển bảng sau 250 ms
-        </label>
         <button type="button" class="vt-btn vt-btn--save ishihara-save-btn" id="ishihara-save-btn"
           data-test="ishihara-save-btn" ${saved ? 'disabled' : ''}><span data-vt-save-label>${saved ? 'Đã lưu ✓' : '💾 Lưu kết quả'}</span></button>
       </div>
@@ -507,11 +498,6 @@ const ishiharaTest = {
 
     document.getElementById('ishihara-hints-toggle')?.addEventListener('click', () => this._toggleHints());
 
-    root.querySelector('[data-test="ishihara-d15-link"]')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      document.querySelector('[data-test="color-vision-d15"]')?.click();
-    });
-
     // Slider nav
     document.getElementById('ishiharaPrevBtn')?.addEventListener('click', () => this._go(-1));
     document.getElementById('ishiharaNextBtn')?.addEventListener('click', () => this._go(1));
@@ -571,10 +557,6 @@ const ishiharaTest = {
 
     document.getElementById('ishihara-start-exam-btn')?.addEventListener('click', () => {
       document.getElementById('start-exam-btn')?.click();
-    });
-
-    document.getElementById('ishihara-auto-advance')?.addEventListener('change', (e) => {
-      this._autoAdvance = !!e.target.checked;
     });
 
     const saveBtn = document.getElementById('ishihara-save-btn');
@@ -656,20 +638,6 @@ const ishiharaTest = {
     this._savedKeys.delete(this._saveKey());
     this._refreshUI();
     this._updateGridStatus();
-
-    if (this._autoAdvance && this._viewMode === VIEW_SLIDER) {
-      const plates = this._currentPlates();
-      const idx = this._currentIndex();
-      if (idx < plates.length - 1) {
-        this._clearAutoTimer();
-        const token = this._renderToken;
-        this._autoTimer = setTimeout(() => {
-          if (token !== this._renderToken) return;
-          if (window.__state?.currentTest !== this.id) return;
-          this._go(1);
-        }, 250);
-      }
-    }
   },
 
   _toggleHints() {
@@ -777,13 +745,6 @@ const ishiharaTest = {
   // ============================================================
   //  Timer
   // ============================================================
-
-  _clearAutoTimer() {
-    if (this._autoTimer) {
-      clearTimeout(this._autoTimer);
-      this._autoTimer = null;
-    }
-  },
 
   _clearTickTimer() {
     if (this._tickTimer) {

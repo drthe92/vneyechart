@@ -6110,22 +6110,14 @@ function readSwExpectations() {
       window.__displayManager.applyPreset('highContrast');
     });
     await page.waitForTimeout(500);
-    // Nút gợi ý trên toolbar Ishihara → mở D-15 (v2.2 chỉ nối luồng).
+    // Toolbar Ishihara đã bỏ nút mở D-15; D-15 vẫn mở từ menu.
     await openTest('retina-ishihara');
     const ishLink = await page.evaluate(() => ({
       exists: !!document.querySelector('[data-test="ishihara-d15-link"]'),
-      text: (document.querySelector('[data-test="ishihara-d15-link"]')?.textContent || '').trim(),
     }));
-    if (ishLink.exists) {
-      await page.evaluate(() => document.querySelector('[data-test="ishihara-d15-link"]').click());
-      // [FLAKE-1] Chờ module D-15 mở thay vì ngủ 1000ms.
-      await waitForUi(page, 'Ishihara → D-15: currentTest = color-vision-d15',
-        () => window.__state.currentTest === 'color-vision-d15', null, 8000);
-    }
-    const viaIshihara = await page.evaluate(() => window.__state.currentTest);
-    check('Ishihara toolbar: nút "Mở D-15 đánh giá trục sắc giác →" mở đúng module',
-      ishLink.exists && /D-15/.test(ishLink.text) && viaIshihara === 'color-vision-d15',
-      `exists=${ishLink.exists}, text="${ishLink.text}", test=${viaIshihara}`);
+    check('Ishihara toolbar: đã bỏ nút "Mở D-15 →" (D-15 mở từ menu)',
+      ishLink.exists === false,
+      `exists=${ishLink.exists}`);
 
     await openTest('color-vision-d15');
     await page.evaluate(() => {
@@ -7611,6 +7603,85 @@ function readSwExpectations() {
       `imgs=${ishiharaLoad.count}, allNatural=${ishiharaLoad.allNatural}, fallback=${ishiharaLoad.fallback}, ` +
       `preset=${ishiharaLoad.preset}, errors=${ishiharaErrs1.length}`);
 
+    // ----- #1b: Lưới 24 bảng đủ 24 trong stage (không cắt), bỏ tự chuyển 250ms,
+    // dòng lưu ý nằm trong HUD dưới, HUD dưới + vùng trung tâm rộng 85% -----
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._presetId = 'full24';
+      m._resetOrder();
+      m._viewMode = 'grid';
+      m._hints = false;
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await waitForUi(page, 'Ishihara grid full24: 24 ảnh tải xong',
+      () => {
+        const imgs = Array.from(document.querySelectorAll('.ishihara-grid img.ishihara-img'));
+        return imgs.length === 24 && imgs.every((img) => img.complete);
+      }, null, 10000);
+    const ishLayout = await page.evaluate(async () => {
+      const imgs = [...document.querySelectorAll('.ishihara-grid img.ishihara-img')];
+      await Promise.all(imgs.map((img) => (img.complete
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+        }))));
+      const stageEl = document.querySelector('[data-test="ishihara-stage"]');
+      const rootEl = document.querySelector('[data-test="ishihara-root"]');
+      const panelEl = document.querySelector('[data-test="ishihara-score-panel"]');
+      const warningEl = document.querySelector('[data-test="ishihara-visual-warning"]');
+      const stage = stageEl.getBoundingClientRect();
+      const root = rootEl.getBoundingClientRect();
+      const panel = panelEl.getBoundingClientRect();
+      const figs = [...document.querySelectorAll('.ishihara-grid .ishihara-figure')].map((f) => f.getBoundingClientRect());
+      const imgRects = imgs.map((img) => img.getBoundingClientRect());
+      return {
+        count: figs.length,
+        allInStage: figs.every((r) => r.top >= stage.top - 1 && r.bottom <= stage.bottom + 1 &&
+          r.left >= stage.left - 1 && r.right <= stage.right + 1),
+        imgsVisible: imgRects.every((r) => r.width > 0 && r.height > 0),
+        stagePct: root.width ? (stage.width / root.width) * 100 : 0,
+        panelPct: root.width ? (panel.width / root.width) * 100 : 0,
+        warningInPanel: !!warningEl && !!warningEl.closest('[data-test="ishihara-score-panel"]'),
+        warningOutsideStage: !!warningEl && !warningEl.closest('[data-test="ishihara-stage"]'),
+      };
+    });
+    check('ISHIHARA #1b Lưới 24 bảng hiển thị đủ 24 trong stage; lưu ý ở HUD dưới; HUD + stage rộng 85%',
+      ishLayout.count === 24 && ishLayout.allInStage && ishLayout.imgsVisible &&
+      Math.abs(ishLayout.stagePct - 85) <= 1.5 && Math.abs(ishLayout.panelPct - 85) <= 1.5 &&
+      ishLayout.warningInPanel && ishLayout.warningOutsideStage,
+      `count=${ishLayout.count}, allInStage=${ishLayout.allInStage}, imgs=${ishLayout.imgsVisible}, ` +
+      `stage=${ishLayout.stagePct.toFixed(1)}%, panel=${ishLayout.panelPct.toFixed(1)}%, ` +
+      `warningInPanel=${ishLayout.warningInPanel}/${ishLayout.warningOutsideStage}`);
+
+    // Bỏ tự động chuyển sau 250ms: chấm điểm không đổi bảng; không còn checkbox.
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._presetId = 'quick14';
+      m._resetOrder();
+      m._viewMode = 'slider';
+      m._hints = false;
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(200);
+    const ishNoAuto = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      const checkbox = document.getElementById('ishihara-auto-advance');
+      const plate = m._currentPlate();
+      m._setMark(plate.options[0].code);
+      return { hasCheckbox: !!checkbox, step: window.__state.stepIndex };
+    });
+    await page.waitForTimeout(400);
+    const ishNoAutoAfter = await page.evaluate(() => ({
+      step: window.__state.stepIndex,
+      d15: !!document.querySelector('[data-test="ishihara-d15-link"]'),
+    }));
+    check('ISHIHARA #1c Đã bỏ tự chuyển bảng sau 250ms + checkbox tự chuyển + nút Mở D-15',
+      !ishNoAuto.hasCheckbox && ishNoAuto.step === 0 && ishNoAutoAfter.step === 0 && !ishNoAutoAfter.d15,
+      `checkbox=${ishNoAuto.hasCheckbox}, step=${ishNoAuto.step}→${ishNoAutoAfter.step}, d15=${ishNoAutoAfter.d15}`);
+
     // ----- #2: Slider + Grid ↔ Slider giữ stepIndex; click Grid mở đúng đĩa -----
     await page.evaluate(() => {
       const m = window.__getTestModule('retina-ishihara');
@@ -7985,6 +8056,42 @@ function readSwExpectations() {
       ishMobile.minW >= 44 && ishMobile.minH >= 44 && ishMobile.toggleVisible && !ishMobile.overlap,
       `overflowX=${ishMobile.overflowX}, buttons=${ishMobile.buttons}, ` +
       `min=${ishMobile.minW.toFixed(1)}×${ishMobile.minH.toFixed(1)}, overlap=${ishMobile.overlap}`);
+
+    // ----- #8: 390×844 lưới 24 bảng vẫn hiển thị đủ trong stage, không tràn ngang -----
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._presetId = 'full24';
+      m._resetOrder();
+      m._viewMode = 'grid';
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
+    await page.waitForTimeout(500);
+    const ishMobileGrid = await page.evaluate(() => {
+      const root = document.querySelector('[data-test="ishihara-root"]');
+      const stage = document.querySelector('[data-test="ishihara-stage"]').getBoundingClientRect();
+      const figs = [...document.querySelectorAll('.ishihara-grid .ishihara-figure')].map((f) => f.getBoundingClientRect());
+      return {
+        count: figs.length,
+        allInStage: figs.every((r) => r.top >= stage.top - 1 && r.bottom <= stage.bottom + 1 &&
+          r.left >= stage.left - 1 && r.right <= stage.right + 1),
+        overflowX: Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+        ),
+      };
+    });
+    check('ISHIHARA #8 390×844: lưới 24 bảng hiển thị đủ 24 trong stage, không tràn ngang',
+      ishMobileGrid.count === 24 && ishMobileGrid.allInStage && ishMobileGrid.overflowX <= 2,
+      `count=${ishMobileGrid.count}, allInStage=${ishMobileGrid.allInStage}, overflowX=${ishMobileGrid.overflowX}`);
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      m._presetId = 'quick14';
+      m._resetOrder();
+      m._viewMode = 'slider';
+      window.__state.stepIndex = 0;
+      m.render(0);
+    });
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
 

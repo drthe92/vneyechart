@@ -6019,7 +6019,7 @@
 
 /* Ishihara: top thông tin tĩnh; dưới gom điều khiển + chấm điểm + docs. */
 .ishihara-root .ishihara-score-panel {
-  width: min(900px, 99%);
+  width: 85%;
   max-width: 100%;
 }
 

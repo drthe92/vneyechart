@@ -1,4 +1,4 @@
-// SW_BUILD: e786f275db61
+// SW_BUILD: 4b4b65e0fc60
 /* sw.js — Service Worker cho PWA Vision EMR (plan PWA offline §1.3)
  *
  * 4 cache bucket độc lập:
