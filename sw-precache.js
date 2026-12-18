@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-637882e9';
+self.APP_CACHE = 'vision-emr-app-65bf447c';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',

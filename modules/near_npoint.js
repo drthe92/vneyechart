@@ -223,17 +223,31 @@ const nearNpointModule = {
         </div>
 
         <div class="npt-panel">
-          <div class="npt-meta">
-            <div class="npt-meta__row">
-              <span class="npt-meta__label">Ứng dụng</span>
-              <strong class="npt-meta__value">${level.desc}</strong>
+          <div class="npt-panel__bar">
+            <div class="npt-meta">
+              <span class="npt-meta__item">
+                <span class="npt-meta__label">Ứng dụng</span>
+                <strong class="npt-meta__value">${level.desc}</strong>
+              </span>
+              <span class="npt-meta__item">
+                <span class="npt-meta__label">Cấp độ</span>
+                <span class="npt-meta__value" id="npt-level-index">${safeIndex + 1}/${NPOINT_LEVELS.length}</span>
+              </span>
             </div>
-            <div class="npt-meta__row">
-              <span class="npt-meta__label">Cấp độ</span>
-              <span class="npt-meta__value" id="npt-level-index">${safeIndex + 1}/${NPOINT_LEVELS.length}</span>
+            <p id="npt-status" class="npt-status" role="status"></p>
+            <div class="npt-toolbar">
+              <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-increase"
+                title="Tăng cỡ (N lớn hơn)" ${safeIndex === 0 ? 'disabled' : ''}>A+ Tăng cỡ</button>
+              <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-decrease"
+                title="Giảm cỡ (N nhỏ hơn)" ${safeIndex === NPOINT_LEVELS.length - 1 ? 'disabled' : ''}>A− Giảm cỡ</button>
+              <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="shuffle"
+                title="Đổi đoạn (Phím cách)">🔀 Đổi đoạn</button>
+              <button id="near-npoint-save-btn" type="button" class="vt-btn vt-btn--save npt-save-btn"
+                data-test="near-npoint-save-btn">
+                <span data-vt-save-label>Lưu EMR</span>
+              </button>
             </div>
           </div>
-
           <div class="npt-banner">
             ${renderNoSessionBanner({
               bannerId: 'npt-no-session',
@@ -241,20 +255,6 @@ const nearNpointModule = {
               startButtonTestId: 'npt-start-exam-btn',
               hidden: !!window.__currentExam,
             })}
-          </div>
-          <p id="npt-status" class="npt-status" role="status"></p>
-
-          <div class="npt-toolbar">
-            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-increase"
-              title="Tăng cỡ chữ (N lớn hơn)" ${safeIndex === 0 ? 'disabled' : ''}>A+ Tăng cỡ</button>
-            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="font-decrease"
-              title="Giảm cỡ chữ (N nhỏ hơn)" ${safeIndex === NPOINT_LEVELS.length - 1 ? 'disabled' : ''}>A− Giảm cỡ</button>
-            <button type="button" class="vt-btn vt-btn--secondary npt-tool-btn" data-action="shuffle"
-              title="Đổi đoạn văn (Phím cách)">🔀 Đổi đoạn</button>
-            <button id="near-npoint-save-btn" type="button" class="vt-btn vt-btn--save npt-save-btn"
-              data-test="near-npoint-save-btn">
-              <span data-vt-save-label>Lưu EMR</span>
-            </button>
           </div>
         </div>
       </div>
@@ -329,6 +329,11 @@ const nearNpointModule = {
     }
   },
 
+  /** Làm mới banner/trạng thái lưu khi mở lại bài đang chạy (không reset đo). */
+  refreshSessionUI() {
+    this._updateSaveUI();
+  },
+
   _updateSaveUI() {
     const hasSession = !!window.__currentExam;
     const renderInfo = this._lastRender || { level: NPOINT_LEVELS[this._currentIndex] || NPOINT_LEVELS[0] };
@@ -351,13 +356,13 @@ const nearNpointModule = {
     if (status) {
       if (this._saved) {
         status.removeAttribute('data-tone');
-        status.textContent = 'Đã lưu kết quả N-point vào hồ sơ phiên khám.';
+        status.textContent = 'Đã lưu vào hồ sơ.';
       } else if (!hasSession) {
         status.setAttribute('data-tone', 'warning');
-        status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám” rồi lưu lại.';
+        status.textContent = 'Chưa mở phiên khám — chưa lưu.';
       } else {
         status.removeAttribute('data-tone');
-        status.textContent = `Đang đo ${renderInfo.level.label} — bấm “Lưu EMR” để ghi vào hồ sơ.`;
+        status.textContent = `Đang đo ${renderInfo.level.label}`;
       }
     }
   },

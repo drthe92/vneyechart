@@ -223,15 +223,16 @@ const etdrsChart = {
     const board = document.getElementById('display-board');
     if (!board) return;
 
-    // Hàm build hàng với n ký tự đầu tiên. Mỗi chữ có data-letter-index để
-    // bác sĩ click trực tiếp chữ đọc SAI.
+    // Hàm build hàng với n ký tự đầu tiên. Chữ là SVG không tương tác trên
+    // Host: click chữ = chuyển bảng như click nền (chấm chữ sai chỉ từ Remote).
+    // data-letter-index + data-wrong giữ để Remote đồng bộ dấu chữ sai.
     const buildRow = (n) => {
       const row = [];
       row.push(`<div class="etdrs-row" style="gap:${gap}px">`);
       this._letters.slice(0, n).forEach((letter, i) => {
         const path = this._paths[letter] || '';
-        const pressed = this._wrong.has(i) ? 'true' : 'false';
-        row.push(`<svg data-letter-index="${i}" class="etdrs-letter" role="button" tabindex="0" aria-label="Chữ Sloan ${letter} — bấm nếu đọc sai" aria-pressed="${pressed}" viewBox="${DR_THE_VIEWBOX}" width="${pxSize}" height="${pxSize}" xmlns="http://www.w3.org/2000/svg">${path}</svg>`);
+        const wrong = this._wrong.has(i) ? 'true' : 'false';
+        row.push(`<svg data-letter-index="${i}" data-wrong="${wrong}" class="etdrs-letter" role="img" aria-label="Chữ Sloan ${letter}" viewBox="${DR_THE_VIEWBOX}" width="${pxSize}" height="${pxSize}" xmlns="http://www.w3.org/2000/svg">${path}</svg>`);
       });
       row.push('</div>');
       return row.join('');
@@ -351,31 +352,32 @@ const etdrsChart = {
     };
     return `
       <div id="etdrs-score-panel" class="etdrs-panel">
-        <div class="etdrs-panel__row">
-          <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
-            ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
+        <div class="etdrs-panel__bar">
+          <div class="etdrs-panel__row">
+            <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
+              ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
+            </div>
+            <label class="etdrs-field" for="etdrs-lens">Kính:
+              <select id="etdrs-lens" class="vt-select">
+                ${lensOption('UCVA', 'UCVA (không kính)')}
+                ${lensOption('BCVA', 'BCVA (kính tối ưu)')}
+                ${lensOption('Kính lỗ', 'Kính lỗ (pinhole)')}
+              </select>
+            </label>
+            <a id="etdrs-doc-link" href="/docs/etdrs_va.html" target="_blank" rel="noopener"
+              class="vt-btn vt-btn--ghost">📖 Tài liệu</a>
           </div>
-          <label class="etdrs-field" for="etdrs-lens">Tình trạng kính:
-            <select id="etdrs-lens" class="vt-select">
-              ${lensOption('UCVA', 'UCVA (không kính)')}
-              ${lensOption('BCVA', 'BCVA (kính tối ưu)')}
-              ${lensOption('Kính lỗ', 'Kính lỗ (pinhole)')}
-            </select>
-          </label>
-          <a id="etdrs-doc-link" href="/docs/etdrs_va.html" target="_blank" rel="noopener"
-            class="vt-btn vt-btn--ghost">📖 Tài liệu</a>
+          <div class="etdrs-panel__controls">
+            ${Array.from({ length: total + 1 }, (_, k) => `<button type="button" class="etdrs-score-btn" data-correct="${k}" aria-pressed="false">${k}/${total}</button>`).join('')}
+            <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="prev" aria-label="Dòng trước">◀</button>
+            <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="next" aria-label="Dòng sau">▶</button>
+            <button type="button" id="etdrs-shuffle-btn" class="vt-btn vt-btn--secondary" aria-label="Đổi chữ">Đổi chữ</button>
+            <button type="button" id="etdrs-save-btn" class="vt-btn vt-btn--save" disabled>
+              <span data-vt-save-label>Lưu kết quả</span>
+            </button>
+          </div>
         </div>
-        <p class="etdrs-panel__hint">Chấm dòng ngưỡng: bấm chữ đọc SAI, hoặc chọn số chữ đúng</p>
-        <div class="etdrs-panel__controls">
-          ${Array.from({ length: total + 1 }, (_, k) => `<button type="button" class="etdrs-score-btn" data-correct="${k}" aria-pressed="false">${k}/${total}</button>`).join('')}
-          <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="prev" aria-label="Dòng trước">◀</button>
-          <button type="button" class="etdrs-row-nav vt-btn vt-btn--secondary" data-dir="next" aria-label="Dòng sau">▶</button>
-          <button type="button" id="etdrs-shuffle-btn" class="vt-btn vt-btn--secondary" aria-label="Đổi chữ">Đổi chữ</button>
-          <button type="button" id="etdrs-save-btn" class="vt-btn vt-btn--save" disabled>
-            <span data-vt-save-label>Lưu kết quả</span>
-          </button>
-        </div>
-        <p id="etdrs-score-note" class="etdrs-panel__note">LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.</p>
+        <p id="etdrs-score-note" class="etdrs-panel__note">Chọn số chữ đúng 0–5 · phím 0–5 · S lưu</p>
         ${renderNoSessionBanner({
           bannerId: 'etdrs-no-session',
           startButtonId: 'etdrs-start-exam-btn',
@@ -482,16 +484,8 @@ const etdrsChart = {
     const shuffleBtn = document.getElementById('etdrs-shuffle-btn');
     if (shuffleBtn) shuffleBtn.addEventListener('click', () => this.randomize());
 
-    document.querySelectorAll('.etdrs-letter').forEach((el) => {
-      el.addEventListener('click', () => this._toggleLetter(el, total));
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          this._toggleLetter(el, total);
-        }
-      });
-    });
+    // Host: click chuột trên chữ đi qua UniversalInput như click nền
+    // (trái NEXT, phải PREV, giữa SHUFFLE) — không chấm chữ sai tại đây.
 
     // Phím tắt: 0–5 chọn số chữ đúng, S lưu (mobile/remote không có chuột).
     if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
@@ -535,13 +529,7 @@ const etdrsChart = {
     });
   },
 
-  _toggleLetter(el, total) {
-    const idx = parseInt(el.dataset.letterIndex, 10);
-    if (isNaN(idx)) return;
-    this._toggleLetterIndex(idx, total);
-  },
-
-  /** Chấm/bỏ chấm 1 chữ theo index (dùng chung cho click và Remote). */
+  /** Chấm/bỏ chấm 1 chữ theo index (chỉ dùng cho Remote điện thoại). */
   _toggleLetterIndex(idx, total) {
     if (isNaN(idx) || idx < 0 || idx >= total) return;
     if (this._correctCount === null) {
@@ -587,7 +575,7 @@ const etdrsChart = {
       const wrong = this._wrong && this._wrong.has(idx);
       el.style.opacity = wrong ? '0.18' : '1';
       el.style.filter = wrong ? 'grayscale(1)' : 'none';
-      el.setAttribute('aria-pressed', wrong ? 'true' : 'false');
+      el.setAttribute('data-wrong', wrong ? 'true' : 'false');
     });
   },
 
@@ -644,7 +632,7 @@ const etdrsChart = {
       if (this._stopReached) {
         note.innerHTML = `<strong class="etdrs-note-strong">Đã đạt ngưỡng dừng: sai ${this._wrong.size} chữ trên dòng này.</strong> Đây là dòng dừng cuối cùng — bấm “Lưu kết quả” (hoặc phím S).`;
       } else {
-        note.textContent = 'LogMAR = 1.1 − 0.02 × tổng số chữ đúng (kể cả chữ đúng trên dòng dừng). Sai 2 chữ/dòng 5 chữ → dừng tại dòng đó. Phím 0–5 chọn số chữ đúng, S để lưu.';
+        note.textContent = 'Chọn số chữ đúng 0–5 · phím 0–5 · S lưu';
       }
     }
 

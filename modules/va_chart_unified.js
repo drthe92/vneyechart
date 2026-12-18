@@ -959,18 +959,12 @@ function createVaChart(config) {
       const board = document.getElementById('display-board');
       if (!board) return;
 
-      // Vùng bảng: bấm nền trống không được chuyển dòng (UniversalInput nghe
-      // mousedown ở document). Click trên ký tự PHẢI nổi lên document để
-      // UniversalInput dịch trái→NEXT, phải→PREV, giữa→SHUFFLE — chặn mọi
-      // mousedown ở stage từng làm chuột chết trên toàn bảng (hồi quy dcd9472).
+      // Vùng bảng: mọi mousedown (nền trống hay ký tự) đều nổi lên document
+      // để UniversalInput dịch trái→NEXT, phải→PREV, giữa→SHUFFLE — giống ETDRS.
+      // Không chặn mousedown ở stage (chặn từng làm chuột chết toàn bảng).
       const stage = board.querySelector('.va-chart-stage');
       if (stage && !stage.dataset.vaNoAdvance) {
         stage.dataset.vaNoAdvance = '1';
-        stage.addEventListener('mousedown', (e) => {
-          const t = e.target;
-          const onGlyph = !!(t && typeof t.closest === 'function' && t.closest('.va-optotype-glyph'));
-          if (!onGlyph) e.stopPropagation();
-        });
 
         // Khi bảng tràn khung (màn hẹp), ưu tiên cuộn ngang/dọc thay vì để
         // UniversalInput biến thao tác vuốt/lăn chuột thành NEXT/PREV.

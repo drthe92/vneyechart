@@ -300,10 +300,10 @@ class UniversalInput {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) {
       return;
     }
-    // Enter/Space trên control đang focus chỉ kích hoạt control đó (vd. chấm
-    // chữ ETDRS sai); không được phát app:next/app:shuffle làm nhảy dòng/đổi chữ.
+    // Enter/Space trên control đang focus chỉ kích hoạt control đó;
+    // không được phát app:next/app:shuffle làm nhảy dòng/đổi chữ.
     const focusedActivator = (t && typeof t.closest === 'function')
-      ? t.closest('[role="button"], .etdrs-letter')
+      ? t.closest('[role="button"]')
       : null;
     if (focusedActivator && (e.key === 'Enter' || e.key === ' ')) return;
     const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -434,7 +434,7 @@ class UniversalInput {
     // Bỏ qua tương tác trên button, link, input, sidebar/modal/control panel.
     const tgt = e.target;
     const control = (tgt && typeof tgt.closest === 'function')
-      ? tgt.closest('button, a, input, select, textarea, [role="button"], .etdrs-letter, #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, #ishihara-score-panel, .ishihara-grid .ishihara-figure, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info, .d15-root, .hrr-root, .hrr-workspace')
+      ? tgt.closest('button, a, input, select, textarea, [role="button"], #sidebar, .exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, .modal-optimized, #etdrs-score-panel, #pelli-score-panel, #ishihara-score-panel, .ishihara-grid .ishihara-figure, .acc-wrap, .amsler-toolbar, .ishihara-toolbar, .duo-toolbar, #ac-e-pad, .astig-info, .d15-root, .hrr-root, .hrr-workspace')
       : null;
     if (control) return;
 

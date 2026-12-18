@@ -643,61 +643,113 @@ function readSwExpectations() {
     check('ETDRS render được (qua gate Xem demo)', render1.svg > 0, `${render1.svg} SVG`);
 
     // ================================================================
-    // P1 — Enter/Space trên chữ đang focus không kích UniversalInput
+    // Đợt A #3 — ETDRS Host: chữ không chấm điểm click; click chữ/nền = chuyển bảng
     // ================================================================
     const readLetters = () => page.evaluate(() => Array.from(
       document.querySelectorAll('.etdrs-letter')
     ).map(el => el.getAttribute('aria-label')));
-    await page.locator('.etdrs-letter').first().focus();
-    const actBefore = await page.evaluate(() => ({
+    const etdrsLetterAttrs = await page.evaluate(() => {
+      const letters = Array.from(document.querySelectorAll('.etdrs-letter'));
+      return {
+        count: letters.length,
+        roleButtons: letters.filter((el) => el.getAttribute('role') === 'button').length,
+        tabbable: letters.filter((el) => el.hasAttribute('tabindex')).length,
+        ariaPressed: letters.filter((el) => el.hasAttribute('aria-pressed')).length,
+      };
+    });
+    check('ETDRS Host: chữ không còn role button/tabindex/aria-pressed (không chấm điểm bằng click)',
+      etdrsLetterAttrs.count > 0 && etdrsLetterAttrs.roleButtons === 0 &&
+      etdrsLetterAttrs.tabbable === 0 && etdrsLetterAttrs.ariaPressed === 0,
+      `letters=${etdrsLetterAttrs.count}, roleBtn=${etdrsLetterAttrs.roleButtons}, tab=${etdrsLetterAttrs.tabbable}, ariaPressed=${etdrsLetterAttrs.ariaPressed}`);
+
+    // Click chuột trái trên chữ → NEXT (như click nền), không chấm chữ sai.
+    const letterClickBefore = await page.evaluate(() => ({
       step: window.__state.stepIndex,
-      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
+      letters: window.__getTestModule('far-vision-etdrs')._letters.slice(0, window.__getTestModule('far-vision-etdrs')._total).join(''),
     }));
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(250);
-    const actEnter = await page.evaluate(() => ({
-      step: window.__state.stepIndex,
-      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
-      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
-    }));
-    check('ETDRS: Enter trên chữ đang focus chỉ chấm chữ (không next)',
-      actEnter.step === actBefore.step && actEnter.pressed === 'true' &&
-      actEnter.letters.join('|') === actBefore.letters.join('|'),
-      `step ${actBefore.step} → ${actEnter.step}, pressed=${actEnter.pressed}`);
-    await page.keyboard.press('Enter'); // bỏ chấm chữ để về trạng thái sạch
-    await page.waitForTimeout(150);
-    const beforeSpace = await readLetters();
-    const stepBeforeSpace = await page.evaluate(() => window.__state.stepIndex);
-    await page.keyboard.press(' ');
-    await page.waitForTimeout(250);
-    const afterSpace = await page.evaluate(() => ({
-      step: window.__state.stepIndex,
-      letters: Array.from(document.querySelectorAll('.etdrs-letter')).map(el => el.getAttribute('aria-label')),
-      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
-    }));
-    check('ETDRS: Space trên chữ đang focus không shuffle/next',
-      afterSpace.step === stepBeforeSpace &&
-      afterSpace.letters.join('|') === beforeSpace.join('|') &&
-      afterSpace.pressed === 'true',
-      `step=${afterSpace.step}, pressed=${afterSpace.pressed}`);
+    await page.locator('.etdrs-letter').first().click();
+    await page.waitForTimeout(700);
+    const letterClickAfter = await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      return {
+        step: window.__state.stepIndex,
+        letters: m._letters.slice(0, m._total).join(''),
+        wrong: document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length,
+        correct: m._correctCount,
+      };
+    });
+    check('ETDRS Host: chuột trái trên chữ → chuyển bảng như nền, không đánh dấu sai',
+      letterClickAfter.step === letterClickBefore.step + 1 &&
+      letterClickAfter.letters !== letterClickBefore.letters &&
+      letterClickAfter.wrong === 0 && letterClickAfter.correct === null,
+      `step ${letterClickBefore.step}→${letterClickAfter.step}, letters ${letterClickBefore.letters}→${letterClickAfter.letters}, wrong=${letterClickAfter.wrong}, correct=${letterClickAfter.correct}`);
+
+    // Chuột phải trên chữ → PREV (như click nền).
+    const etdrsRightBefore = await page.evaluate(() => window.__state.stepIndex);
+    await page.evaluate(() => {
+      const el = document.querySelector('.etdrs-letter');
+      el?.dispatchEvent(new MouseEvent('mousedown', {
+        bubbles: true, cancelable: true, view: window, button: 2, buttons: 2,
+      }));
+    });
+    await page.waitForTimeout(700);
+    const etdrsRightAfter = await page.evaluate(() => window.__state.stepIndex);
+    check('ETDRS Host: chuột phải trên chữ → PREV (lùi bảng)',
+      etdrsRightAfter === etdrsRightBefore - 1,
+      `step ${etdrsRightBefore}→${etdrsRightAfter}`);
+
+    // Click chuột trái trên nền trống vùng bảng ETDRS → NEXT.
+    const etdrsBlankPoint = await page.evaluate(() => {
+      const area = document.getElementById('etdrs-chart-area');
+      if (!area) return null;
+      const r = area.getBoundingClientRect();
+      const pts = [
+        [r.left + 8, r.top + 8], [r.right - 8, r.top + 8],
+        [r.left + 8, r.bottom - 8], [r.right - 8, r.bottom - 8],
+      ];
+      for (const [x, y] of pts) {
+        const el = document.elementFromPoint(x, y);
+        if (el && area.contains(el) && !el.closest('.etdrs-letter') && !el.closest('button')) {
+          return { x, y, tag: el.tagName };
+        }
+      }
+      return null;
+    });
+    const etdrsBlankBefore = await page.evaluate(() => window.__state.stepIndex);
+    if (etdrsBlankPoint) {
+      await page.mouse.click(etdrsBlankPoint.x, etdrsBlankPoint.y);
+      await page.waitForTimeout(700);
+    }
+    const etdrsBlankAfter = await page.evaluate(() => window.__state.stepIndex);
+    check('ETDRS Host: chuột trái trên nền trống → NEXT',
+      !!etdrsBlankPoint && etdrsBlankAfter === etdrsBlankBefore + 1,
+      etdrsBlankPoint
+        ? `target=${etdrsBlankPoint.tag}, step ${etdrsBlankBefore}→${etdrsBlankAfter}`
+        : 'không tìm được điểm nền trống');
 
     // ================================================================
-    // UI 30/11 — mỗi lần chuyển hàng (xuống/lên) đổi 5 chữ + xóa điểm cũ
+    // UI 30/11 — chuyển hàng đổi 5 chữ + xóa dấu chữ sai (đường Remote)
     // ================================================================
-    await page.evaluate(() => document.querySelectorAll('.etdrs-letter')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    await page.waitForTimeout(150);
     const rowA = await readLetters();
-    const markedA = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length);
+    await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._toggleLetterIndex(1, m._total || 5);
+    });
+    await page.waitForTimeout(150);
+    const markedA = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length);
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(800);
     const rowB = await readLetters();
     // Chấm 1 chữ sai ở hàng mới rồi lùi lên — dấu sai không được mang sang hàng khác
-    await page.evaluate(() => document.querySelectorAll('.etdrs-letter')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.evaluate(() => {
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._toggleLetterIndex(0, m._total || 5);
+    });
     await page.waitForTimeout(150);
     await page.keyboard.press('ArrowLeft');
     await page.waitForTimeout(800);
     const rowBack = await readLetters();
-    const marksBack = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length);
+    const marksBack = await page.evaluate(() => document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length);
     check('ETDRS: chuyển xuống rồi lên đều random lại bộ chữ + xóa điểm hàng cũ',
       markedA > 0 && rowA.join('|') !== rowB.join('|') &&
       rowB.join('|') !== rowBack.join('|') && marksBack === 0,
@@ -730,19 +782,40 @@ function readSwExpectations() {
       render4.step > render2.step, `step ${render2.step} → ${render4.step}`);
 
     // ================================================================
-    // P0 ETDRS — chấm chữ sai, phiên khám, lưu OD/OS
+    // P0 ETDRS — HUD dưới gọn 1–2 dòng, phiên khám, lưu OD/OS
     // ================================================================
-    // 1) Click chấm chữ SAI không được kích hoạt app:next (không nhảy dòng)
-    const beforeLetter = await page.evaluate(() => window.__state.stepIndex);
-    await page.locator('.etdrs-letter').first().click();
-    await page.waitForTimeout(350);
-    const afterLetter = await page.evaluate(() => ({
-      step: window.__state.stepIndex,
-      pressed: document.querySelector('.etdrs-letter')?.getAttribute('aria-pressed'),
-    }));
-    check('ETDRS: click chấm chữ sai KHÔNG nhảy dòng',
-      afterLetter.step === beforeLetter && afterLetter.pressed === 'true',
-      `step ${beforeLetter} → ${afterLetter.step}, aria-pressed=${afterLetter.pressed}`);
+    // 1) HUD dưới ETDRS: 1 hàng thao tác + 1 dòng ghi chú ngắn; bỏ hướng dẫn click chữ sai
+    const etdrsPanelCompact = await page.evaluate(() => {
+      const panel = document.getElementById('etdrs-score-panel');
+      const bar = panel?.querySelector('.etdrs-panel__bar');
+      const note = document.getElementById('etdrs-score-note');
+      const hint = panel?.querySelector('.etdrs-panel__hint');
+      const r = (el) => (el ? el.getBoundingClientRect() : null);
+      const br = r(bar);
+      const nr = r(note);
+      const eye = r(document.getElementById('etdrs-eye'));
+      const save = r(document.getElementById('etdrs-save-btn'));
+      return {
+        barH: br ? br.height : 999,
+        noteH: nr ? nr.height : 999,
+        // Cùng hàng: chồng theo trục dọc và cùng nằm trong thanh thao tác
+        // (không so giao ngang vì eye ở đầu trái, save ở cuối phải của bar).
+        sameRow: !!(eye && save && br) &&
+          eye.right <= save.left + 1 &&
+          eye.top >= br.top - 2 && save.bottom <= br.bottom + 2 &&
+          !(eye.bottom <= save.top || save.bottom <= eye.top),
+        noteText: note?.textContent.trim() || '',
+        hint: !!hint,
+        doc: !!document.getElementById('etdrs-doc-link'),
+      };
+    });
+    check('Đợt A #3: HUD dưới ETDRS 2 dòng gọn (1 hàng thao tác + ghi chú ngắn), bỏ hướng dẫn click chữ sai',
+      etdrsPanelCompact.barH <= 70 && etdrsPanelCompact.noteH <= 24 &&
+      etdrsPanelCompact.sameRow && !etdrsPanelCompact.hint &&
+      !/bấm chữ/i.test(etdrsPanelCompact.noteText) &&
+      etdrsPanelCompact.noteText.length <= 60 && etdrsPanelCompact.doc,
+      `bar=${etdrsPanelCompact.barH?.toFixed(0)}px, note=${etdrsPanelCompact.noteH?.toFixed(0)}px, sameRow=${etdrsPanelCompact.sameRow}, ` +
+      `note="${etdrsPanelCompact.noteText}", hint=${etdrsPanelCompact.hint}, doc=${etdrsPanelCompact.doc}`);
 
     // 2) Chưa mở phiên khám → cảnh báo + nút Bắt đầu khám, KHÔNG toast thành công
     await page.evaluate(() => {
@@ -3457,7 +3530,7 @@ function readSwExpectations() {
     await waitPhoneMirror(remote, 'Remote chấm sai 2 chữ: banner dừng xuất hiện trên điện thoại',
       () => document.getElementById('remote-stop-banner')?.hidden === false, 30000);
     const wrongState = await page.evaluate(() => ({
-      pressed: document.querySelectorAll('.etdrs-letter[aria-pressed="true"]').length,
+      pressed: document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length,
       note: (document.getElementById('etdrs-score-note')?.textContent || '').trim(),
     }));
     const stopBanner = await remote.evaluate(() => document.getElementById('remote-stop-banner')?.hidden === false);
@@ -4279,7 +4352,7 @@ function readSwExpectations() {
       `click: ${keysBeforeSpace}→${spaceAfterClick.keys} (${spaceAfterClick.layout}, step ${spaceAfterClick.step}); ` +
       `focus next + Space: ${keysBeforeFocusedSpace}→${focusedSpace.keys}, step ${stepBeforeFocusedSpace}→${focusedSpace.step}`);
 
-    // 6) Bấm nền trống của vùng bảng KHÔNG nhảy dòng.
+    // 6) Đợt A #2: bấm nền trống của vùng bảng chuyển dòng như click chữ (ETDRS).
     await vaSetLayout('row', 5);
     const beforeBlankClick = await page.evaluate(() => ({
       step: window.__state.stepIndex,
@@ -4295,8 +4368,8 @@ function readSwExpectations() {
       step: window.__state.stepIndex,
       keys: window.__getTestModule('far-vision-unified')._currentKeys().join(''),
     }));
-    check('v2: bấm nền trống vùng bảng không đổi dòng',
-      afterBlankClick.step === beforeBlankClick.step && afterBlankClick.keys === beforeBlankClick.keys,
+    check('Đợt A #2: bấm nền trống vùng bảng Xa chuyển dòng (NEXT)',
+      afterBlankClick.step === beforeBlankClick.step + 1,
       `step ${beforeBlankClick.step}→${afterBlankClick.step}, keys ${beforeBlankClick.keys}→${afterBlankClick.keys}`);
 
     // 7) Module Snellen riêng mở từ menu: 3 trang cố định, viewBox vừa khít
@@ -4419,9 +4492,8 @@ function readSwExpectations() {
       await page.waitForTimeout(700);
     }
     const mouseAfterBlank = await mouseSnapshot();
-    check('Mouse: chuột trái trên nền trống stage → KHÔNG chuyển dòng',
-      !!blankPoint && mouseAfterBlank.step === mouseBeforeBlank.step &&
-      mouseAfterBlank.keys === mouseBeforeBlank.keys,
+    check('Đợt A #2: chuột trái trên nền trống stage Xa → chuyển dòng (NEXT)',
+      !!blankPoint && mouseAfterBlank.step === mouseBeforeBlank.step + 1,
       blankPoint
         ? `target=${blankPoint.tag}, step ${mouseBeforeBlank.step}→${mouseAfterBlank.step}, keys ${mouseBeforeBlank.keys}→${mouseAfterBlank.keys}`
         : 'không tìm được điểm nền trống');
@@ -4487,6 +4559,94 @@ function readSwExpectations() {
       !!mobileGlyphPoint && mobileStepAfter === mobileStepBefore + 1 &&
       fs.existsSync(path.join(ARTIFACTS, 'mouse-fix-390.png')),
       `step ${mobileStepBefore}→${mobileStepAfter}, artifact=${fs.existsSync(path.join(ARTIFACTS, 'mouse-fix-390.png'))}`);
+
+    // ================================================================
+    // Đợt A #2 — Vùng bấm chuột VA xa/gần + Snellen gồm cả nền và optotypes
+    // ================================================================
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(300);
+    const findClickableStagePoint = async (stageSel, glyphSel) => page.evaluate(({ stageSel, glyphSel }) => {
+      const stage = document.querySelector(stageSel);
+      if (!stage) return null;
+      const r = stage.getBoundingClientRect();
+      const pts = [
+        [r.left + 6, r.top + 6], [r.right - 6, r.top + 6],
+        [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6],
+        [r.left + r.width / 2, r.top + 3], [r.left + r.width / 2, r.bottom - 3],
+      ];
+      for (const [x, y] of pts) {
+        const el = document.elementFromPoint(x, y);
+        if (el && stage.contains(el) &&
+            !(glyphSel && el.closest(glyphSel)) &&
+            !el.closest('button, a, .va-chart-hud, .va-chart-toolbar')) {
+          return { x, y, tag: el.tagName };
+        }
+      }
+      return null;
+    }, { stageSel, glyphSel });
+
+    // VA Gần: click nền trống vùng bảng → NEXT.
+    await openTest('near-vision-logmar');
+    await page.waitForTimeout(400);
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('near-vision-logmar');
+      window.__state.stepIndex = 0;
+      await m.render(0);
+    });
+    await page.waitForTimeout(500);
+    const nearBlankBefore = await page.evaluate(() => window.__state.stepIndex);
+    const nearBlankPt = await findClickableStagePoint('[data-test="va-chart-stage"]', '.va-optotype-glyph');
+    if (nearBlankPt) {
+      await page.mouse.click(nearBlankPt.x, nearBlankPt.y);
+      await page.waitForTimeout(700);
+    }
+    const nearBlankAfter = await page.evaluate(() => window.__state.stepIndex);
+    check('Đợt A #2: VA Gần — click nền trống vùng bảng chuyển dòng (NEXT)',
+      !!nearBlankPt && nearBlankAfter === nearBlankBefore + 1,
+      nearBlankPt
+        ? `target=${nearBlankPt.tag}, step ${nearBlankBefore}→${nearBlankAfter}`
+        : 'không tìm được điểm nền trống');
+
+    // Snellen: click nền trống và click chữ đều chuyển phần như nhau.
+    await openTest('far-vision-snellen');
+    await page.waitForTimeout(400);
+    await page.evaluate(async () => {
+      const m = window.__getTestModule('far-vision-snellen');
+      window.__state.stepIndex = 0;
+      await m.render(0);
+    });
+    await page.waitForTimeout(500);
+    const snBlankBefore = await page.evaluate(() => window.__state.stepIndex);
+    const snBlankPt = await findClickableStagePoint('[data-test="va-chart-stage"]', '.va-optotype-glyph');
+    if (snBlankPt) {
+      await page.mouse.click(snBlankPt.x, snBlankPt.y);
+      await page.waitForTimeout(700);
+    }
+    const snBlankAfter = await page.evaluate(() => window.__state.stepIndex);
+    const snGlyphPt = await page.evaluate(() => {
+      const glyph = document.querySelector('.va-chart-stage .va-optotype-glyph');
+      if (!glyph) return null;
+      const r = glyph.getBoundingClientRect();
+      for (let iy = 1; iy <= 9; iy++) {
+        for (let ix = 1; ix <= 9; ix++) {
+          const x = r.left + (r.width * ix) / 10;
+          const y = r.top + (r.height * iy) / 10;
+          const el = document.elementFromPoint(x, y);
+          if (el && el.closest && el.closest('.va-optotype-glyph') === glyph) return { x, y };
+        }
+      }
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    if (snGlyphPt) {
+      await page.mouse.click(snGlyphPt.x, snGlyphPt.y);
+      await page.waitForTimeout(700);
+    }
+    const snGlyphAfter = await page.evaluate(() => window.__state.stepIndex);
+    check('Đợt A #2: Snellen — click nền trống và click chữ đều chuyển phần (NEXT)',
+      !!snBlankPt && snBlankAfter === snBlankBefore + 1 &&
+      !!snGlyphPt && snGlyphAfter === snBlankAfter + 1,
+      `blank ${snBlankBefore}→${snBlankAfter}, glyph ${snBlankAfter}→${snGlyphAfter}, ` +
+      `blankPt=${!!snBlankPt}, glyphPt=${!!snGlyphPt}`);
 
     // ================================================================
     // VA CHART v3 — PEDIG ATS/Flom, Phase 2, EMR, phím O, Auckland Gần
@@ -8981,7 +9141,46 @@ function readSwExpectations() {
       `caps=${duoAll.caps}, red="${duoAll.red}", green="${duoAll.green}", equal="${duoAll.equal}", ` +
       `eye=${duoAll.eyeTested}/${duoAll.metricEye}, state=${duoAll.redState}/${duoAll.finalState}`);
 
-    // --- Near N-point: nút cảm ứng tăng/giảm cỡ, nút Lưu EMR, sửa double _pickNewParagraph ---
+    // --- Near N-point: HUD dưới 1 hàng desktop, trạng thái rút gọn; nút cảm ứng; double _pickNewParagraph ---
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+    });
+    await openTest('near-vision-npoint');
+    await page.waitForTimeout(350);
+    const nptDesktop = await page.evaluate(() => {
+      const panel = document.querySelector('.npt-panel');
+      const bar = panel?.querySelector('.npt-panel__bar');
+      const meta = panel?.querySelector('.npt-meta');
+      const status = document.getElementById('npt-status');
+      const toolbar = panel?.querySelector('.npt-toolbar');
+      const r = (el) => (el ? el.getBoundingClientRect() : null);
+      const mr = r(meta);
+      const sr = r(status);
+      const tr = r(toolbar);
+      // Cùng hàng: meta → status → toolbar nằm ngang, status không rơi xuống
+      // dòng khác (kiểm tra thứ tự ngang thay vì giao diện tích 2 đầu bar).
+      const sameRow = !!(mr && sr && tr) &&
+        !(mr.bottom <= tr.top || tr.bottom <= mr.top) &&
+        sr.top >= Math.min(mr.top, tr.top) - 2 && sr.bottom <= Math.max(mr.bottom, tr.bottom) + 2 &&
+        sr.left >= mr.right - 2 && sr.right <= tr.left + 2;
+      return {
+        panelH: panel ? panel.getBoundingClientRect().height : 999,
+        barH: bar ? bar.getBoundingClientRect().height : 999,
+        sameRow,
+        toolbarH: tr ? tr.height : 999,
+        statusText: (status?.textContent || '').trim(),
+        hintTitle: document.querySelector('[data-action="font-increase"]')?.getAttribute('title') || '',
+      };
+    });
+    check('Đợt A #4: HUD dưới N-points 1 hàng ngang trên desktop, trạng thái rút gọn',
+      nptDesktop.panelH <= 84 && nptDesktop.barH <= 60 && nptDesktop.toolbarH <= 52 &&
+      nptDesktop.sameRow && /^Đang đo N\d+$/.test(nptDesktop.statusText) &&
+      nptDesktop.statusText.length <= 20,
+      `panel=${nptDesktop.panelH?.toFixed(0)}px, bar=${nptDesktop.barH?.toFixed(0)}px, toolbar=${nptDesktop.toolbarH?.toFixed(0)}px, ` +
+      `sameRow=${nptDesktop.sameRow}, status="${nptDesktop.statusText}", title="${nptDesktop.hintTitle}"`);
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
     await page.evaluate(() => {

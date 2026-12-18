@@ -68,6 +68,10 @@ function setupSidebar(deps) {
         // game Luyện tập có thể đã đổi active distance sang 0.4m và bài Nhìn Xa
         // (ETDRS) sẽ tính sai cỡ chữ/nhãn khoảng cách nếu không trả lại.
         if (applyDistanceGroup(testId)) renderStep();
+        const activeMod = getTestModule(testId);
+        if (activeMod && typeof activeMod.refreshSessionUI === 'function') {
+          activeMod.refreshSessionUI();
+        }
         updateDistanceIndicator();
         return;
       }

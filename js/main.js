@@ -1535,14 +1535,16 @@ function init() {
           try { return localStorage.getItem('vision-therapy-cc-fingerprint'); } catch (e) { return ''; }
         })();
         if (savedFp !== '' && savedFp !== currentFp) {
-          if (typeof window.showGlobalDialog === 'function') {
-            window.showGlobalDialog(
+          if (typeof window.showGlobalConfirm === 'function') {
+            window.showGlobalConfirm(
               `Trang bị đang dùng khác màn hình lúc hiệu chuẩn (${savedFp} → ${currentFp}).\n\n` +
               'Vui lòng hiệu chỉnh lại thẻ tín dụng để đảm bảo kết quả đo chính xác.',
               {
                 title: 'Đổi màn hình — Cần hiệu chỉnh lại',
                 type: 'warning',
-                onClose: () => {
+                confirmText: '▶ Hiệu chỉnh ngay',
+                cancelText: 'Bỏ qua',
+                onConfirm: () => {
                   if (window.__ccCal) window.__ccCal.showModal();
                 }
               }

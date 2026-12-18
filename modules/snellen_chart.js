@@ -522,12 +522,8 @@ const snellenChart = {
     if (stage && !stage.dataset.snellenWired) {
       stage.dataset.snellenWired = '1';
 
-      // Bấm nền trống không chuyển phần; bấm ký tự vẫn nổi lên UniversalInput.
-      stage.addEventListener('mousedown', (e) => {
-        const t = e.target;
-        const onGlyph = !!(t && typeof t.closest === 'function' && t.closest('.va-optotype-glyph'));
-        if (!onGlyph) e.stopPropagation();
-      });
+      // Bấm nền trống hoặc ký tự đều nổi lên UniversalInput để chuyển phần
+      // (giống ETDRS); không chặn mousedown ở stage.
 
       // Khi bảng tràn khung, ưu tiên cuộn ngang/dọc thay vì để UniversalInput
       // biến thao tác vuốt/lăn chuột thành NEXT/PREV (mất khả năng xem hết bảng).
