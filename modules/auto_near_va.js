@@ -17,6 +17,7 @@ import {
   renderVaIntro,
   renderVaPrep,
   renderVaHud,
+  renderVaHudBottom,
   renderTouchPad,
   bindTouchPad,
   renderAutoVaResultPage,
@@ -361,7 +362,14 @@ const autoNearVaModule = {
         { label: 'LogMAR', value: logmarDisplay, test: 'auto-va-near-logmar' },
       ],
       testId: 'auto-va-near-hud',
+    });
+
+    const hudBottom = renderVaHudBottom({
+      testId: 'auto-va-near-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-near-pad-toggle" aria-controls="auto-va-near-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+      hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
+      docsHref: '/docs/overview.html',
+      docsTestId: 'auto-va-near-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-near-pad', padId: 'auto-va-near-pad' });
 
@@ -369,6 +377,7 @@ const autoNearVaModule = {
       <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-near-screen">
         ${hud}
         <div class="vt-stage" data-test="auto-va-near-stage">${svg}</div>
+        ${hudBottom}
         ${padHtml}
       </div>`;
 

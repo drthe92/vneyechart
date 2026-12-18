@@ -20,6 +20,9 @@ import {
   renderNoSessionBanner,
   confirmDestructiveAction,
   setSaveButtonState,
+  renderVtHudTop,
+  renderVtHudBottom,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 const LOGMAR_LEVELS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3];
@@ -302,27 +305,28 @@ const etdrsChart = {
     return 'không đủ 5 chữ/dòng';
   },
 
-  /** HUD dải trên cùng — Khuôn A, mọi màu qua token --vt-*; chỉ hiển thị thông số. */
+  /** HUD trên chuẩn (Pre-B9 B1): 1 hàng ngang màu nhạt, chỉ thông số. */
   _hudHtml(logmar, index, calibrated) {
-    return `
-      <div id="etdrs-hud" data-test="etdrs-hud" class="vt-hud etdrs-hud"
-        role="group" aria-label="Thông số ETDRS">
-        <h1 class="vt-hud__title etdrs-hud__title">ETDRS</h1>
-        <div class="vt-hud__group">
-          <span class="vt-hud__label etdrs-hud-label">LogMAR</span>
-          <strong id="etdrs-logmar" class="etdrs-hud__metric">${logmar.toFixed(2)}</strong>
-        </div>
-        <span class="vt-hud__divider etdrs-hud-sep" aria-hidden="true"></span>
-        <div class="vt-hud__group">
-          <span class="vt-hud__label etdrs-hud-label">Hệ thập phân</span>
-          <strong id="etdrs-decimal" class="etdrs-hud__metric">${Math.pow(10, -logmar).toFixed(2)}</strong>
-        </div>
+    const metaHtml = `
         <div class="vt-hud__meta etdrs-hud__meta">
           <span id="etdrs-row-indicator">Dòng ${index + 1}/${LOGMAR_LEVELS.length}</span>
           ${calibrated ? '' : '<span id="etdrs-calib-badge" data-test="etdrs-calib-badge" class="vt-hud__badge">Chưa hiệu chuẩn</span>'}
-        </div>
-        <p id="etdrs-warning" class="vt-hud__warning" role="status" data-test="etdrs-warning" hidden></p>
-      </div>`;
+        </div>`;
+    const warningHtml = '<p id="etdrs-warning" class="vt-hud__warning" role="status" data-test="etdrs-warning" hidden></p>';
+    return renderVtHudTop({
+      id: 'etdrs-hud',
+      testId: 'etdrs-hud',
+      className: 'etdrs-hud',
+      title: 'ETDRS',
+      titleClass: 'etdrs-hud__title',
+      items: [
+        { label: 'LogMAR', value: logmar.toFixed(2), id: 'etdrs-logmar', valueClass: 'etdrs-hud__metric' },
+        { label: 'Hệ thập phân', value: Math.pow(10, -logmar).toFixed(2), id: 'etdrs-decimal', valueClass: 'etdrs-hud__metric' },
+      ],
+      metaHtml,
+      extraHtml: warningHtml,
+      ariaLabel: 'Thông số ETDRS',
+    });
   },
 
   /** Lỗi tải optotype: chữ + nút hành động (không chỉ đổi màu). */
@@ -350,9 +354,7 @@ const etdrsChart = {
       return `<button type="button" data-eye="${eye}" data-test="etdrs-eye-${eye}"`
         + ` aria-pressed="${pressed}"${this._selectedEye === eye ? ' class="is-active"' : ''}>${eye}</button>`;
     };
-    return `
-      <div id="etdrs-score-panel" class="etdrs-panel">
-        <div class="etdrs-panel__bar">
+    const actionsHtml = `
           <div class="etdrs-panel__row">
             <div class="vt-segmented" id="etdrs-eye" role="group" aria-label="Chọn mắt đo">
               ${['OD', 'OS', 'OU'].map(eyeBtn).join('')}
@@ -364,8 +366,6 @@ const etdrsChart = {
                 ${lensOption('Kính lỗ', 'Kính lỗ (pinhole)')}
               </select>
             </label>
-            <a id="etdrs-doc-link" href="/docs/etdrs_va.html" target="_blank" rel="noopener"
-              class="vt-btn vt-btn--ghost">📖 Tài liệu</a>
           </div>
           <div class="etdrs-panel__controls">
             ${Array.from({ length: total + 1 }, (_, k) => `<button type="button" class="etdrs-score-btn" data-correct="${k}" aria-pressed="false">${k}/${total}</button>`).join('')}
@@ -375,15 +375,26 @@ const etdrsChart = {
             <button type="button" id="etdrs-save-btn" class="vt-btn vt-btn--save" disabled>
               <span data-vt-save-label>Lưu kết quả</span>
             </button>
-          </div>
-        </div>
-        <p id="etdrs-score-note" class="etdrs-panel__note">Chọn số chữ đúng 0–5 · phím 0–5 · S lưu</p>
-        ${renderNoSessionBanner({
-          bannerId: 'etdrs-no-session',
-          startButtonId: 'etdrs-start-exam-btn',
-          hidden: !noSession,
-        })}
-      </div>`;
+          </div>`;
+    const hintHtml = '<p id="etdrs-score-note" class="etdrs-panel__note">Chọn số chữ đúng 0–5 · phím 0–5 · S lưu</p>';
+    const bannerHtml = renderNoSessionBanner({
+      bannerId: 'etdrs-no-session',
+      startButtonId: 'etdrs-start-exam-btn',
+      hidden: !noSession,
+    });
+    return renderVtHudBottom({
+      id: 'etdrs-score-panel',
+      testId: 'etdrs-score-panel',
+      className: 'etdrs-panel',
+      actionsClassName: 'etdrs-panel__bar',
+      actionsHtml,
+      hintHtml,
+      docsHref: VT_DOCS_HREF.etdrs,
+      docsId: 'etdrs-doc-link',
+      docsTestId: 'etdrs-doc-link',
+      bannerHtml,
+      ariaLabel: 'Chấm điểm và lưu ETDRS',
+    });
   },
 
   /** Khuôn A: HUD → Stage → Panel. Không dùng style inline cho chrome. */
@@ -487,7 +498,7 @@ const etdrsChart = {
     // Host: click chuột trên chữ đi qua UniversalInput như click nền
     // (trái NEXT, phải PREV, giữa SHUFFLE) — không chấm chữ sai tại đây.
 
-    // Phím tắt: 0–5 chọn số chữ đúng, S lưu (mobile/remote không có chuột).
+    // Phím tắt: 0–5 chọn số chữ đúng (S lưu do handler thống nhất của main.js).
     if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
     this._keyHandler = (e) => {
       const tag = e.target && e.target.tagName;
@@ -496,9 +507,6 @@ const etdrsChart = {
       if (/^[0-5]$/.test(e.key)) {
         e.preventDefault();
         this._setCorrectCount(Math.min(total, parseInt(e.key, 10)), total);
-      } else if ((e.key === 's' || e.key === 'S') && !e.repeat) {
-        e.preventDefault();
-        this._saveScore();
       }
     };
     document.addEventListener('keydown', this._keyHandler);

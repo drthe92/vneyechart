@@ -22,6 +22,7 @@
 
 import { getOptotypeSize } from '../js/calibration.js';
 import { loadOptotype } from './drthe_optotype_loader.js';
+import { renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // 10 chữ cái Sloan chuẩn (khớp với file trong generated/drthe_optotype/sloan)
 const SLOAN_LETTERS = ['C', 'D', 'H', 'K', 'N', 'O', 'R', 'S', 'V', 'Z'];
@@ -358,7 +359,7 @@ const snellenChart = {
         <strong class="va-hud-value"${test ? ` data-test="${test}"` : ''}>${value}</strong>
       </div>`;
     return `
-      <div class="va-chart-hud" data-test="va-chart-hud" role="status" aria-label="Thông số bảng Snellen">
+      <div class="vt-hud vt-hud--top va-chart-hud" data-test="va-chart-hud" role="status" aria-label="Thông số bảng Snellen">
         <div class="va-hud-group va-hud-primary">
           ${item('Phần', `${partIndex + 1}/${pages.length}`, 'va-hud-row')}
           ${item('Cỡ', `${rows[0].snellen} → ${rows[rows.length - 1].snellen}`, 'va-hud-range')}
@@ -375,11 +376,13 @@ const snellenChart = {
 
   _buildToolbar() {
     return `
-      <div class="va-chart-toolbar snellen-toolbar"
+      <div class="va-chart-toolbar snellen-toolbar vt-hud-bottom vt-hud-bottom--row"
         data-test="va-chart-toolbar" role="toolbar" aria-label="Điều khiển bảng Snellen">
         <button type="button" class="va-toolbar-btn" data-action="prev" title="Phần trước (◀)">◀ Phần trước</button>
         <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
         <button type="button" class="va-toolbar-btn" data-action="next" title="Phần sau (▶)">Phần sau ▶</button>
+        <span class="va-hud-hint">Trái/phải chuyển phần · cách đảo chữ</span>
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'va-chart-doc-link' })}
       </div>
     `;
   },

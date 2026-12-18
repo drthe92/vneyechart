@@ -17,6 +17,7 @@ import {
   renderVaIntro,
   renderVaPrep,
   renderVaHud,
+  renderVaHudBottom,
   renderTouchPad,
   bindTouchPad,
   renderAutoVaResultPage,
@@ -362,7 +363,14 @@ const autoDistanceVaModule = {
         { label: 'LogMAR', value: logmarDisplay, test: 'auto-va-distance-logmar' },
       ],
       testId: 'auto-va-distance-hud',
+    });
+
+    const hudBottom = renderVaHudBottom({
+      testId: 'auto-va-distance-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-distance-pad-toggle" aria-controls="auto-va-distance-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+      hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
+      docsHref: '/docs/overview.html',
+      docsTestId: 'auto-va-distance-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-distance-pad', padId: 'auto-va-distance-pad' });
 
@@ -370,6 +378,7 @@ const autoDistanceVaModule = {
       <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-distance-screen">
         ${hud}
         <div class="vt-stage" data-test="auto-va-distance-stage">${svg}</div>
+        ${hudBottom}
         ${padHtml}
       </div>`;
 

@@ -314,37 +314,296 @@ export function renderVaPrep(options = {}) {
   );
 }
 
+/* ============================================================
+   Pre-B9 B1 — HUD chuẩn dùng chung:
+   - Trên (.vt-hud--top): thông tin 1 hàng ngang, màu nhạt.
+   - Dưới (.vt-hud-bottom): thao tác 1–2 dòng + hướng dẫn tối thiểu
+     + link docs (file docs phải có trong precache).
+   ============================================================ */
+
+/** Đường dẫn tài liệu nội bộ đã có trong sw-precache (offline không 404). */
+export const VT_DOCS_HREF = {
+  etdrs: '/docs/etdrs_va.html',
+  ishihara: '/docs/ishihara_clinical_guide.html',
+  overview: '/docs/overview.html',
+};
+
 /**
- * HUD gọn trên cùng cho nhóm Auto VA (đồng bộ ETDRS/VA).
+ * Link tài liệu chuẩn đặt trong HUD dưới (nút ≥44px, tab mới).
+ * @param {Object} options
+ * @param {string} options.href
+ * @param {string} [options.label]
+ * @param {string} [options.testId]
+ * @param {string} [options.id]
+ * @param {string} [options.className]
+ * @param {string} [options.title]
+ * @returns {string}
+ */
+export function renderVtDocsLink(options = {}) {
+  const {
+    href = '',
+    label = '📖 Tài liệu',
+    testId = '',
+    id = '',
+    className = '',
+    title = 'Mở tài liệu hướng dẫn (tab mới)',
+  } = options;
+  if (!href) return '';
+  const classes = ['vt-btn', 'vt-btn--ghost', 'vt-hud-bottom__docs'];
+  const extra = sanitizeClassList(className);
+  if (extra) classes.push(extra);
+  const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
+  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+  return (
+    `<a${idAttr}${testAttr} class="${classes.join(' ')}" href="${escapeHtml(href)}" ` +
+    `target="_blank" rel="noopener" title="${escapeHtml(title)}">${escapeHtml(label)}</a>`
+  );
+}
+
+/**
+ * HUD trên chuẩn: 1 hàng ngang thông tin, màu nhạt, không phần tử thao tác.
  *
  * @param {Object} options
- * @param {string} [options.title]     Tên bài (h1 của màn đang đo).
- * @param {Array<{label:string,value:string,test?:string}>} [options.items]
- * @param {string} [options.statusLabel] Nhãn trạng thái (chữ, không chỉ màu).
+ * @param {string} [options.id]
  * @param {string} [options.testId]
- * @param {string} [options.actionsHtml] Nút phụ (ẩn/hiện pad).
+ * @param {string} [options.className]
+ * @param {string} [options.title]
+ * @param {string} [options.titleHtml]     HTML tiêu đề tùy biến (đã escape).
+ * @param {string} [options.titleClass]
+ * @param {string} [options.titleTag='h1']
+ * @param {Array<{label?:string,value?:string,test?:string,id?:string,labelClass?:string,valueClass?:string}>} [options.items]
+ * @param {string} [options.metaHtml]
+ * @param {string} [options.extraHtml]
+ * @param {string} [options.ariaLabel]
+ * @returns {string}
+ */
+export function renderVtHudTop(options = {}) {
+  const {
+    id = '',
+    testId = '',
+    className = '',
+    title = '',
+    titleHtml = '',
+    titleClass = '',
+    titleTag = 'h1',
+    items = [],
+    metaHtml = '',
+    extraHtml = '',
+    ariaLabel = 'Thông số bài đo',
+  } = options;
+  const classes = ['vt-hud', 'vt-hud--top'];
+  const extra = sanitizeClassList(className);
+  if (extra) classes.push(extra);
+  const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
+  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+  const titleNode = titleHtml
+    ? titleHtml
+    : (title
+      ? `<${titleTag} class="vt-hud__title${titleClass ? ' ' + sanitizeClassList(titleClass) : ''}">${escapeHtml(title)}</${titleTag}>`
+      : '');
+  const chips = items.map((item) => {
+    if (!item) return '';
+    const itemTest = item.test ? ` data-test="${escapeHtml(item.test)}"` : '';
+    const valueId = item.id ? ` id="${escapeHtml(item.id)}"` : '';
+    const valueClass = `vt-hud__value${item.valueClass ? ' ' + sanitizeClassList(item.valueClass) : ''}`;
+    const labelClass = `vt-hud__label${item.labelClass ? ' ' + sanitizeClassList(item.labelClass) : ''}`;
+    return `<span class="vt-hud__chip"${itemTest}>` +
+      (item.label ? `<span class="${labelClass}">${escapeHtml(item.label)}</span>` : '') +
+      `<span${valueId} class="${valueClass}">${item.value == null ? '' : escapeHtml(item.value)}</span>` +
+      '</span>';
+  }).join('');
+  return (
+    `<div${idAttr}${testAttr} class="${classes.join(' ')}" role="group" aria-label="${escapeHtml(ariaLabel)}">` +
+    titleNode + chips + (metaHtml || '') + (extraHtml || '') +
+    '</div>'
+  );
+}
+
+/**
+ * HUD dưới chuẩn: hàng thao tác gọn (1–2 dòng) + hướng dẫn tối thiểu + link docs.
+ *
+ * @param {Object} options
+ * @param {string} [options.id]
+ * @param {string} [options.testId]
+ * @param {string} [options.className]
+ * @param {string} [options.actionsHtml]
+ * @param {string} [options.actionsClassName]
+ * @param {string} [options.hint]
+ * @param {string} [options.hintHtml]
+ * @param {string} [options.docsHref]
+ * @param {string} [options.docsLabel]
+ * @param {string} [options.docsId]
+ * @param {string} [options.docsTestId]
+ * @param {string} [options.docsTitle]
+ * @param {string} [options.bannerHtml]
+ * @param {string} [options.extraHtml]
+ * @param {string} [options.ariaLabel]
+ * @returns {string}
+ */
+export function renderVtHudBottom(options = {}) {
+  const {
+    id = '',
+    testId = '',
+    className = '',
+    actionsHtml = '',
+    actionsClassName = '',
+    hint = '',
+    hintHtml = '',
+    docsHref = '',
+    docsLabel = '📖 Tài liệu',
+    docsId = '',
+    docsTestId = '',
+    docsTitle = '',
+    bannerHtml = '',
+    extraHtml = '',
+    ariaLabel = 'Thao tác bài đo',
+    footFirst = false,
+  } = options;
+  const classes = ['vt-hud-bottom'];
+  const extra = sanitizeClassList(className);
+  if (extra) classes.push(extra);
+  const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
+  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
+  const actionsClass = `vt-hud-bottom__actions${actionsClassName ? ' ' + sanitizeClassList(actionsClassName) : ''}`;
+  const hintNode = hintHtml || (hint ? `<p class="vt-hud-bottom__hint">${escapeHtml(hint)}</p>` : '');
+  const docs = renderVtDocsLink({
+    href: docsHref,
+    label: docsLabel,
+    id: docsId,
+    testId: docsTestId,
+    title: docsTitle || undefined,
+  });
+  const foot = (hintNode || docs)
+    ? `<div class="vt-hud-bottom__foot">${hintNode}${docs}</div>`
+    : '';
+  const actionsNode = `<div class="${actionsClass}">${actionsHtml || ''}</div>`;
+  return (
+    `<div${idAttr}${testAttr} class="${classes.join(' ')}" role="group" aria-label="${escapeHtml(ariaLabel)}">` +
+    (footFirst ? foot + actionsNode : actionsNode + foot) +
+    (bannerHtml || '') + (extraHtml || '') +
+    '</div>'
+  );
+}
+
+/**
+ * HUD trên gọn cho nhóm Auto VA (đồng bộ ETDRS/VA).
+ * Phần thao tác nằm ở renderVaHudBottom (HUD dưới).
+ *
+ * @param {Object} options
+ * @param {string} [options.title]
+ * @param {Array<{label:string,value:string,test?:string}>} [options.items]
+ * @param {string} [options.statusLabel]
+ * @param {string} [options.testId]
  * @returns {string}
  */
 export function renderVaHud(options = {}) {
-  const { title = '', items = [], statusLabel = '', testId = '', actionsHtml = '' } = options;
-  const testAttr = testId ? ` data-test="${escapeHtml(testId)}"` : '';
-  const chips = items.map((item) => {
-    const itemTest = item && item.test ? ` data-test="${escapeHtml(item.test)}"` : '';
-    return `<span class="vt-hud__chip"${itemTest}>` +
-      `<span class="vt-hud__label">${escapeHtml(item && item.label)}</span>` +
-      `<span class="vt-hud__value">${escapeHtml(item && item.value)}</span>` +
-      '</span>';
-  }).join('');
+  const { title = '', items = [], statusLabel = '', testId = '' } = options;
+  const normalized = items.map((item) => ({
+    label: item && item.label,
+    value: item && item.value,
+    test: item && item.test,
+  }));
+  const metaHtml = statusLabel
+    ? `<span class="vt-hud__meta">${escapeHtml(statusLabel)}</span>`
+    : '';
+  return renderVtHudTop({
+    testId,
+    className: 'vt-hud--auto',
+    title,
+    items: normalized,
+    metaHtml,
+    ariaLabel: 'Thông số bài đo',
+  });
+}
 
-  return (
-    `<div class="vt-hud vt-hud--auto"${testAttr} role="group" aria-label="Thông số bài đo">` +
-    (title ? `<h1 class="vt-hud__title">${escapeHtml(title)}</h1>` : '') +
-    chips +
-    (statusLabel ? `<span class="vt-hud__meta">${escapeHtml(statusLabel)}</span>` : '') +
-    '<span class="vt-hud__spacer"></span>' +
-    (actionsHtml || '') +
-    '</div>'
-  );
+/**
+ * HUD dưới nhóm Auto VA: nút ẩn/hiện pad + hướng dẫn ngắn + link docs.
+ *
+ * @param {Object} options
+ * @param {string} [options.testId]
+ * @param {string} [options.actionsHtml]
+ * @param {string} [options.hint]
+ * @param {string} [options.docsHref]
+ * @param {string} [options.docsLabel]
+ * @param {string} [options.docsTestId]
+ * @returns {string}
+ */
+export function renderVaHudBottom(options = {}) {
+  const {
+    testId = '',
+    actionsHtml = '',
+    hint = '',
+    docsHref = VT_DOCS_HREF.overview,
+    docsLabel = '📖 Tài liệu',
+    docsTestId = '',
+  } = options;
+  return renderVtHudBottom({
+    testId,
+    className: 'vt-hud--auto-bottom',
+    actionsHtml,
+    hint,
+    docsHref,
+    docsLabel,
+    docsTestId,
+    ariaLabel: 'Thao tác bài đo',
+    // Đặt foot trước actions để nút ẩn/hiện pad là focusable cuối cùng
+    // trước khi Tab sang 4 nút mũi tên của pad (giữ flow bàn phím C1).
+    footFirst: true,
+  });
+}
+
+/**
+ * Focus có đang ở trường nhập liệu không → phím tắt nghiệp vụ phải nhường.
+ * @param {EventTarget|null} target
+ * @returns {boolean}
+ */
+export function isEditableKeyboardTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  return !!target.isContentEditable;
+}
+
+/**
+ * Có modal/dialog/menu đang mở che vùng test không (bỏ qua modal ẩn).
+ * @returns {boolean}
+ */
+export function hasOpenModalOrMenu() {
+  if (typeof document === 'undefined') return false;
+  const sel = '.exam-modal, .modal-optimized, .global-dialog-overlay, .cc-modal-overlay, ' +
+    '.calib-modal-overlay, .remote-modal-overlay, .okn-warning-overlay, .vt-dialog-overlay, ' +
+    '.custom-modal, #sidebar:not(.sidebar-hidden)';
+  const nodes = document.querySelectorAll(sel);
+  for (const el of nodes) {
+    if (!el || el.hidden) continue;
+    if (el.id === 'sidebar' && el.classList.contains('sidebar-hidden')) continue;
+    if (el.getClientRects().length === 0) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Tìm nút Lưu đang hiển thị & bật trong vùng bài đo (ưu tiên .vt-btn--save).
+ * @param {ParentNode} [root]
+ * @returns {HTMLElement|null}
+ */
+export function findVisibleSaveButton(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return null;
+  const nodes = root.querySelectorAll('.vt-btn--save');
+  for (const el of nodes) {
+    if (!el || el.disabled || el.hidden) continue;
+    if (el.getAttribute('aria-disabled') === 'true') continue;
+    if (el.closest && el.closest('.exam-modal, .global-dialog-overlay, .cc-modal-overlay, .calib-modal-overlay, .remote-modal-overlay, #sidebar')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    return el;
+  }
+  return null;
 }
 
 /**
@@ -491,7 +750,15 @@ if (typeof window !== 'undefined') {
     setSaveButtonState,
     renderVaIntro,
     renderVaPrep,
+    VT_DOCS_HREF,
+    renderVtDocsLink,
+    renderVtHudTop,
+    renderVtHudBottom,
     renderVaHud,
+    renderVaHudBottom,
+    isEditableKeyboardTarget,
+    hasOpenModalOrMenu,
+    findVisibleSaveButton,
     renderTouchPad,
     bindTouchPad,
     renderAutoVaResultPage,

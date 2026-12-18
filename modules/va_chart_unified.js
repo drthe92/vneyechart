@@ -24,6 +24,7 @@
  */
 
 import { getOptotypeSize, getActiveNearDistanceM } from '../js/calibration.js';
+import { renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 import { loadOptotype, DR_THE_VIEWBOX } from './drthe_optotype_loader.js';
 import {
   SLOAN, NUMBER_PATHS, LEA, HOTV, LANDOLT_C, TUMBLING_E,
@@ -801,7 +802,7 @@ function createVaChart(config) {
           <strong class="va-hud-value"${test ? ` data-test="${test}"` : ''}>${value}</strong>
         </div>`;
       return `
-        <div class="va-chart-hud" data-test="va-chart-hud" role="status" aria-label="Thông số bảng thị lực">
+        <div class="vt-hud vt-hud--top va-chart-hud" data-test="va-chart-hud" role="status" aria-label="Thông số bảng thị lực">
           <div class="va-hud-group va-hud-primary">
             ${item('LogMAR', logmar.toFixed(1), 'va-hud-logmar')}
             ${item('Snellen', `20/${denom}`, 'va-hud-snellen')}
@@ -856,7 +857,7 @@ function createVaChart(config) {
       ` : '';
 
       return `
-        <div class="va-chart-toolbar"
+        <div class="va-chart-toolbar vt-hud-bottom vt-hud-bottom--row"
           data-test="va-chart-toolbar" data-optotype="${this._optotype}" data-layout="${this._layout}" role="toolbar" aria-label="Chọn bộ thị tiêu và kiểu hiển thị">
           <div class="va-toolbar-group">${optButtons}</div>
           <span class="va-toolbar-sep" aria-hidden="true"></span>
@@ -866,6 +867,8 @@ function createVaChart(config) {
           <button type="button" class="va-toolbar-btn" data-action="prev" title="Mức trước (◀)">◀</button>
           <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
           <button type="button" class="va-toolbar-btn" data-action="next" title="Mức sau (▶)">▶</button>
+          <span class="va-hud-hint">Trái/phải chuyển · cách đảo chữ</span>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'va-chart-doc-link' })}
         </div>
       `;
     },

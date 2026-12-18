@@ -23,7 +23,7 @@
  * Module id = 'dynamic-fixation'
  */
 
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, isEditableKeyboardTarget, hasOpenModalOrMenu } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -67,6 +67,14 @@ const dynamicFixation = {
 
   /** Flag to indicate this module uses custom controls and needs UniversalInput suspended */
   customControls: true,
+
+  /**
+   * Pre-B9 B1 #6: S trong Phase 2/3 chấm điểm CSM là phím Steady (không lưu).
+   * Chỉ khi đã sang màn kết quả (có nút dfx-result-save-btn) S mới lưu kết quả.
+   */
+  ownsSaveShortcut() {
+    return !document.getElementById('dfx-result-save-btn');
+  },
 
   /** Steps array (required by framework) */
   steps: ['fixation'],
@@ -430,6 +438,9 @@ const dynamicFixation = {
 
     // Keyboard shortcuts: C, S, M to toggle, Enter to save
     this._boundKeydown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (isEditableKeyboardTarget(e.target)) return;
+      if (hasOpenModalOrMenu()) return;
       if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         this._toggleCSMGrade('central');

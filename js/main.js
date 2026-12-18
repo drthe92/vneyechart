@@ -49,6 +49,7 @@ import { loadAnaglyphColors } from '../modules/crosstalk.js';
 import { generateTherapyReportHTML } from './therapy_report.js';
 // B8 phần 7: sidebar menu + D-pad/focus trap Modal (tách từ main.js)
 import { setupSidebar, highlightMenuItem } from './sidebar_nav.js';
+import { isEditableKeyboardTarget, hasOpenModalOrMenu, findVisibleSaveButton } from './ui_helpers.js';
 
 // ================================================================
 //  State Management
@@ -1077,7 +1078,46 @@ function setupInput() {
   });
 
   universalInput.attach();
+  setupUnifiedSaveShortcut();
   return universalInput;
+}
+
+/**
+ * Pre-B9 B1 #6 — Phím S = Lưu kết quả thống nhất mọi test.
+ * Không kích hoạt khi focus INPUT/SELECT/TEXTAREA, khi modal/menu đang mở,
+ * hoặc khi module tự giữ S cho phím chuyên môn (vd Định thị Phase 3: S=Steady).
+ * ETDRS/Ishihara/Red Desat không còn listener S riêng → không bắn đúp.
+ */
+function setupUnifiedSaveShortcut() {
+  if (window.__vtSaveShortcutBound) return;
+  window.__vtSaveShortcutBound = true;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (String(e.key || '').toLowerCase() !== 's') return;
+    if (isEditableKeyboardTarget(e.target)) return;
+    if (hasOpenModalOrMenu()) return;
+    if (currentWorkspace !== 'diagnostic') return;
+
+    const board = document.getElementById('display-board');
+    if (!board || board.hidden || board.getClientRects().length === 0) return;
+    const mod = getTestModule(state.currentTest);
+    if (!mod) return;
+    if (typeof mod.ownsSaveShortcut === 'function' && mod.ownsSaveShortcut(e)) return;
+
+    let handled = false;
+    if (typeof mod.handleSaveShortcut === 'function') {
+      handled = mod.handleSaveShortcut(e) !== false;
+    } else {
+      const saveBtn = findVisibleSaveButton(board);
+      if (saveBtn) {
+        saveBtn.click();
+        handled = true;
+      }
+    }
+    if (handled) e.preventDefault();
+  });
 }
 
 /**

@@ -5652,3 +5652,194 @@
     width: 100%;
   }
 }
+
+/* ============================================================
+   Pre-B9 B1 — HUD CHUẨN DÙNG CHUNG
+   - .vt-hud--top: thông tin 1 hàng ngang, màu nhạt, 0 control.
+   - .vt-hud-bottom: thao tác 1–2 dòng + hướng dẫn tối thiểu + link docs.
+   Chỉ dùng token --vt-*; không thêm z-index cứng.
+   ============================================================ */
+.vt-hud--top {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-md, 12px);
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  background: var(--vt-surface-muted, #f8fafc);
+  border-top: 1px solid var(--vt-border, #e2e8f0);
+  border-bottom: 1px solid var(--vt-border, #e2e8f0);
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.vt-hud--top .vt-hud__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--vt-text-soft, #475569);
+  white-space: nowrap;
+}
+
+.vt-hud--top .vt-hud__chip {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--vt-text-soft, #475569);
+  font-weight: 600;
+}
+
+.vt-hud--top .vt-hud__label {
+  color: var(--vt-text-muted, #64748b);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.vt-hud--top .vt-hud__value {
+  color: var(--vt-text-soft, #475569);
+  font-weight: 600;
+}
+
+/* ETDRS vẫn đọc số chính to rõ; chỉ dịu màu theo HUD nhạt. */
+.vt-hud--top .etdrs-hud__metric {
+  font-weight: 800;
+  color: var(--vt-text-soft, #475569);
+}
+
+/* HUD mặc định của VA chart/Snellen: đồng bộ nền + chữ nhạt hơn. */
+.va-chart-hud.vt-hud--top {
+  background: var(--vt-surface-muted, #f8fafc);
+  border-color: var(--vt-border, #e2e8f0);
+  color: var(--vt-text-soft, #475569);
+}
+
+.va-chart-hud.vt-hud--top .va-hud-label {
+  color: var(--vt-text-muted, #64748b);
+}
+
+.va-chart-hud.vt-hud--top .va-hud-value {
+  color: var(--vt-text-soft, #475569);
+  font-weight: 600;
+}
+
+.va-chart-hud.vt-hud--top .va-hud-primary .va-hud-item:first-child .va-hud-value {
+  color: var(--vt-text-soft, #475569);
+  font-weight: 800;
+}
+
+.vt-hud-bottom {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--vt-gap-xs, 6px);
+  width: 100%;
+  min-width: 0;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  background: var(--vt-surface, #ffffff);
+  border-top: 1px solid var(--vt-border, #e2e8f0);
+  color: var(--vt-text, #0f172a);
+}
+
+.vt-hud-bottom__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-md, 12px);
+  width: 100%;
+  min-width: 0;
+}
+
+.vt-hud-bottom__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px var(--vt-gap-md, 12px);
+  min-width: 0;
+}
+
+.vt-hud-bottom__hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--vt-text-muted, #64748b);
+  text-align: center;
+}
+
+.vt-hud-bottom__docs {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--vt-gap-sm, 8px);
+  white-space: nowrap;
+}
+
+/* Biến thể 1 hàng ngang cho toolbar VA/Snellen (không bẻ dọc nút). */
+.vt-hud-bottom--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  width: auto;
+  max-width: 100%;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border-top: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+}
+
+.vt-hud-bottom--row .vt-hud-bottom__actions {
+  width: auto;
+  flex: 0 1 auto;
+}
+
+.va-hud-hint {
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: var(--vt-text-muted, #64748b);
+  white-space: nowrap;
+}
+
+/* Ishihara: top thông tin tĩnh; dưới gom điều khiển + chấm điểm + docs. */
+.ishihara-root .ishihara-score-panel {
+  width: min(900px, 99%);
+  max-width: 100%;
+}
+
+.ishihara-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  width: 100%;
+  min-width: 0;
+}
+
+.ishihara-controls-row .ishihara-field select {
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .va-hud-hint {
+    display: none;
+  }
+
+  /* Link docs chiếm 2 ô lưới toolbar để không tràn ngang ở 320px. */
+  .va-chart-toolbar .vt-hud-bottom__docs {
+    grid-column: span 2;
+    justify-self: start;
+    padding: 0 6px;
+    font-size: 0.66rem;
+  }
+}
+
+/* Giữ khoảng an toàn nút menu góc trên-trái cho HUD trên Auto VA ở desktop
+   (Claude/Đợt 2 đã kiểm overlap: .vt-hud--auto padding-left 64px). */
+@media (min-width: 901px) {
+  .vt-hud--top.vt-hud--auto {
+    padding-left: 64px;
+  }
+}

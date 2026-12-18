@@ -12762,6 +12762,268 @@ function readSwExpectations() {
       if (b9Ctx) await b9Ctx.close().catch(() => {});
     }
 
+    // ================================================================
+    // Pre-B9 Đợt B1 — #1 HUD chuẩn dùng chung + #6 phím S lưu thống nhất
+    // ================================================================
+    await page.bringToFront();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      document.querySelectorAll('.global-dialog-overlay').forEach((el) => el.remove());
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+      if (typeof window.ensureDiagnosticWorkspace === 'function') window.ensureDiagnosticWorkspace();
+      document.activeElement?.blur?.();
+    });
+    await page.waitForTimeout(200);
+
+    // #1 — 4 bài Khuôn A đại diện: top thông tin 1 hàng nhạt (0 control),
+    // dưới thao tác có hint tối thiểu + link docs; docs HTTP 200 & trong precache.
+    const b1Hud = [];
+    for (const tid of ['far-vision-etdrs', 'far-vision-snellen', 'retina-ishihara', 'far-vision-auto-distance-va']) {
+      await openTest(tid);
+      if (tid === 'far-vision-auto-distance-va') {
+        await page.evaluate(() => window.__getTestModule('far-vision-auto-distance-va')._startTest());
+      }
+      await page.waitForTimeout(350);
+      b1Hud.push(await page.evaluate((id) => {
+        const top = document.querySelector('.vt-hud--top');
+        const bottom = document.querySelector('.vt-hud-bottom');
+        const docs = bottom
+          ? Array.from(bottom.querySelectorAll('a[href]')).find((a) => /\/docs\//.test(a.getAttribute('href') || ''))
+          : null;
+        const hint = bottom
+          ? (bottom.querySelector('.vt-hud-bottom__hint, .va-hud-hint, .etdrs-panel__note, .ishihara-score-note')?.textContent || '').trim()
+          : '';
+        const cs = top ? getComputedStyle(top) : null;
+        return {
+          id,
+          top: !!top,
+          bottom: !!bottom,
+          topInteractive: top ? top.querySelectorAll('button, select, input, textarea, a').length : -1,
+          topClass: top?.className || '',
+          topBg: cs ? cs.backgroundColor : '',
+          topColor: cs ? cs.color : '',
+          bottomActions: bottom ? bottom.querySelectorAll('button, select, input, a').length : 0,
+          hintLen: hint.length,
+          docsHref: docs ? docs.getAttribute('href') : '',
+          docsText: docs ? (docs.textContent || '').trim() : '',
+        };
+      }, tid));
+    }
+    const b1HudOk = b1Hud.length === 4 && b1Hud.every((r) =>
+      r.top && r.bottom && /vt-hud--top/.test(r.topClass) &&
+      r.topInteractive === 0 && r.bottomActions > 0 && r.hintLen > 0 &&
+      r.topBg === 'rgb(248, 250, 252)' && r.topColor === 'rgb(71, 85, 105)' &&
+      r.docsHref && /Tài liệu/.test(r.docsText));
+    check('Pre-B9 B1 #1: 4 bài Khuôn A đại diện (ETDRS/Snellen/Ishihara/Auto VA) — HUD trên 1 hàng nhạt 0 control, HUD dưới thao tác + hint + link docs',
+      b1HudOk,
+      b1Hud.map((r) => `${r.id}:top=${r.top}/ctl=${r.topInteractive}/bg=${r.topBg}/bottom=${r.bottom}/act=${r.bottomActions}/hint=${r.hintLen}/docs=${r.docsHref}`).join(' | '));
+
+    const b1DocHrefs = Array.from(new Set(b1Hud.map((r) => r.docsHref).filter(Boolean)));
+    const b1Docs = await page.evaluate(async (hrefs) => {
+      const statuses = {};
+      for (const href of hrefs) {
+        try {
+          const res = await fetch(href, { cache: 'no-store' });
+          statuses[href] = res.status;
+        } catch (e) {
+          statuses[href] = 0;
+        }
+      }
+      let precache = '';
+      try { precache = await (await fetch('/sw-precache.js', { cache: 'no-store' })).text(); } catch (e) { precache = ''; }
+      return {
+        statuses,
+        all200: hrefs.every((h) => statuses[h] === 200),
+        inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
+      };
+    }, b1DocHrefs);
+    check('Pre-B9 B1 #1: link docs trong HUD dưới trả HTTP 200 và có trong sw-precache (offline không 404)',
+      b1DocHrefs.length >= 3 && b1Docs.all200 && b1Docs.inPrecache,
+      `hrefs=${b1DocHrefs.join(', ')}, status=${JSON.stringify(b1Docs.statuses)}, inPrecache=${b1Docs.inPrecache}`);
+
+    // #6 — Phím S lưu kết quả module thường (ETDRS), không kích hoạt khi
+    // focus INPUT/SELECT/TEXTAREA hoặc modal mở, không lưu đúp.
+    await openTest('far-vision-etdrs');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_B1', patientName: 'Smoke B1', results: [], therapy_records: [] };
+      window.__b1EtdrsCaps = [];
+      window.__b1EtdrsL = (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') window.__b1EtdrsCaps.push(e.detail);
+      };
+      document.addEventListener('visionTestCompleted', window.__b1EtdrsL);
+      const m = window.__getTestModule('far-vision-etdrs');
+      m._resetSession();
+      return m.render(0);
+    });
+    await page.waitForTimeout(350);
+    await page.evaluate(() => {
+      document.querySelector('.etdrs-score-btn[data-correct="3"]')?.click();
+      ['input', 'select', 'textarea'].forEach((tag) => {
+        const el = document.createElement(tag);
+        el.id = `b1-guard-${tag}`;
+        if (tag === 'select') {
+          const o = document.createElement('option');
+          o.value = 'x'; o.textContent = 'x'; el.appendChild(o);
+        }
+        el.style.cssText = 'position:fixed;left:4px;top:4px;width:80px;height:30px;z-index:9999;';
+        document.body.appendChild(el);
+      });
+      document.getElementById('b1-guard-input')?.focus();
+    });
+    await page.keyboard.press('s');
+    await page.waitForTimeout(150);
+    await page.evaluate(() => document.getElementById('b1-guard-select')?.focus());
+    await page.keyboard.press('s');
+    await page.waitForTimeout(150);
+    await page.evaluate(() => document.getElementById('b1-guard-textarea')?.focus());
+    await page.keyboard.press('s');
+    await page.waitForTimeout(150);
+    const b1EditableGuard = await page.evaluate(() => ({
+      caps: (window.__b1EtdrsCaps || []).length,
+      saved: !!window.__getTestModule('far-vision-etdrs')._saved,
+    }));
+
+    await page.evaluate(() => {
+      ['input', 'select', 'textarea'].forEach((tag) => document.getElementById(`b1-guard-${tag}`)?.remove());
+      const modal = document.createElement('div');
+      modal.id = 'b1-temp-modal';
+      modal.className = 'exam-modal';
+      modal.style.cssText = 'position:fixed;inset:0;display:block;width:320px;height:240px;z-index:200;background:#fff;';
+      document.body.appendChild(modal);
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    await page.waitForTimeout(200);
+    const b1ModalGuard = await page.evaluate(() => ({
+      caps: (window.__b1EtdrsCaps || []).length,
+      saved: !!window.__getTestModule('far-vision-etdrs')._saved,
+    }));
+    await page.evaluate(() => {
+      document.getElementById('b1-temp-modal')?.remove();
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    await page.waitForTimeout(300);
+    const b1EtdrsSaved = await page.evaluate(() => ({
+      caps: (window.__b1EtdrsCaps || []).length,
+      saved: !!window.__getTestModule('far-vision-etdrs')._saved,
+      label: (document.getElementById('etdrs-save-btn')?.textContent || '').trim(),
+    }));
+    await page.keyboard.press('s');
+    await page.waitForTimeout(200);
+    const b1EtdrsDouble = await page.evaluate(() => (window.__b1EtdrsCaps || []).length);
+    await page.evaluate(() => {
+      if (window.__b1EtdrsL) document.removeEventListener('visionTestCompleted', window.__b1EtdrsL);
+      window.__b1EtdrsL = null;
+    });
+    check('Pre-B9 B1 #6: S không kích hoạt khi focus INPUT/SELECT/TEXTAREA hoặc modal mở (ETDRS chưa lưu)',
+      b1EditableGuard.caps === 0 && !b1EditableGuard.saved &&
+      b1ModalGuard.caps === 0 && !b1ModalGuard.saved,
+      `editable=${JSON.stringify(b1EditableGuard)}, modal=${JSON.stringify(b1ModalGuard)}`);
+    check('Pre-B9 B1 #6: phím S lưu kết quả module thường (ETDRS) đúng 1 lần, bấm lại không lưu đúp',
+      b1EtdrsSaved.caps === 1 && b1EtdrsSaved.saved &&
+      /Đã lưu/.test(b1EtdrsSaved.label) && b1EtdrsDouble === 1,
+      `saved=${JSON.stringify(b1EtdrsSaved)}, afterSecondS=${b1EtdrsDouble}`);
+
+    // #6 — customControls: Auto Distance VA màn kết quả dùng S để lưu.
+    await openTest('far-vision-auto-distance-va');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__b1AutoCaps = [];
+      window.__b1AutoL = (e) => {
+        if (e.detail && e.detail.test_type === 'Auto Distance VA') window.__b1AutoCaps.push(e.detail);
+      };
+      document.addEventListener('visionTestCompleted', window.__b1AutoL);
+      const m = window.__getTestModule('far-vision-auto-distance-va');
+      m._results = { OD: 0.30, OS: 0.40 };
+      m._finishTest();
+    });
+    await page.waitForTimeout(350);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_B1', patientName: 'Smoke B1', results: [], therapy_records: [] };
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    await page.waitForTimeout(350);
+    const b1AutoSaved = await page.evaluate(() => ({
+      customControls: !!window.__getTestModule('far-vision-auto-distance-va').customControls,
+      caps: (window.__b1AutoCaps || []).length,
+      saved: !!window.__getTestModule('far-vision-auto-distance-va')._saved,
+      badge: (document.querySelector('[data-test="auto-va-distance-save-state"]')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => {
+      if (window.__b1AutoL) document.removeEventListener('visionTestCompleted', window.__b1AutoL);
+      window.__b1AutoL = null;
+    });
+    check('Pre-B9 B1 #6: phím S lưu kết quả module customControls (Auto Distance VA) đúng 1 lần',
+      b1AutoSaved.customControls && b1AutoSaved.caps === 1 && b1AutoSaved.saved &&
+      b1AutoSaved.badge === 'Đã lưu ✓',
+      JSON.stringify(b1AutoSaved));
+
+    // #6 — Định thị Phase 3 giữ S=Steady; S chỉ lưu ở màn kết quả.
+    await page.evaluate(() => { localStorage.removeItem('hide-fixation-guide'); });
+    await openTest('dynamic-fixation');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_B1', patientName: 'Smoke B1', results: [], therapy_records: [] };
+      window.__b1DfxCaps = [];
+      window.__b1DfxL = (e) => {
+        if (e.detail && e.detail.testId === 'dynamic-fixation') window.__b1DfxCaps.push(e.detail);
+      };
+      document.addEventListener('visionTestCompleted', window.__b1DfxL);
+      document.getElementById('start-test-btn')?.click();
+    });
+    await waitForUi(page, 'Pre-B9 B1 Định thị: Phase 2 sẵn sàng',
+      () => !!document.querySelector('[data-test="dfx-finish-btn"]'), null, 6000);
+    await page.evaluate(() => document.querySelector('[data-test="dfx-finish-btn"]')?.click());
+    await waitForUi(page, 'Pre-B9 B1 Định thị: Phase 3 chấm điểm sẵn sàng',
+      () => !!document.getElementById('save-grading-btn'), null, 6000);
+    await page.waitForTimeout(200);
+    const b1DfxSteadyBefore = await page.evaluate(() => !!window.__getTestModule('dynamic-fixation')._csmGrades.steady);
+    await page.keyboard.press('s');
+    await page.waitForTimeout(200);
+    const b1DfxPhase3 = await page.evaluate(() => ({
+      steady: !!window.__getTestModule('dynamic-fixation')._csmGrades.steady,
+      saved: !!window.__getTestModule('dynamic-fixation')._saved,
+      caps: (window.__b1DfxCaps || []).length,
+      grading: !!document.getElementById('save-grading-btn'),
+      result: !!document.getElementById('dfx-result-save-btn'),
+    }));
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      document.getElementById('save-grading-btn')?.click();
+    });
+    await page.waitForTimeout(300);
+    const b1DfxResultReady = await page.evaluate(() => ({
+      result: !!document.getElementById('dfx-result-save-btn'),
+      saved: !!window.__getTestModule('dynamic-fixation')._saved,
+    }));
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_B1', patientName: 'Smoke B1', results: [], therapy_records: [] };
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    await page.waitForTimeout(300);
+    const b1DfxSaved = await page.evaluate(() => ({
+      saved: !!window.__getTestModule('dynamic-fixation')._saved,
+      caps: (window.__b1DfxCaps || []).length,
+      badge: (document.querySelector('[data-test="dfx-save-state"]')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => {
+      if (window.__b1DfxL) document.removeEventListener('visionTestCompleted', window.__b1DfxL);
+      window.__b1DfxL = null;
+    });
+    check('Pre-B9 B1 #6: Định thị Phase 3 giữ S=Steady (không lưu), S chỉ lưu ở màn kết quả',
+      b1DfxPhase3.steady !== b1DfxSteadyBefore && !b1DfxPhase3.saved &&
+      b1DfxPhase3.caps === 0 && b1DfxPhase3.grading && !b1DfxPhase3.result &&
+      b1DfxResultReady.result && !b1DfxResultReady.saved &&
+      b1DfxSaved.saved && b1DfxSaved.caps === 1 && b1DfxSaved.badge === 'Đã lưu ✓',
+      `phase3 before=${b1DfxSteadyBefore} after=${b1DfxPhase3.steady}/saved=${b1DfxPhase3.saved}/caps=${b1DfxPhase3.caps}/result=${b1DfxPhase3.result}, ` +
+      `resultReady=${JSON.stringify(b1DfxResultReady)}, saved=${JSON.stringify(b1DfxSaved)}`);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi

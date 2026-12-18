@@ -500,7 +500,7 @@ const redDesatModule = {
         this._resetValues();
         return;
       }
-      if (e.key === 'Enter' || e.key === 's' || e.key === 'S') {
+      if (e.key === 'Enter') {
         e.preventDefault();
         this._saveResult();
       }

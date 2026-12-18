@@ -20,7 +20,7 @@ import {
   assessIshiharaAsymmetry,
 } from './ishihara_plates.js';
 import { getValidPxPerMm } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 const ASSET_BASE = 'generated/ishihara_color_test/';
 const DOC_URL = '/docs/ishihara_clinical_guide.html';
@@ -227,20 +227,51 @@ const ishiharaTest = {
       <div class="${rootClass}" data-test="ishihara-root"
            data-view="${this._viewMode}" data-hints="${this._hints ? 'shown' : 'hidden'}"
            data-preset="${esc(this._presetId)}" data-eye="${esc(this._selectedEye)}">
-        ${this._toolbarHTML()}
+        ${this._toolbarHTML(index, plates.length)}
         <div class="ishihara-stage" data-test="ishihara-stage">
           ${this._viewMode === VIEW_SLIDER ? this._sliderHTML(index, plate, plates.length) : this._gridHTML()}
         </div>
         <div class="ishihara-visual-warning">
           Đo ở ~75 cm · Tắt Night Shift / Lọc ánh sáng xanh · Mỗi bảng ≤ 3 giây
         </div>
-        <div id="ishihara-score-panel" class="ishihara-score-panel" data-test="ishihara-score-panel">
-          ${this._scorePanelHTML()}
+        <div id="ishihara-score-panel" class="ishihara-score-panel vt-hud-bottom" data-test="ishihara-score-panel">
+          <div class="ishihara-controls-row" data-test="ishihara-controls">
+            ${this._controlsHTML()}
+          </div>
+          <div id="ishihara-score-body">
+            ${this._scorePanelHTML()}
+          </div>
         </div>
       </div>`;
   },
 
-  _toolbarHTML() {
+  /** HUD trên chuẩn (Pre-B9 B1): 1 hàng ngang màu nhạt, chỉ thông tin. */
+  _toolbarHTML(index = 0, total = 1) {
+    const preset = ISHIHARA_PRESETS[this._presetId] || ISHIHARA_PRESETS[ISHIHARA_DEFAULT_PRESET];
+    return `
+      <div class="ishihara-toolbar vt-hud vt-hud--top" data-test="ishihara-toolbar"
+        role="group" aria-label="Thông số Ishihara">
+        <div class="ishihara-toolbar-title vt-hud__title">
+          <strong>Sàng lọc Sắc giác Giả đồng màu</strong>
+          <span>(kiểu Ishihara)</span>
+        </div>
+        <span class="vt-hud__chip">
+          <span class="vt-hud__label">Gói</span>
+          <strong class="vt-hud__value" id="ishihara-preset-label">${esc(preset.label)}</strong>
+        </span>
+        <span class="vt-hud__chip">
+          <span class="vt-hud__label">Mắt</span>
+          <strong class="vt-hud__value" id="ishihara-eye-label">${esc(this._selectedEye)}</strong>
+        </span>
+        <span class="vt-hud__chip">
+          <span class="vt-hud__label">Bảng</span>
+          <strong class="vt-hud__value" id="ishihara-plate-label">${Math.min(index + 1, total)}/${total}</strong>
+        </span>
+      </div>`;
+  },
+
+  /** HUD dưới: điều khiển gọn + chấm điểm + link docs (persist khi chấm). */
+  _controlsHTML() {
     const presetOptions = Object.values(ISHIHARA_PRESETS).map((p) =>
       `<option value="${esc(p.id)}"${p.id === this._presetId ? ' selected' : ''}>${esc(p.label)}</option>`
     ).join('');
@@ -251,25 +282,23 @@ const ishiharaTest = {
     ).join('');
 
     return `
-      <div class="ishihara-toolbar" data-test="ishihara-toolbar">
-        <div class="ishihara-toolbar-title">
-          <strong>Sàng lọc Sắc giác Giả đồng màu</strong>
-          <span>(kiểu Ishihara)</span>
-        </div>
         <label class="ishihara-field" for="ishihara-preset">Gói
-          <select id="ishihara-preset" data-test="ishihara-preset">${presetOptions}</select>
+          <select id="ishihara-preset" class="vt-select" data-test="ishihara-preset">${presetOptions}</select>
         </label>
-        <div class="ishihara-eye-group" role="group" aria-label="Chọn mắt đo">${eyeButtons}</div>
+        <div class="ishihara-eye-group vt-segmented" role="group" aria-label="Chọn mắt đo">${eyeButtons}</div>
         <button type="button" class="ishihara-tool-btn" id="ishihara-view-toggle"
           data-test="ishihara-view-toggle">${this._viewMode === VIEW_SLIDER ? 'Lưới' : 'Từng bảng'}</button>
         <button type="button" class="ishihara-tool-btn" id="ishihara-hints-toggle"
           data-test="ishihara-hints-toggle" data-hints="${this._hints ? 'shown' : 'hidden'}"
           aria-pressed="${this._hints ? 'true' : 'false'}">👁 ${this._hints ? 'Ẩn gợi ý' : 'Hiện gợi ý'}</button>
-        <a class="ishihara-tool-btn" href="${DOC_URL}" target="_blank" rel="noopener"
-          data-test="ishihara-doc-link">📖 Tài liệu</a>
+        ${renderVtDocsLink({
+          href: VT_DOCS_HREF.ishihara || DOC_URL,
+          label: '📖 Tài liệu',
+          testId: 'ishihara-doc-link',
+          className: 'ishihara-tool-btn',
+        })}
         <a class="ishihara-tool-btn" href="#" data-test="ishihara-d15-link"
-          title="Chuyển sang Farnsworth–Munsell D-15">Mở D-15 →</a>
-      </div>`;
+          title="Chuyển sang Farnsworth–Munsell D-15">Mở D-15 →</a>`;
   },
 
   _discPx() {
@@ -640,12 +669,7 @@ const ishiharaTest = {
       this._toggleHints();
       return;
     }
-    if (key === 's') {
-      e.preventDefault();
-      e.stopPropagation();
-      this._saveToEmr();
-      return;
-    }
+    // Phím S lưu do handler thống nhất của main.js đảm nhiệm (tránh bắn đúp).
     if (key === '1' || key === '2' || key === '3' || key === '4') {
       const plate = this._currentPlate();
       if (!plate) return;
@@ -671,6 +695,18 @@ const ishiharaTest = {
     if (root) root.dataset.eye = this._selectedEye;
     const sel = document.getElementById('ishihara-preset');
     if (sel) sel.value = this._presetId;
+    const presetLabel = document.getElementById('ishihara-preset-label');
+    if (presetLabel) {
+      const preset = ISHIHARA_PRESETS[this._presetId] || ISHIHARA_PRESETS[ISHIHARA_DEFAULT_PRESET];
+      presetLabel.textContent = preset.label;
+    }
+    const eyeLabel = document.getElementById('ishihara-eye-label');
+    if (eyeLabel) eyeLabel.textContent = this._selectedEye;
+    const plateLabel = document.getElementById('ishihara-plate-label');
+    if (plateLabel) {
+      const plates = this._currentPlates();
+      plateLabel.textContent = `${Math.min(this._currentIndex() + 1, plates.length)}/${plates.length}`;
+    }
     const hints = document.getElementById('ishihara-hints-toggle');
     if (hints) {
       hints.dataset.hints = this._hints ? 'shown' : 'hidden';
@@ -682,7 +718,8 @@ const ishiharaTest = {
   _refreshPanel() {
     const panel = document.getElementById('ishihara-score-panel');
     if (!panel) return;
-    panel.innerHTML = this._scorePanelHTML();
+    const body = document.getElementById('ishihara-score-body') || panel;
+    body.innerHTML = this._scorePanelHTML();
     this._wireScorePanel();
     const timer = document.getElementById('ishihara-timer');
     if (timer && this._viewMode === VIEW_SLIDER) this._updateTimerLabel();

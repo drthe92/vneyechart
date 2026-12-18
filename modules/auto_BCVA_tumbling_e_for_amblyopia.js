@@ -20,6 +20,7 @@ import {
   renderVaIntro,
   renderVaPrep,
   renderVaHud,
+  renderVaHudBottom,
   renderTouchPad,
   bindTouchPad,
   renderAutoVaResultPage,
@@ -397,7 +398,14 @@ const autoBcvaCrowdingModule = {
         { label: 'LogMAR', value: logmarDisplay, test: 'auto-va-bcva-logmar' },
       ],
       testId: 'auto-va-bcva-hud',
+    });
+
+    const hudBottom = renderVaHudBottom({
+      testId: 'auto-va-bcva-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-bcva-pad-toggle" aria-controls="auto-va-bcva-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
+      hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
+      docsHref: '/docs/overview.html',
+      docsTestId: 'auto-va-bcva-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-bcva-pad', padId: 'auto-va-bcva-pad' });
 
@@ -405,6 +413,7 @@ const autoBcvaCrowdingModule = {
       <div class="vt-shell vt-shell--vertical vt-auto" data-test="auto-va-bcva-screen">
         ${hud}
         <div class="vt-stage" data-test="auto-va-bcva-stage">${svg}</div>
+        ${hudBottom}
         ${padHtml}
       </div>`;
 
