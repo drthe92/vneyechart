@@ -2581,7 +2581,7 @@
 .dfx-finish-btn,
 .dfx-mute-btn {
   position: absolute;
-  top: 12px;
+  right: 12px;
   z-index: var(--z-hud, 20);
   min-height: 44px;
   border-color: rgba(255, 255, 255, 0.4);
@@ -2590,12 +2590,13 @@
   opacity: 0.55;
 }
 
+/* Góc dưới-phải: chip khoảng cách cố định ở trên-phải nên không che nữa. */
 .dfx-finish-btn {
-  right: 12px;
+  bottom: 12px;
 }
 
 .dfx-mute-btn {
-  left: 12px;
+  bottom: 64px;
 }
 
 .dfx-finish-btn:hover,

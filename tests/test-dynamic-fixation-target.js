@@ -10,6 +10,8 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 
 function near(actual, expected, tol, label) {
   assert.ok(Math.abs(actual - expected) <= tol, `${label}: ${actual} ≠ ${expected} ±${tol}`);
@@ -23,6 +25,7 @@ function near(actual, expected, tol, label) {
     FIXATION_AUTO_INTERVAL_MS,
     FIXATION_FALLBACK_SIZE_PX,
     FIXATION_TARGET_ICONS,
+    FIXATION_MUTE_KEY,
     getFixationTargetPx,
   } = mod;
   const dfx = mod.default;
@@ -96,9 +99,9 @@ function near(actual, expected, tol, label) {
     assert.strictEqual(getFixationTargetPx(undefined), FIXATION_FALLBACK_SIZE_PX);
   });
 
-  ok('Nhiều kiểu icon trẻ em khác nhau, path SVG hợp lệ', () => {
+  ok('~20 kiểu icon con vật/món quà khác nhau, path SVG hợp lệ', () => {
     assert.ok(Array.isArray(FIXATION_TARGET_ICONS));
-    assert.ok(FIXATION_TARGET_ICONS.length >= 4, `cần ≥4 icon, got ${FIXATION_TARGET_ICONS.length}`);
+    assert.ok(FIXATION_TARGET_ICONS.length >= 20, `cần ≥20 icon, got ${FIXATION_TARGET_ICONS.length}`);
     const ids = new Set();
     const paths = new Set();
     for (const icon of FIXATION_TARGET_ICONS) {
@@ -181,6 +184,112 @@ function near(actual, expected, tol, label) {
     assert.strictEqual(fake._muted, false);
   });
 
+  ok('Icon đổi ngẫu nhiên, không lặp liên tiếp, giữ cỡ vật tiêu 2,5cm', () => {
+    const fake = makeFake();
+    fake._changeColor = () => {};
+    const origRandom = Math.random;
+    try {
+      fake._iconIndex = 0;
+      Math.random = () => 0; // trùng icon hiện tại → phải chọn icon kế tiếp
+      fake._changeTarget();
+      assert.strictEqual(fake._iconIndex, 1, 'không được lặp lại icon hiện tại');
+      assert.strictEqual(fake._star.attrs['data-icon'], FIXATION_TARGET_ICONS[1].id);
+
+      Math.random = () => 0.5;
+      const before = fake._iconIndex;
+      fake._changeTarget();
+      assert.notStrictEqual(fake._iconIndex, before);
+      assert.strictEqual(fake._star.attrs['data-icon'], FIXATION_TARGET_ICONS[fake._iconIndex].id);
+
+      Math.random = origRandom;
+      let prev = fake._iconIndex;
+      const seen = new Set();
+      for (let i = 0; i < 120; i++) {
+        fake._changeTarget();
+        assert.ok(fake._iconIndex >= 0 && fake._iconIndex < FIXATION_TARGET_ICONS.length);
+        assert.notStrictEqual(fake._iconIndex, prev, 'random không lặp liên tiếp');
+        prev = fake._iconIndex;
+        seen.add(fake._iconIndex);
+      }
+      assert.ok(seen.size >= 4, `phải thấy nhiều icon khác nhau (got ${seen.size})`);
+    } finally {
+      Math.random = origRandom;
+    }
+    assert.strictEqual(FIXATION_TARGET_SIZE_CM, 2.5);
+    assert.strictEqual(fake._targetSizePx, getFixationTargetPx(3.78));
+  });
+
+  ok('Phím tắt T bật/tắt tiếng, hiện trên nút, không trùng Space/Enter/C/S/M', () => {
+    const key = FIXATION_MUTE_KEY.toLowerCase();
+    assert.ok(/^[a-z]$/.test(key));
+    assert.ok(!['c', 's', 'm'].includes(key), 'không trùng C/S/M của Phase 3');
+    const fake = makeFake();
+    const attrs = {};
+    const btn = {
+      textContent: '',
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k]; },
+    };
+    fake._muteBtn = btn;
+    fake._syncMuteButton();
+    assert.strictEqual(attrs['aria-keyshortcuts'], 'T');
+    assert.ok(btn.textContent.includes('(T)'), `nút phải hiện phím tắt: "${btn.textContent}"`);
+    assert.ok(btn.textContent.includes('Tắt tiếng'));
+    assert.strictEqual(attrs['aria-pressed'], 'false');
+
+    const keyEvent = (k) => ({
+      key: k,
+      code: 'KeyT',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      target: null,
+      preventDefault() { this.prevented = true; },
+    });
+    const pressT = keyEvent('T');
+    fake._handlePhase2Keydown(pressT);
+    assert.strictEqual(fake._muted, true);
+    assert.strictEqual(pressT.prevented, true);
+    assert.strictEqual(attrs['aria-pressed'], 'true');
+    assert.ok(btn.textContent.includes('(T)'));
+    assert.ok(btn.textContent.includes('Bật tiếng'));
+
+    fake._handlePhase2Keydown(keyEvent('t'));
+    assert.strictEqual(fake._muted, false);
+    assert.ok(btn.textContent.includes('Tắt tiếng'));
+
+    // Giữ phím / có modifier không đổi trạng thái
+    fake._handlePhase2Keydown({ ...keyEvent('t'), repeat: true });
+    fake._handlePhase2Keydown({ ...keyEvent('t'), ctrlKey: true });
+    assert.strictEqual(fake._muted, false);
+
+    // Space/Enter giữ nguyên hành vi Phase 2, không đụng mute
+    let changed = 0;
+    let phase3 = 0;
+    fake._changeTarget = () => { changed += 1; };
+    fake._startPhase3 = () => { phase3 += 1; };
+    fake._handlePhase2Keydown({ ...keyEvent(' '), code: 'Space' });
+    fake._handlePhase2Keydown({ ...keyEvent('Enter'), code: 'Enter' });
+    assert.strictEqual(changed, 1);
+    assert.strictEqual(phase3, 1);
+    assert.strictEqual(fake._muted, false);
+  });
+
+  ok('Nút Kết thúc + tắt tiếng cùng góc dưới phải (không bị chip khoảng cách che)', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'ui_kit.css'), 'utf8');
+    const shared = css.match(/\.dfx-finish-btn,\s*\.dfx-mute-btn\s*\{([^}]*)\}/);
+    assert.ok(shared, 'thiếu rule chung cho 2 nút Phase 2');
+    assert.ok(/right:\s*12px/.test(shared[1]), 'phải neo right:12px');
+    assert.ok(!/(^|[\s;])top\s*:/.test(shared[1]), 'không còn neo top');
+    assert.ok(!/(^|[\s;])left\s*:/.test(shared[1]), 'không còn neo left');
+    const finish = css.match(/\.dfx-finish-btn\s*\{([^}]*)\}/);
+    assert.ok(finish && /bottom:\s*12px/.test(finish[1]), 'nút Kết thúc phải ở đáy');
+    const muteBlocks = [...css.matchAll(/\.dfx-mute-btn\s*\{([^}]*)\}/g)].map((m) => m[1]);
+    assert.ok(muteBlocks.some((b) => /bottom:\s*64px/.test(b)),
+      'nút tắt tiếng phải ở đáy, xếp trên nút Kết thúc');
+  });
+
   ok('Giữ nguyên id, nhãn và S=Steady ở Phase 3', () => {
     assert.strictEqual(dfx.id, 'dynamic-fixation');
     assert.strictEqual(dfx.label, 'Định thị Nhi khoa');
@@ -194,7 +303,7 @@ function near(actual, expected, tol, label) {
     }
   });
 
-  console.log(`\nRESULT: ${passed}/6 PASS`);
+  console.log(`\nRESULT: ${passed}/9 PASS`);
   console.log('Dynamic Fixation target: ALL PASS');
 })().catch((err) => {
   console.error('FATAL', err);
