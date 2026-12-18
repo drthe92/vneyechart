@@ -2555,10 +2555,10 @@
   cursor: pointer;
 }
 
-.dfx-finish-btn {
+.dfx-finish-btn,
+.dfx-mute-btn {
   position: absolute;
   top: 12px;
-  right: 12px;
   z-index: var(--z-hud, 20);
   min-height: 44px;
   border-color: rgba(255, 255, 255, 0.4);
@@ -2567,8 +2567,18 @@
   opacity: 0.55;
 }
 
+.dfx-finish-btn {
+  right: 12px;
+}
+
+.dfx-mute-btn {
+  left: 12px;
+}
+
 .dfx-finish-btn:hover,
-.dfx-finish-btn:focus-visible {
+.dfx-finish-btn:focus-visible,
+.dfx-mute-btn:hover,
+.dfx-mute-btn:focus-visible {
   opacity: 1;
   background: rgba(255, 255, 255, 0.22);
   border-color: rgba(255, 255, 255, 0.7);

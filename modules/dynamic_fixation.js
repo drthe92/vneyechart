@@ -11,14 +11,17 @@
  *
  * Features:
  *   - Black background (#000000) — giữ nguyên yêu cầu lâm sàng
- *   - Animated star target at center (rotation + subtle scaling)
- *   - Physical size calculation using ccPxPerMm from localStorage (1.5 cm target)
- *   - Space/Left-click: random color change + beep sound (Phase 2)
+ *   - Animated target at center (rotation + subtle scaling)
+ *   - Physical size calculation using ccPxPerMm from localStorage (2,5 cm target;
+ *     user duyệt 18/12/2026 khoảng 2,5–3,0 cm, cũ 1,5 cm)
+ *   - Nhiều kiểu icon trẻ em (sao, tim, hoa, bướm) tự đổi + bíp mỗi 1,5 giây
+ *   - Nút tắt tiếng (mute) cho tiếng bíp; icon vẫn tự đổi khi tắt tiếng
+ *   - Space/Left-click: đổi icon + màu + beep (Phase 2)
  *   - Enter/Right-click/nút cảm ứng: transition to grading (Phase 2 → 3)
  *   - CSM grading with keyboard shortcuts (C, S, M)
  *   - Web Audio API for beep generation (no external files)
  *   - Kết quả: .vt-result-page + banner phiên khám + nút Lưu xanh lá
- *   - Proper cleanup() to prevent memory leaks
+ *   - Proper cleanup() to prevent memory leaks (clear interval/listeners/audio)
  *
  * Module id = 'dynamic-fixation'
  */
@@ -37,11 +40,97 @@ const CC_PX_PER_MM_KEY = 'vision-therapy-cc-pxpermm';
 /** LocalStorage key to hide guide */
 const HIDE_GUIDE_KEY = 'hide-fixation-guide';
 
-/** Target physical size in cm (for fovea stimulation) */
-const TARGET_SIZE_CM = 1.5;
+/**
+ * Target physical size in cm (for fovea stimulation).
+ * User duyệt 18/12/2026: 2,5–3,0 cm (cũ 1,5 cm). Chọn 2,5 cm để cả biên độ
+ * pulse ±8% vẫn nằm trong khoảng duyệt (tối đa ≈2,7 cm).
+ */
+export const FIXATION_TARGET_SIZE_CM = 2.5;
+export const FIXATION_TARGET_RANGE_CM = [2.5, 3.0];
+
+/** Auto change icon + beep interval (ms) */
+export const FIXATION_AUTO_INTERVAL_MS = 1500;
 
 /** Fallback pixel size when calibration data is not available */
-const FALLBACK_SIZE_PX = 60;
+export const FIXATION_FALLBACK_SIZE_PX = 60;
+const FALLBACK_SIZE_PX = FIXATION_FALLBACK_SIZE_PX;
+
+/** Convert pxPerMm hiệu chuẩn → cỡ vật tiêu px (fallback khi chưa hiệu chuẩn). */
+export function getFixationTargetPx(pxPerMm) {
+  const ppm = Number(pxPerMm);
+  if (!Number.isFinite(ppm) || ppm <= 0) return FALLBACK_SIZE_PX;
+  return Math.round(FIXATION_TARGET_SIZE_CM * 10 * ppm);
+}
+
+/** Định dạng số gọn cho SVG path. */
+function svgNum(n) {
+  return Number(n.toFixed(2));
+}
+
+/** Icon 1: ngôi sao 5 cánh. */
+function buildStarPath(R) {
+  let path = '';
+  const points = 5;
+  const innerRadius = R * 0.42;
+  const angleStep = Math.PI / points;
+  for (let i = 0; i < 2 * points; i++) {
+    const radius = i % 2 === 0 ? R : innerRadius;
+    const angle = i * angleStep - Math.PI / 2;
+    const x = svgNum(radius * Math.cos(angle));
+    const y = svgNum(radius * Math.sin(angle));
+    path += i === 0 ? `M ${x} ${y} ` : `L ${x} ${y} `;
+  }
+  return path + 'Z';
+}
+
+/** Icon 2: trái tim. */
+function buildHeartPath(R) {
+  const v = (n) => svgNum(R * n);
+  return `M 0 ${v(0.92)} ` +
+    `C ${v(-0.22)} ${v(0.68)} ${v(-0.92)} ${v(0.18)} ${v(-0.92)} ${v(-0.28)} ` +
+    `C ${v(-0.92)} ${v(-0.76)} ${v(-0.34)} ${v(-0.92)} 0 ${v(-0.48)} ` +
+    `C ${v(0.34)} ${v(-0.92)} ${v(0.92)} ${v(-0.76)} ${v(0.92)} ${v(-0.28)} ` +
+    `C ${v(0.92)} ${v(0.18)} ${v(0.22)} ${v(0.68)} 0 ${v(0.92)} Z`;
+}
+
+/** Icon 3: bông hoa 5 cánh. */
+function buildFlowerPath(R) {
+  const petalR = R * 0.36;
+  const offset = R * 0.52;
+  let path = '';
+  for (let i = 0; i < 5; i++) {
+    const angle = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+    const cx = offset * Math.cos(angle);
+    const cy = offset * Math.sin(angle);
+    path += `M ${svgNum(cx - petalR)} ${svgNum(cy)} ` +
+      `a ${svgNum(petalR)} ${svgNum(petalR)} 0 1 0 ${svgNum(petalR * 2)} 0 ` +
+      `a ${svgNum(petalR)} ${svgNum(petalR)} 0 1 0 ${svgNum(-petalR * 2)} 0 Z `;
+  }
+  return path.trim();
+}
+
+/** Icon 4: con bướm (4 cánh + thân). */
+function buildButterflyPath(R) {
+  const circle = (cx, cy, r) =>
+    `M ${svgNum(cx - r)} ${svgNum(cy)} ` +
+    `a ${svgNum(r)} ${svgNum(r)} 0 1 0 ${svgNum(r * 2)} 0 ` +
+    `a ${svgNum(r)} ${svgNum(r)} 0 1 0 ${svgNum(-r * 2)} 0 Z `;
+  return (
+    circle(-R * 0.40, -R * 0.24, R * 0.38) +
+    circle(R * 0.40, -R * 0.24, R * 0.38) +
+    circle(-R * 0.32, R * 0.36, R * 0.28) +
+    circle(R * 0.32, R * 0.36, R * 0.28) +
+    circle(0, R * 0.06, R * 0.15)
+  ).trim();
+}
+
+/** Các kiểu icon thu hút trẻ — dùng chung 1 path SVG, tự đổi luân phiên. */
+export const FIXATION_TARGET_ICONS = [
+  { id: 'star', build: buildStarPath },
+  { id: 'heart', build: buildHeartPath },
+  { id: 'flower', build: buildFlowerPath },
+  { id: 'butterfly', build: buildButterflyPath },
+];
 
 /** Animation rotation speed (degrees per frame) */
 const ROTATION_SPEED = 0.5;
@@ -100,6 +189,11 @@ const dynamicFixation = {
   _canvasHeight: 0,
   _targetSizePx: FALLBACK_SIZE_PX,
 
+  // ===== Auto-cycle / Mute =====
+  _autoTimerId: null,
+  _muted: false,
+  _muteBtn: null,
+
   // ===== Audio =====
   _audioContext: null,
 
@@ -109,6 +203,7 @@ const dynamicFixation = {
   _boundContextMenu: null,
   _boundResize: null,
   _sessionStartedHandler: null,
+  _sessionEndedHandler: null,
 
   // ===== Grading / Save State =====
   _csmGrades: {
@@ -119,7 +214,8 @@ const dynamicFixation = {
   _saved: false,
   _payload: null,
 
-  // ===== Color State =====
+  // ===== Icon / Color State =====
+  _iconIndex: 0,
   _colorIndex: 0,
 
   /**
@@ -129,9 +225,12 @@ const dynamicFixation = {
    */
   render(idx) {
     try {
+      this._stopAutoCycle();
       this._saved = false;
       this._payload = null;
       this._csmGrades = { central: true, steady: true, maintained: true };
+      this._iconIndex = 0;
+      this._colorIndex = 0;
       this._calculateTargetSize();
       this._initAudioContext();
       this._bindSessionWatcher();
@@ -142,13 +241,27 @@ const dynamicFixation = {
   },
 
   /**
-   * Theo dõi sự kiện mở phiên khám để cập nhật banner/nút Lưu.
+   * Theo dõi sự kiện mở/đóng phiên khám để cập nhật banner/nút Lưu và
+   * dừng tự đổi vật tiêu + bíp khi đóng phiên.
    * @private
    */
   _bindSessionWatcher() {
-    if (this._sessionStartedHandler) return;
-    this._sessionStartedHandler = () => this._updateSessionUI();
-    document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    if (!this._sessionStartedHandler) {
+      this._sessionStartedHandler = () => this._updateSessionUI();
+      document.addEventListener('exam:session-started', this._sessionStartedHandler);
+    }
+    if (!this._sessionEndedHandler) {
+      this._sessionEndedHandler = () => this._handleSessionEnded();
+      document.addEventListener('exam:session-ended', this._sessionEndedHandler);
+    }
+  },
+
+  /**
+   * Đóng phiên khám: dừng interval tự đổi icon/bíp ngay lập tức.
+   * @private
+   */
+  _handleSessionEnded() {
+    this._stopAutoCycle();
   },
 
   /**
@@ -193,7 +306,8 @@ const dynamicFixation = {
         <div class="dfx-guide__body">
           <p><strong>Hướng dẫn:</strong></p>
           <ul class="dfx-guide__list">
-            <li>Nhấn <strong>Space</strong> hoặc <strong>chạm/click</strong> để đổi màu và phát âm thanh.</li>
+            <li>Vật tiêu tự đổi icon và phát tiếng bíp mỗi 1,5 giây; nút <strong>Tắt tiếng</strong> ở góc trên trái.</li>
+            <li>Nhấn <strong>Space</strong> hoặc <strong>chạm/click</strong> để đổi icon/màu và phát âm thanh.</li>
             <li>Nhấn <strong>Enter</strong>, <strong>chuột phải</strong> hoặc nút <strong>Kết thúc</strong> ở góc màn hình để chấm điểm.</li>
             <li>Chấm <strong>C</strong>entral · <strong>S</strong>teady · <strong>M</strong>aintained theo quan sát định thị.</li>
           </ul>
@@ -237,6 +351,7 @@ const dynamicFixation = {
   _startPhase2() {
     this._currentPhase = 2;
     this._guideOverlay = null;
+    this._stopAutoCycle();
 
     const board = document.getElementById('display-board');
     if (!board) return;
@@ -269,10 +384,26 @@ const dynamicFixation = {
     });
     board.appendChild(finishBtn);
 
+    // Nút tắt/bật tiếng bíp — ≥ 44px, không chặn thao tác vùng đo.
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'vt-btn dfx-mute-btn';
+    muteBtn.dataset.test = 'dfx-mute-btn';
+    muteBtn.setAttribute('aria-pressed', String(!!this._muted));
+    muteBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._setMuted(!this._muted);
+    });
+    this._muteBtn = muteBtn;
+    board.appendChild(muteBtn);
+    this._syncMuteButton();
+
     this._updateDimensions();
     this._createSVGTarget();
     this._bindPhase2Events();
     this._startAnimation();
+    this._startAutoCycle();
   },
 
   /**
@@ -283,21 +414,21 @@ const dynamicFixation = {
     // Remove any existing listeners first
     this._unbindAllEvents();
 
-    // Keydown: Space = change color, Enter = go to grading
+    // Keydown: Space = change target, Enter = go to grading
     this._boundKeydown = (e) => {
       if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault();
-        this._changeColor();
+        this._changeTarget();
       } else if (e.code === 'Enter') {
         e.preventDefault();
         this._startPhase3();
       }
     };
 
-    // Click: left click = change color
+    // Click: left click = change target
     this._boundClick = (e) => {
       e.preventDefault();
-      this._changeColor();
+      this._changeTarget();
     };
 
     // Right-click: contextmenu = go to grading (with preventDefault)
@@ -355,6 +486,9 @@ const dynamicFixation = {
     if (this._currentPhase === 3) return;
     this._currentPhase = 3;
 
+    // Stop auto icon/beep cycle immediately
+    this._stopAutoCycle();
+
     // Stop animation
     if (this._animFrameId !== null) {
       cancelAnimationFrame(this._animFrameId);
@@ -363,6 +497,7 @@ const dynamicFixation = {
 
     // Unbind Phase 2 events
     this._unbindAllEvents();
+    this._muteBtn = null;
 
     const board = document.getElementById('display-board');
     if (!board) return;
@@ -558,12 +693,14 @@ const dynamicFixation = {
    */
   _renderResultPage() {
     this._currentPhase = 3;
+    this._stopAutoCycle();
 
     if (this._animFrameId !== null) {
       cancelAnimationFrame(this._animFrameId);
       this._animFrameId = null;
     }
     this._unbindAllEvents();
+    this._muteBtn = null;
 
     // Gỡ HUD chấm điểm khỏi DOM (trước đây chỉ bỏ tham chiếu).
     if (this._gradingHUD && this._gradingHUD.parentNode) {
@@ -757,8 +894,8 @@ const dynamicFixation = {
       if (ccPxPerMmStr) {
         const ccPxPerMm = parseFloat(ccPxPerMmStr);
         if (!isNaN(ccPxPerMm) && ccPxPerMm > 0) {
-          // Convert 1.5 cm to mm (15 mm), then to pixels
-          this._targetSizePx = Math.round(15 * ccPxPerMm);
+          // 2,5 cm (25 mm) × ccPxPerMm — user duyệt 18/12/2026 (cũ 1,5 cm)
+          this._targetSizePx = getFixationTargetPx(ccPxPerMm);
           return;
         }
       }
@@ -783,25 +920,21 @@ const dynamicFixation = {
   },
 
   /**
-   * Create SVG star target at center.
+   * Create SVG target (icon hiện tại) at center.
    * @private
    */
   _createSVGTarget() {
     const centerX = this._canvasWidth / 2;
     const centerY = this._canvasHeight / 2;
-    const size = this._targetSizePx / 2;
-
-    // Create star path (5-pointed star)
-    const starPath = this._createStarPath(0, 0, size * 0.4, size, 5);
 
     // Create SVG group for transformations
     const g = document.createElementNS(this._svgNS, 'g');
     g.setAttribute('transform', `translate(${centerX}, ${centerY})`);
 
-    // Create star element
+    // Create path element — d được đổi theo kiểu icon
     this._star = document.createElementNS(this._svgNS, 'path');
-    this._star.setAttribute('d', starPath);
-    this._star.setAttribute('fill', TARGET_COLORS[this._colorIndex]);
+    this._applyTargetIcon();
+    this._star.setAttribute('fill', TARGET_COLORS[this._colorIndex % TARGET_COLORS.length]);
     this._star.setAttribute('stroke', '#FFFFFF');
     this._star.setAttribute('stroke-width', '2');
 
@@ -813,34 +946,70 @@ const dynamicFixation = {
   },
 
   /**
-   * Create SVG star path data.
-   * @param {number} cx - Center X
-   * @param {number} cy - Center Y
-   * @param {number} innerRadius - Inner radius
-   * @param {number} outerRadius - Outer radius
-   * @param {number} points - Number of points
-   * @returns {string} SVG path data
+   * Vẽ lại path theo icon hiện tại (kích thước giữ đúng _targetSizePx).
    * @private
    */
-  _createStarPath(cx, cy, innerRadius, outerRadius, points) {
-    let path = '';
-    const angleStep = Math.PI / points;
+  _applyTargetIcon() {
+    if (!this._star) return;
+    const icon = FIXATION_TARGET_ICONS[this._iconIndex % FIXATION_TARGET_ICONS.length];
+    this._star.setAttribute('d', icon.build(this._targetSizePx / 2));
+    this._star.setAttribute('data-icon', icon.id);
+  },
 
-    for (let i = 0; i < 2 * points; i++) {
-      const radius = i % 2 === 0 ? outerRadius : innerRadius;
-      const angle = i * angleStep - Math.PI / 2; // Start from top
-      const x = cx + radius * Math.cos(angle);
-      const y = cy + radius * Math.sin(angle);
+  /**
+   * Cập nhật chữ/trạng thái nút tắt tiếng.
+   * @private
+   */
+  _syncMuteButton() {
+    const btn = this._muteBtn || (typeof document !== 'undefined'
+      ? document.querySelector('[data-test="dfx-mute-btn"]')
+      : null);
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(!!this._muted));
+    btn.textContent = this._muted ? '🔔 Bật tiếng' : '🔇 Tắt tiếng';
+    btn.setAttribute('aria-label', this._muted ? 'Bật tiếng bíp' : 'Tắt tiếng bíp');
+  },
 
-      if (i === 0) {
-        path += `M ${x} ${y} `;
-      } else {
-        path += `L ${x} ${y} `;
+  /**
+   * Bật/tắt tiếng bíp (icon vẫn tự đổi bình thường).
+   * @param {boolean} muted
+   * @private
+   */
+  _setMuted(muted) {
+    this._muted = !!muted;
+    this._syncMuteButton();
+  },
+
+  /**
+   * Chạy vòng tự đổi icon + màu + bíp mỗi 1,5 giây (chỉ Phase 2).
+   * @private
+   */
+  _startAutoCycle() {
+    this._stopAutoCycle();
+    this._autoTimerId = setInterval(() => {
+      if (
+        this._currentPhase !== 2 ||
+        !this._svg ||
+        this._svg.isConnected === false ||
+        (typeof window !== 'undefined' && window.__state?.currentTest &&
+          window.__state.currentTest !== this.id)
+      ) {
+        this._stopAutoCycle();
+        return;
       }
-    }
+      this._changeTarget();
+    }, FIXATION_AUTO_INTERVAL_MS);
+  },
 
-    path += 'Z';
-    return path;
+  /**
+   * Dừng interval tự đổi vật tiêu (gọi khi rời bài/đóng phiên/sang Phase 3).
+   * @private
+   */
+  _stopAutoCycle() {
+    if (this._autoTimerId !== null) {
+      clearInterval(this._autoTimerId);
+      this._autoTimerId = null;
+    }
   },
 
   /**
@@ -858,10 +1027,12 @@ const dynamicFixation = {
   },
 
   /**
-   * Play beep sound using Web Audio API.
+   * Play beep sound using Web Audio API (tôn trọng nút tắt tiếng).
    * @private
    */
   _playBeep() {
+    if (this._muted) return;
+
     if (!this._audioContext) {
       this._initAudioContext();
     }
@@ -897,7 +1068,19 @@ const dynamicFixation = {
   },
 
   /**
-   * Change target color randomly.
+   * Change target icon + color (manual hoặc auto cycle), kèm beep nếu không tắt tiếng.
+   * @private
+   */
+  _changeTarget() {
+    if (FIXATION_TARGET_ICONS.length > 1) {
+      this._iconIndex = (this._iconIndex + 1) % FIXATION_TARGET_ICONS.length;
+      this._applyTargetIcon();
+    }
+    this._changeColor();
+  },
+
+  /**
+   * Change target color randomly (kèm beep trừ khi đã tắt tiếng).
    * @private
    */
   _changeColor() {
@@ -911,7 +1094,7 @@ const dynamicFixation = {
       this._star.setAttribute('fill', TARGET_COLORS[this._colorIndex]);
     }
 
-    // Play beep sound
+    // Play beep sound (bị chặn nếu _muted)
     this._playBeep();
   },
 
@@ -962,10 +1145,17 @@ const dynamicFixation = {
    * and close Web AudioContext.
    */
   cleanup() {
+    // Stop auto icon/beep interval first — không beep sau khi rời bài
+    this._stopAutoCycle();
+
     // Session watcher
     if (this._sessionStartedHandler) {
       document.removeEventListener('exam:session-started', this._sessionStartedHandler);
       this._sessionStartedHandler = null;
+    }
+    if (this._sessionEndedHandler) {
+      document.removeEventListener('exam:session-ended', this._sessionEndedHandler);
+      this._sessionEndedHandler = null;
     }
 
     // Cancel animation frame
@@ -998,6 +1188,7 @@ const dynamicFixation = {
     this._svg = null;
     this._guideOverlay = null;
     this._gradingHUD = null;
+    this._muteBtn = null;
 
     // Reset state
     this._currentPhase = 1;

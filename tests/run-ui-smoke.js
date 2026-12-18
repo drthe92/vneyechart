@@ -2060,21 +2060,46 @@ function readSwExpectations() {
       const mod = window.__getTestModule('dynamic-fixation');
       const btn = document.querySelector('[data-test="dfx-finish-btn"]');
       const r = btn ? btn.getBoundingClientRect() : null;
+      const mute = document.querySelector('[data-test="dfx-mute-btn"]');
+      const mr = mute ? mute.getBoundingClientRect() : null;
       const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
+      const path = document.querySelector('#display-board svg path');
       return {
         bg: getComputedStyle(document.getElementById('display-board')).backgroundColor,
-        star: !!document.querySelector('#display-board svg path'),
+        star: !!path,
+        iconId: path ? path.getAttribute('data-icon') : '',
         target: mod._targetSizePx,
-        expectedTarget: Math.round(15 * pxPerMm),
+        expectedTarget: Math.round(25 * pxPerMm),
         finishW: r ? r.width : 0,
         finishH: r ? r.height : 0,
+        mute: !!mute,
+        muteW: mr ? mr.width : 0,
+        muteH: mr ? mr.height : 0,
+        autoTimer: mod._autoTimerId !== null,
       };
     });
-    check('Dynamic fixation: giữ nền #000000 + cỡ sao 15×ccPxPerMm, có nút Kết thúc cảm ứng ≥44px',
+    check('Dynamic fixation: giữ nền #000000 + cỡ vật tiêu 2,5cm=25×ccPxPerMm, có nút Kết thúc cảm ứng ≥44px',
       dfxPhase2.bg === 'rgb(0, 0, 0)' && dfxPhase2.star &&
       dfxPhase2.target === dfxPhase2.expectedTarget &&
       dfxPhase2.finishW >= 44 && dfxPhase2.finishH >= 44,
       `bg=${dfxPhase2.bg}, star=${dfxPhase2.star}, target=${dfxPhase2.target}px (expected ${dfxPhase2.expectedTarget}px), finish=${Math.round(dfxPhase2.finishW)}×${Math.round(dfxPhase2.finishH)}`);
+    check('Dynamic fixation: icon trẻ em + tự đổi mỗi 1,5s + nút tắt tiếng ≥44px',
+      dfxPhase2.iconId === 'star' && dfxPhase2.autoTimer &&
+      dfxPhase2.mute && dfxPhase2.muteW >= 44 && dfxPhase2.muteH >= 44,
+      `icon=${dfxPhase2.iconId}, timer=${dfxPhase2.autoTimer}, mute=${dfxPhase2.mute} ${Math.round(dfxPhase2.muteW)}×${Math.round(dfxPhase2.muteH)}`);
+    const dfxMute = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-fixation');
+      const mute = document.querySelector('[data-test="dfx-mute-btn"]');
+      if (mute) mute.click();
+      return {
+        muted: !!mod._muted,
+        pressed: mute ? mute.getAttribute('aria-pressed') : '',
+        label: mute ? (mute.textContent || '').trim() : '',
+      };
+    });
+    check('Dynamic fixation: bấm nút tắt tiếng → aria-pressed + nhãn "Bật tiếng"',
+      dfxMute.muted && dfxMute.pressed === 'true' && /Bật tiếng/.test(dfxMute.label),
+      `muted=${dfxMute.muted}, pressed=${dfxMute.pressed}, label="${dfxMute.label}"`);
 
     // Phase 3 phải vừa 390px — min-width:400px cũ tràn ngang.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -2092,13 +2117,15 @@ function readSwExpectations() {
         viewport: window.innerWidth,
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         save: !!document.getElementById('save-grading-btn'),
+        autoTimerOff: window.__getTestModule('dynamic-fixation')._autoTimerId === null,
       };
     });
     check('Dynamic fixation 390×844: HUD CSM co giãn theo bề ngang (bỏ min-width 400px gây tràn)',
       dfxGrading.hud && dfxGrading.save && dfxGrading.width <= dfxGrading.viewport &&
-      dfxGrading.left >= 0 && dfxGrading.overflowX <= 2,
+      dfxGrading.left >= 0 && dfxGrading.overflowX <= 2 &&
+      dfxGrading.autoTimerOff,
       `hud=${dfxGrading.hud}, width=${Math.round(dfxGrading.width)} <= viewport=${dfxGrading.viewport}, ` +
-      `left=${Math.round(dfxGrading.left)}, overflowX=${dfxGrading.overflowX}`);
+      `left=${Math.round(dfxGrading.left)}, overflowX=${dfxGrading.overflowX}, timerOff=${dfxGrading.autoTimerOff}`);
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(200);
 
