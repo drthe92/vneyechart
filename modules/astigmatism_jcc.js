@@ -9,7 +9,7 @@
  * - Bàn phím: [1] / [2] để lật kính, [Left] / [Right] xoay trục, [Up] / [Down] tăng/giảm công suất.
  */
 
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 class JCCRenderer {
   constructor(canvas) {
@@ -467,7 +467,7 @@ const jccModule = {
           <h1 class="vt-hud__title jcc-title">Mô phỏng JCC (Trụ chéo Jackson)</h1>
           <p class="jcc-hint">Click vùng đo hoặc phím [1]/[2] để lật kính · ←/→ xoay trục · ↑/↓ công suất.</p>
 
-          <div class="jcc-metrics" role="group" aria-label="Thông số JCC">
+          <div class="jcc-metrics vt-hud--top" role="group" aria-label="Thông số JCC">
             <div class="jcc-metric">
               <span class="jcc-metric__label">Lựa chọn</span>
               <strong id="jcc-option-value" class="jcc-metric__value" data-test="jcc-option-value">1</strong>
@@ -524,10 +524,16 @@ const jccModule = {
           </div>
           <p id="jcc-status" class="jcc-status" role="status"></p>
 
-          <div class="jcc-actions">
-            <button id="jcc-save-btn" type="button" class="vt-btn vt-btn--save" data-test="jcc-save-btn">
-              <span data-vt-save-label>Lưu kết quả</span>
-            </button>
+          <div class="jcc-actions vt-hud-bottom">
+            <div class="vt-hud-bottom__actions">
+              <button id="jcc-save-btn" type="button" class="vt-btn vt-btn--save" data-test="jcc-save-btn">
+                <span data-vt-save-label>Lưu kết quả</span>
+              </button>
+            </div>
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">Click/[1]/[2] lật kính · S lưu kết quả</p>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'jcc-doc-link' })}
+            </div>
           </div>
         </aside>
       </div>

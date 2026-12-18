@@ -16,7 +16,7 @@
  * ngôn ngữ thiết kế Đợt 0–2: stage quang học + sidepanel điều khiển.
  */
 
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -164,7 +164,7 @@ const worth4dot = {
         </div>
 
         <aside class="vt-sidepanel w4d-panel" aria-label="Bảng điều khiển Worth 4 Dot">
-          <header class="w4d-panel__head">
+          <header class="w4d-panel__head vt-hud--top">
             <h1 class="vt-hud__title w4d-title">Worth 4 Dot test</h1>
             <span id="worth4dot-flicker-state" class="vt-hud__badge w4d-flicker-state"
               data-test="worth4dot-flicker-state">${flickerOn ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt'}</span>
@@ -203,15 +203,21 @@ const worth4dot = {
             hidden: !!window.__currentExam,
           })}
 
-          <div class="w4d-actions">
-            <button type="button" id="worth4dot-save-btn" class="vt-btn vt-btn--save w4d-save-btn"
-              data-test="worth4dot-save-btn" disabled>
-              <span data-vt-save-label>Lưu kết quả</span>
-            </button>
-            <button type="button" id="worth4dot-flicker-btn" class="vt-btn vt-btn--secondary w4d-flicker-btn"
-              data-test="worth4dot-flicker-btn" aria-pressed="${flickerOn ? 'true' : 'false'}">
-              ${flickerOn ? 'Đang nhấp nháy — Tắt' : 'Nhấp nháy luân phiên'}
-            </button>
+          <div class="w4d-actions vt-hud-bottom">
+            <div class="vt-hud-bottom__actions">
+              <button type="button" id="worth4dot-save-btn" class="vt-btn vt-btn--save w4d-save-btn"
+                data-test="worth4dot-save-btn" disabled>
+                <span data-vt-save-label>Lưu kết quả</span>
+              </button>
+              <button type="button" id="worth4dot-flicker-btn" class="vt-btn vt-btn--secondary w4d-flicker-btn"
+                data-test="worth4dot-flicker-btn" aria-pressed="${flickerOn ? 'true' : 'false'}">
+                ${flickerOn ? 'Đang nhấp nháy — Tắt' : 'Nhấp nháy luân phiên'}
+              </button>
+            </div>
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">Chọn 1 đáp án · S lưu kết quả</p>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'w4d-doc-link' })}
+            </div>
           </div>
 
           <p id="worth4dot-status" class="w4d-status" role="status" data-test="worth4dot-status"></p>

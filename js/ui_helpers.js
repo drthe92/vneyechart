@@ -326,6 +326,10 @@ export const VT_DOCS_HREF = {
   etdrs: '/docs/etdrs_va.html',
   ishihara: '/docs/ishihara_clinical_guide.html',
   overview: '/docs/overview.html',
+  d15: '/docs/d15_clinical_guide.html',
+  hrr: '/docs/hrr_color_vision.html',
+  okn: '/docs/okn_clinical_guide.html',
+  amblyopia: '/docs/amblyopia_protocol.html',
 };
 
 /**

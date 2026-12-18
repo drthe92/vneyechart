@@ -391,6 +391,37 @@ const ishiharaTest = {
     const noExam = typeof window !== 'undefined' && !window.__currentExam;
     const asym = this._asymmetry();
     const demoWarning = result.demoWarning;
+    const wrongRows = (result.wrongPlates || []).map((w) =>
+      `<tr><td>Bảng ${esc(w.plateNo)}</td><td>${esc(w.label)}</td></tr>`
+    ).join('');
+    const savedResultHtml = saved ? `
+      <section class="ishihara-saved-result" data-test="ishihara-saved-result" aria-label="Kết quả đã lưu">
+        <div class="ishihara-saved-result__head">
+          <strong>Kết quả đã lưu · ${esc(ISHIHARA_EYE_LABELS[this._selectedEye] || this._selectedEye)}</strong>
+          <span class="vt-hud__badge" data-test="ishihara-saved-classification">${esc(result.classificationLabel)}</span>
+        </div>
+        <div class="ishihara-saved-result__grid">
+          <div class="ishihara-saved-result__cell">
+            <span class="vt-hud__label">Điểm sàng lọc</span>
+            <strong data-test="ishihara-saved-score">${result.screenCorrect}/${result.screenTotal}</strong>
+          </div>
+          <div class="ishihara-saved-result__cell">
+            <span class="vt-hud__label">Phân loại</span>
+            <strong data-test="ishihara-saved-class">${esc(result.classificationLabel)}</strong>
+          </div>
+          <div class="ishihara-saved-result__cell">
+            <span class="vt-hud__label">Trục gợi ý</span>
+            <strong data-test="ishihara-saved-axis">${esc(result.axisLabel)}</strong>
+          </div>
+        </div>
+        <div class="ishihara-saved-result__wrong">
+          <span class="vt-hud__label">Bảng sai</span>
+          <table class="ishihara-wrong-table" data-test="ishihara-saved-wrong-table">
+            <thead><tr><th>Bảng</th><th>Ghi nhận</th></tr></thead>
+            <tbody>${wrongRows || '<tr><td colspan="2">Không có bảng sai</td></tr>'}</tbody>
+          </table>
+        </div>
+      </section>` : '';
 
     return `
       <div class="ishihara-score-head">
@@ -427,6 +458,7 @@ const ishiharaTest = {
       <div class="ishihara-asymmetry-warning" id="ishihara-asymmetry-warning" ${asym ? '' : 'hidden'}>
         ${esc(asym ? asym.warning : '')}
       </div>
+      ${savedResultHtml}
       <div class="ishihara-score-note">
         ${esc(result.complete ? result.classificationLabel : `Chấm đủ ${result.screenTotal} bảng sàng lọc để phân loại.`)}
         · ${esc(ISHIHARA_DISCLAIMER)}

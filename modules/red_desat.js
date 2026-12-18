@@ -20,6 +20,8 @@ import {
   renderNoSessionBanner,
   setSaveButtonState,
   confirmDestructiveAction,
+  renderVtDocsLink,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -102,7 +104,7 @@ const redDesatModule = {
 
     board.innerHTML = `
       <div class="rds-root">
-        <div class="rds-badge">
+        <div class="rds-badge vt-hud vt-hud--top">
           Vạch đặt tấm che dọc giữa 2 mắt — Hãy giảm thanh trượt của bên nhìn <b>ĐỎ TƯƠI HƠN</b>
           cho đến khi 2 bên giống màu nhau
         </div>
@@ -175,13 +177,16 @@ const redDesatModule = {
             </div>
           </div>
           <div class="rds-warning" id="rds-warning"></div>
-          <div class="rds-actions">
-            <button type="button" class="vt-btn vt-btn--secondary rds-btn rds-btn-reset" id="rds-reset">↺ Đặt lại 100%</button>
-            <button type="button" class="vt-btn vt-btn--save rds-btn rds-btn-save" id="rds-save">
-              <span data-vt-save-label>Lưu kết quả vào bệnh án</span>
-            </button>
+          <div class="rds-actions vt-hud-bottom vt-hud-bottom--row">
+            <div class="vt-hud-bottom__actions">
+              <button type="button" class="vt-btn vt-btn--secondary rds-btn rds-btn-reset" id="rds-reset">↺ Đặt lại 100%</button>
+              <button type="button" class="vt-btn vt-btn--save rds-btn rds-btn-save" id="rds-save">
+                <span data-vt-save-label>Lưu kết quả vào bệnh án</span>
+              </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'rds-doc-link' })}
+            </div>
           </div>
-          <div class="rds-hint">← → chọn ngăn · ↑ ↓ giảm/tăng 5% (Shift: 1%) · R đặt lại · Enter lưu</div>
+          <div class="rds-hint">← → chọn ngăn · ↑ ↓ giảm/tăng 5% (Shift: 1%) · R đặt lại · Enter/S lưu</div>
         </div>
       </div>
     `;

@@ -33,6 +33,8 @@ import { getActiveNearDistanceM } from '../js/calibration.js';
 import {
   renderAutoVaResultPage,
   setSaveButtonState,
+  renderVtDocsLink,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -252,7 +254,7 @@ const autoStereoRandomDotModule = {
     board.innerHTML = `
       <div id="auto-stereo-root" class="vt-shell vt-shell--vertical as-shell"
         data-test="auto-stereo-root">
-        <div class="vt-hud as-hud" role="group" aria-label="Thông số bài đo"
+        <div class="vt-hud vt-hud--top as-hud" role="group" aria-label="Thông số bài đo"
           data-test="auto-stereo-hud">
           <h1 class="vt-hud__title as-title">Auto Stereo Random Dot</h1>
 
@@ -278,10 +280,15 @@ const autoStereoRandomDotModule = {
 
         <div id="auto-stereo-stage" class="vt-stage as-stage" data-test="auto-stereo-stage"></div>
 
-        <p class="as-hint" data-test="auto-stereo-hint">
-          Chạm / click đúng hình nổi trong <strong>15 giây</strong>
-          · Mắt phải kính <strong>ĐỎ</strong> · Mắt trái kính <strong>XANH</strong>
-        </p>
+        <div class="as-hint vt-hud-bottom" data-test="auto-stereo-hint">
+          <div class="vt-hud-bottom__foot">
+            <p class="vt-hud-bottom__hint">
+              Chạm / click đúng hình nổi trong <strong>15 giây</strong>
+              · Mắt phải kính <strong>ĐỎ</strong> · Mắt trái kính <strong>XANH</strong> · S lưu ở màn kết quả
+            </p>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'auto-stereo-doc-link' })}
+          </div>
+        </div>
       </div>
     `;
   },

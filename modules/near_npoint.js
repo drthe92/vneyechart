@@ -15,7 +15,7 @@
  */
 
 import { getActiveNearDistanceM } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -196,7 +196,7 @@ const nearNpointModule = {
 
     const html = `
       <div class="npt-shell">
-        <header class="npt-hud">
+        <header class="npt-hud vt-hud vt-hud--top">
           <h1 class="npt-title">N-points nhìn gần</h1>
           <div class="npt-chips" role="group" aria-label="Thông số N-point">
             <span class="vt-hud__chip">
@@ -222,7 +222,7 @@ const nearNpointModule = {
           <div class="near-npoint-text npt-text" id="near-npoint-text" data-test="near-npoint-text">${this._currentText}</div>
         </div>
 
-        <div class="npt-panel">
+        <div class="npt-panel vt-hud-bottom">
           <div class="npt-panel__bar">
             <div class="npt-meta">
               <span class="npt-meta__item">
@@ -233,6 +233,8 @@ const nearNpointModule = {
                 <span class="npt-meta__label">Cấp độ</span>
                 <span class="npt-meta__value" id="npt-level-index">${safeIndex + 1}/${NPOINT_LEVELS.length}</span>
               </span>
+              <span class="npt-meta__hint">S lưu</span>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'npt-doc-link', className: 'npt-doc-link' })}
             </div>
             <p id="npt-status" class="npt-status" role="status"></p>
             <div class="npt-toolbar">

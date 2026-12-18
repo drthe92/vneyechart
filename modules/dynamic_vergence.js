@@ -22,7 +22,7 @@
  */
 
 import { getValidPxPerMm } from '../js/calibration.js';
-import { confirmDestructiveAction, renderNoSessionBanner } from '../js/ui_helpers.js';
+import { confirmDestructiveAction, renderNoSessionBanner, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -203,7 +203,7 @@ const dynamicVergence = {
 
       <aside id="dv-sidebar" class="vt-sidepanel dv-sidebar"
         aria-label="Bảng điều khiển Biên độ Hợp thị Động">
-        <header class="dv-head">
+        <header class="dv-head vt-hud--top">
           <h1 class="dv-title">Biên độ Hợp thị Động</h1>
 
           <div class="dv-head__chips">
@@ -287,16 +287,22 @@ const dynamicVergence = {
           })}
         </div>
 
-        <div class="dv-actions">
-          <button type="button" id="dv-save-btn" class="vt-btn vt-btn--save dv-save-btn"
-            data-test="dv-save-btn" style="display: none;">
-            <span data-vt-save-label>${SAVE_LABEL}</span>
-          </button>
-          <button type="button" id="dv-reset-btn" class="vt-btn vt-btn--secondary"
-            data-test="dv-reset-btn">↻ Làm lại từ đầu</button>
-          <button type="button" id="dv-toggle-sidebar" class="vt-btn vt-btn--ghost dv-btn--sidebar-toggle">
-            Ẩn bảng điều khiển (H)
-          </button>
+        <div class="dv-actions vt-hud-bottom">
+          <div class="vt-hud-bottom__actions">
+            <button type="button" id="dv-save-btn" class="vt-btn vt-btn--save dv-save-btn"
+              data-test="dv-save-btn" style="display: none;">
+              <span data-vt-save-label>${SAVE_LABEL}</span>
+            </button>
+            <button type="button" id="dv-reset-btn" class="vt-btn vt-btn--secondary"
+              data-test="dv-reset-btn">↻ Làm lại từ đầu</button>
+            <button type="button" id="dv-toggle-sidebar" class="vt-btn vt-btn--ghost dv-btn--sidebar-toggle">
+              Ẩn bảng điều khiển (H)
+            </button>
+          </div>
+          <div class="vt-hud-bottom__foot">
+            <p class="vt-hud-bottom__hint">Enter ghi mốc · S lưu kết quả</p>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'dv-doc-link' })}
+          </div>
         </div>
 
         <p id="dv-status" class="dv-status" role="status" data-test="dv-status"></p>

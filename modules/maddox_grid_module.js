@@ -155,7 +155,7 @@ class MaddoxGridModule {
         this.sidebar.setAttribute('data-test', 'maddox-panel');
 
         this.sidebar.innerHTML = `
-            <header class="mdx-head">
+            <header class="mdx-head vt-hud--top">
                 <h2 class="mdx-title">Maddox Grid</h2>
                 <button type="button" id="btn-close-maddox" class="vt-btn vt-btn--ghost mdx-close"
                         aria-label="Đóng Maddox (ESC)">✕ ĐÓNG (ESC)</button>
@@ -218,9 +218,16 @@ class MaddoxGridModule {
                 <p id="maddox-aca-interp" class="mdx-interp" hidden></p>
             </section>
 
-            <div class="mdx-actions">
-                <button type="button" id="btn-submit-maddox" class="vt-btn vt-btn--save" tabindex="6">LƯU KẾT QUẢ</button>
+            <div class="mdx-actions vt-hud-bottom">
+                <div class="vt-hud-bottom__actions">
+                    <button type="button" id="btn-submit-maddox" class="vt-btn vt-btn--save" tabindex="6">LƯU KẾT QUẢ</button>
+                </div>
                 <p class="mdx-status" id="maddox-status" role="status" aria-live="polite"></p>
+                <div class="vt-hud-bottom__foot">
+                    <p class="vt-hud-bottom__hint">S lưu kết quả · ESC đóng bài</p>
+                    <a class="vt-btn vt-btn--ghost vt-hud-bottom__docs mdx-doc-link" href="/docs/overview.html"
+                       target="_blank" rel="noopener" data-test="maddox-doc-link">📖 Tài liệu</a>
+                </div>
                 <p class="mdx-kbd">ESC: đóng bài</p>
             </div>
         `;

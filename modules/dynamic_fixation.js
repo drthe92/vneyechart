@@ -23,7 +23,7 @@
  * Module id = 'dynamic-fixation'
  */
 
-import { renderNoSessionBanner, setSaveButtonState, isEditableKeyboardTarget, hasOpenModalOrMenu } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, isEditableKeyboardTarget, hasOpenModalOrMenu, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -628,7 +628,9 @@ const dynamicFixation = {
             data-test="dfx-save">
             <span data-vt-save-label>${SAVE_LABEL}</span>
           </button>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'dfx-doc-link' })}
         </div>
+        <p class="vt-hud-bottom__hint">S lưu kết quả (Phase 2/3 giữ S = Steady)</p>
         <p class="vt-result-page__disclaimer">CSM là mốc tham chiếu tự động — bác sĩ đối chiếu cover test và lâm sàng trước khi kết luận.</p>
       </section>
     `;

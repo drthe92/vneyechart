@@ -674,11 +674,16 @@ const neuroOknModule = {
                   hidden: !!window.__currentExam,
                 })}
               </div>
-              <div class="oknx-actions">
-                <button type="button" class="oknx-btn oknx-btn-primary" id="oknx-start-btn">▶ Bắt đầu OKN Test</button>
-                <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-save-btn">
-                  <span data-vt-save-label>Lưu kết quả OKN vào bệnh án</span>
-                </button>
+              <div class="oknx-actions vt-hud-bottom">
+                <div class="vt-hud-bottom__actions">
+                  <button type="button" class="oknx-btn oknx-btn-primary" id="oknx-start-btn">▶ Bắt đầu OKN Test</button>
+                  <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-save-btn">
+                    <span data-vt-save-label>Lưu kết quả OKN vào bệnh án</span>
+                  </button>
+                </div>
+                <div class="vt-hud-bottom__foot">
+                  <p class="vt-hud-bottom__hint">S lưu kết quả · tài liệu y khoa và phác đồ có ở trên</p>
+                </div>
               </div>
               <p id="oknx-status" class="oknx-status" role="status"></p>
               <p class="oknx-hint">Mặc định khóa an toàn f_t ≤ 12 Hz. Nếu sọc &lt; 2 px, hãy tăng khoảng cách lên 1 m hoặc giảm cpd.</p>

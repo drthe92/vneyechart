@@ -8930,6 +8930,7 @@ function readSwExpectations() {
       return {
         inlineStyles: document.querySelectorAll('#display-board [style]').length,
         infoBelowStage: !!(ir && sr && ir.top >= sr.bottom - 1),
+        infoRightOfStage: !!(ir && sr && ir.left >= sr.right - 1),
         noOverlap: !!(ir && cr && !(ir.left < cr.right && ir.right > cr.left && ir.top < cr.bottom && ir.bottom > cr.top)),
         duoBtn: !!duoBtn,
         duoMin: duoRect ? Math.min(duoRect.width, duoRect.height) : 0,
@@ -8940,9 +8941,9 @@ function readSwExpectations() {
         bannerVisible: document.getElementById('astig-no-session')?.hidden === false,
       };
     });
-    check('Wave 4.2 astigmatism: .astig-info nằm dưới khung đo (không đè mặt đồng hồ 5-7h) + không inline style',
-      astig42Ui.inlineStyles === 0 && astig42Ui.infoBelowStage && astig42Ui.noOverlap,
-      `inline=${astig42Ui.inlineStyles}, below=${astig42Ui.infoBelowStage}, noOverlap=${astig42Ui.noOverlap}`);
+    check('Wave 4.2 → Pre-B9 B2 #5 astigmatism: HUD .astig-info nằm cạnh phải khung đo như Schober (không đè đồng hồ) + không inline style',
+      astig42Ui.inlineStyles === 0 && astig42Ui.infoRightOfStage && astig42Ui.noOverlap,
+      `inline=${astig42Ui.inlineStyles}, right=${astig42Ui.infoRightOfStage}, below=${astig42Ui.infoBelowStage}, noOverlap=${astig42Ui.noOverlap}`);
     check('Wave 4.2 astigmatism: nút Duochrome cảm ứng + chọn mắt OD/OS + nút Lưu xanh ≥44px + banner phiên',
       astig42Ui.duoBtn && astig42Ui.duoMin >= 44 && astig42Ui.eyeBtns === 2 &&
       astig42Ui.eyeMin >= 44 && astig42Ui.saveMin >= 44 &&
@@ -13023,6 +13024,159 @@ function readSwExpectations() {
       b1DfxSaved.saved && b1DfxSaved.caps === 1 && b1DfxSaved.badge === 'Đã lưu ✓',
       `phase3 before=${b1DfxSteadyBefore} after=${b1DfxPhase3.steady}/saved=${b1DfxPhase3.saved}/caps=${b1DfxPhase3.caps}/result=${b1DfxPhase3.result}, ` +
       `resultReady=${JSON.stringify(b1DfxResultReady)}, saved=${JSON.stringify(b1DfxSaved)}`);
+
+    // ================================================================
+    // Pre-B9 Đợt B2 — #5 Trục loạn thị HUD phải + #9 Ishihara kết quả khi lưu
+    // + áp chuẩn HUD B1 / phím S cho các bài HUD/sidepanel còn lại
+    // ================================================================
+
+    // #5 — đồng hồ vuông (|w-h| ≤ 1), HUD cạnh phải desktop, xếp dọc 390×844.
+    const b2Astig = [];
+    for (const vp of [{ w: 1920, h: 1080 }, { w: 390, h: 844 }]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(200);
+      await openTest('astigmatism');
+      await page.waitForTimeout(550);
+      b2Astig.push(await page.evaluate((w) => {
+        const stage = document.querySelector('.astig-stage');
+        const canvas = document.querySelector('.astig-stage .astig-canvas');
+        const info = document.querySelector('.astig-info');
+        const cr = canvas ? canvas.getBoundingClientRect() : null;
+        const sr = stage ? stage.getBoundingClientRect() : null;
+        const ir = info ? info.getBoundingClientRect() : null;
+        return {
+          w,
+          canvasW: cr ? cr.width : 0,
+          canvasH: cr ? cr.height : 0,
+          diff: cr ? Math.abs(cr.width - cr.height) : 999,
+          rightOfStage: !!(ir && sr && ir.left >= sr.right - 1),
+          belowStage: !!(ir && sr && ir.top >= sr.bottom - 1),
+          noOverlap: !!(ir && cr && !(ir.left < cr.right && ir.right > cr.left && ir.top < cr.bottom && ir.bottom > cr.top)),
+          topHud: !!document.querySelector('.astig-info .vt-hud--top'),
+          docs: !!document.querySelector('[data-test="astig-doc-link"]'),
+          hintS: /S\s*lưu/i.test((document.querySelector('.astig-info')?.textContent || '')),
+        };
+      }, vp.w));
+    }
+    const b2AstigDesktop = b2Astig[0];
+    const b2AstigMobile = b2Astig[1];
+    check('Pre-B9 B2 #5: Trục loạn thị HUD cạnh phải như Schober, đồng hồ tròn |w-h|≤1 ở desktop + 390×844',
+      b2AstigDesktop.canvasW > 0 && b2AstigDesktop.diff <= 1.5 &&
+      b2AstigDesktop.rightOfStage && b2AstigDesktop.noOverlap &&
+      b2AstigMobile.canvasW > 0 && b2AstigMobile.diff <= 1.5 &&
+      b2AstigMobile.belowStage && b2AstigMobile.noOverlap &&
+      b2AstigDesktop.topHud && b2AstigDesktop.docs && b2AstigDesktop.hintS,
+      `desktop=${b2AstigDesktop.canvasW.toFixed(0)}×${b2AstigDesktop.canvasH.toFixed(0)} diff=${b2AstigDesktop.diff.toFixed(2)} right=${b2AstigDesktop.rightOfStage} ` +
+      `| 390=${b2AstigMobile.canvasW.toFixed(0)}×${b2AstigMobile.canvasH.toFixed(0)} diff=${b2AstigMobile.diff.toFixed(2)} below=${b2AstigMobile.belowStage} overlap=${!b2AstigMobile.noOverlap}`);
+
+    // #9 — bấm Lưu Ishihara đồng thời hiện bảng điểm + phân loại + bảng sai.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(200);
+    await openTest('retina-ishihara');
+    await page.waitForTimeout(400);
+    await page.evaluate((marks) => {
+      window.__currentExam = { patientId: 'SMOKE_B2', patientName: 'Smoke B2', results: [], therapy_records: [] };
+      const m = window.__getTestModule('retina-ishihara');
+      m._selectedEye = 'OD';
+      m._marksByEye.OD = { ...marks };
+      m._viewMode = 'slider';
+      m._savedKeys = new Set();
+      window.__state.stepIndex = 0;
+      m.render(0);
+    }, ishiharaMarksAbnormal);
+    await page.waitForTimeout(300);
+    const b2IshBefore = await page.evaluate(() => ({
+      summary: !!document.querySelector('[data-test="ishihara-saved-result"]'),
+    }));
+    await page.evaluate(() => document.getElementById('ishihara-save-btn')?.click());
+    await page.waitForTimeout(450);
+    const b2IshAfter = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-test="ishihara-saved-wrong-table"] tbody tr')]
+        .map((tr) => (tr.textContent || '').replace(/\s+/g, ' ').trim());
+      return {
+        visible: !!document.querySelector('[data-test="ishihara-saved-result"]'),
+        score: (document.querySelector('[data-test="ishihara-saved-score"]')?.textContent || '').trim(),
+        cls: (document.querySelector('[data-test="ishihara-saved-class"]')?.textContent || '').trim(),
+        axis: (document.querySelector('[data-test="ishihara-saved-axis"]')?.textContent || '').trim(),
+        table: !!document.querySelector('[data-test="ishihara-saved-wrong-table"]'),
+        rows,
+      };
+    });
+    check('Pre-B9 B2 #9: Ishihara bấm Lưu đồng thời show kết quả (điểm 7/11 + phân loại + bảng sai) cho bác sĩ nhìn nhanh',
+      !b2IshBefore.summary && b2IshAfter.visible && b2IshAfter.table &&
+      b2IshAfter.score === '7/11' && /Bất thường/.test(b2IshAfter.cls) &&
+      /Protan/.test(b2IshAfter.axis) && b2IshAfter.rows.length === 4 &&
+      b2IshAfter.rows.some((r) => /Bảng 2/.test(r) && /Nhầm Đỏ-Lục/.test(r)) &&
+      b2IshAfter.rows.some((r) => /Bảng 4/.test(r)),
+      `before=${b2IshBefore.summary}, after=${JSON.stringify(b2IshAfter)}`);
+
+    // Áp chuẩn HUD B1 (top/bottom + docs + hint S) cho các bài HUD/sidepanel còn lại.
+    const b2Remaining = [
+      'schober-heterophoria', 'binocular', 'astigmatism', 'jcc-simulation',
+      'dynamic-vergence', 'near-vision-npoint', 'retina-pelli-robson',
+      'retina-amsler', 'neuro-duochrome', 'accommodation', 'retina-hrr',
+      'color-vision-d15', 'neuro-red-desat',
+    ];
+    const b2HudRows = [];
+    for (const tid of b2Remaining) {
+      await openTest(tid);
+      await page.waitForTimeout(280);
+      b2HudRows.push(await page.evaluate((id) => {
+        const board = document.getElementById('display-board');
+        const text = (board?.textContent || '').replace(/\s+/g, ' ');
+        const docs = board ? board.querySelector('a[href*="/docs/"]') : null;
+        return {
+          id,
+          rendered: !!board && board.childElementCount > 0,
+          hud: !!board?.querySelector('.vt-hud--top, .vt-hud-bottom, .vt-hud-bottom--row'),
+          docs: !!docs,
+          docsHref: docs ? docs.getAttribute('href') : '',
+          hintS: /S\s*lưu/i.test(text),
+        };
+      }, tid));
+    }
+    check('Pre-B9 B2: các bài HUD/sidepanel còn lại đã áp chuẩn B1 — có HUD class, link docs và hint phím S',
+      b2HudRows.length === b2Remaining.length && b2HudRows.every((r) =>
+        r.rendered && r.hud && r.docs && /\/docs\//.test(r.docsHref) && r.hintS),
+      b2HudRows.map((r) => `${r.id}:hud=${r.hud}/docs=${r.docs}/S=${r.hintS}`).join(' | '));
+
+    // Phím S lưu kết quả trên một bài sidepanel còn lại (Trục loạn thị).
+    await openTest('astigmatism');
+    await page.waitForTimeout(450);
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_B2', patientName: 'Smoke B2', results: [], therapy_records: [] };
+      window.__b2AstigCaps = [];
+      window.__b2AstigL = (e) => {
+        if (e.detail && e.detail.testId === 'astigmatism') window.__b2AstigCaps.push(e.detail);
+      };
+      document.addEventListener('visionTestCompleted', window.__b2AstigL);
+      const m = window.__getTestModule('astigmatism');
+      const c = m._canvas;
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        clientX: r.left + r.width / 2 + r.width * 0.3,
+        clientY: r.top + r.height / 2,
+      }));
+      document.activeElement?.blur?.();
+    });
+    await page.waitForTimeout(300);
+    await page.keyboard.press('s');
+    await page.waitForTimeout(350);
+    const b2AstigSaved = await page.evaluate(() => ({
+      caps: (window.__b2AstigCaps || []).length,
+      saved: !!window.__getTestModule('astigmatism')._saved,
+      state: document.getElementById('astig-save-btn')?.dataset.saveState || '',
+      label: (document.getElementById('astig-save-btn')?.textContent || '').trim(),
+    }));
+    await page.evaluate(() => {
+      if (window.__b2AstigL) document.removeEventListener('visionTestCompleted', window.__b2AstigL);
+      window.__b2AstigL = null;
+    });
+    check('Pre-B9 B2: phím S lưu kết quả trên bài sidepanel còn lại (Trục loạn thị) đúng 1 lần + nút "Đã lưu ✓"',
+      b2AstigSaved.caps === 1 && b2AstigSaved.saved &&
+      b2AstigSaved.state === 'saved' && /Đã lưu/.test(b2AstigSaved.label),
+      JSON.stringify(b2AstigSaved));
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 

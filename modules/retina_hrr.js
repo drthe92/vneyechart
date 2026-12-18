@@ -36,7 +36,7 @@ import {
   ColorPretestWizard,
   RELIABILITY_LABELS,
 } from './color_pretest_helper.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 const MODULE_ID = 'retina-hrr';
 const STYLE_ID = 'hrr-color-vision-style';
@@ -322,12 +322,16 @@ const hrrColorTest = {
 
     board.innerHTML = `
       <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="pretest">
-        <div class="hrr-topbar">
+        <div class="hrr-topbar vt-hud--top">
           <div class="hrr-title">
             <b>Sắc giác HRR (Sàng lọc)</b>
             <span>HRR-Style · Bản thuật toán LMS/sRGB · Không dùng ảnh scan bản quyền</span>
           </div>
-          <div class="hrr-meta"><span class="hrr-chip">HRR-Style v1</span></div>
+          <div class="hrr-meta">
+            <span class="hrr-chip">HRR-Style v1</span>
+            <span class="hrr-chip">S lưu ở màn kết quả</span>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, label: '📖 Tài liệu', testId: 'hrr-pretest-doc-link' })}
+          </div>
         </div>
         <div id="hrr-pretest-mount"></div>
       </div>`;
@@ -416,7 +420,7 @@ const hrrColorTest = {
 
     board.innerHTML = `
       <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="${this._phase}" data-plate="${plate.plate}" data-mode="${this._mode}">
-        <header class="hrr-topbar">
+        <header class="hrr-topbar vt-hud--top">
           <div class="hrr-title">
             <b>Sắc giác HRR (Sàng lọc)</b>
             <span>${esc(EYE_LABELS[this._eye])} · ${esc(CORRECTION_LABELS[ctx.correction_used] || '')} · ${this._distanceCm} cm</span>
@@ -882,7 +886,7 @@ const hrrColorTest = {
       <div class="hrr-root hrr-workspace" data-test="hrr-root" data-phase="summary">
         <div class="hrr-summary" data-test="hrr-summary">
           <section class="hrr-summary-head">
-            <div class="hrr-topbar">
+            <div class="hrr-topbar vt-hud--top">
               <div class="hrr-title">
                 <h1>Sắc giác HRR (Sàng lọc) — Tổng kết</h1>
                 <span>HRR-Style v1 · mặc định Clinician Mode · ${this._distanceCm} cm</span>
@@ -907,7 +911,11 @@ const hrrColorTest = {
             ${ou ? this._eyeCardHTML(ou, 'Hai mắt (OU)') : ''}
           </div>
 
-          <div class="hrr-actions" data-test="hrr-summary-actions">
+          <div class="hrr-actions vt-hud-bottom" data-test="hrr-summary-actions">
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">Chọn mắt/kết quả · S lưu vào hồ sơ</p>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, label: '📖 Tài liệu', testId: 'hrr-doc-link' })}
+            </div>
             ${needOther ? `<button type="button" class="hrr-btn hrr-btn-primary" id="hrr-continue-other" data-test="hrr-continue-other">Đo ${needOther === 'OS' ? 'Mắt trái (OS)' : 'Mắt phải (OD)'}</button>` : ''}
             ${anyBad && canD15 ? '<button type="button" class="hrr-btn" id="hrr-d15-btn" data-test="hrr-d15-btn">Chuyển Farnsworth D-15 →</button>' : ''}
             ${anyBad && canRedDesat ? '<button type="button" class="hrr-btn" id="hrr-red-desat-btn" data-test="hrr-red-desat-btn">Red Desaturation</button>' : ''}

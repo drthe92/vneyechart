@@ -22,7 +22,7 @@
  * Module id = 'hiding-heidi'
  */
 
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -675,7 +675,9 @@ const hidingHeidi = {
             data-test="hhd-save">
             <span data-vt-save-label>${SAVE_LABEL}</span>
           </button>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'hhd-doc-link' })}
         </div>
+        <p class="vt-hud-bottom__hint">S lưu kết quả · Enter lưu nhanh ở màn kết quả</p>
         <p class="vt-result-page__disclaimer">Ngưỡng do thuật toán bậc thang tự tính — bác sĩ đối chiếu hợp tác của trẻ trước khi kết luận.</p>
       </section>
     `;

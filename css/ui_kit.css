@@ -2758,6 +2758,7 @@
    ============================================================ */
 
 /* ---------- 23. Astigmatism Sunburst Dial ---------- */
+/* Pre-B9 B2 #5: Khuôn B — stage tròn bên trái + HUD cạnh phải như Schober. */
 .astig-root {
   display: flex;
   flex-direction: column;
@@ -2769,23 +2770,39 @@
   color: var(--vt-text, #0f172a);
 }
 
+.astig-root.astig-shell {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+}
+
 .astig-stage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
+  container-type: size;
   border: 1px solid var(--vt-border, #e2e8f0);
   border-radius: var(--vt-radius-lg, 14px);
   background: var(--vt-surface, #ffffff);
 }
 
+/* Canvas luôn vuông theo cạnh ngắn nhất của stage → vòng tròn không co giãn. */
 .astig-stage .astig-canvas {
-  position: absolute;
-  inset: 0;
+  position: static;
   display: block;
   width: 100%;
   height: 100%;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  aspect-ratio: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
   cursor: crosshair;
 }
 
@@ -2809,6 +2826,39 @@
   font-family: var(--vt-font-family);
   font-size: var(--vt-font-label, 0.875rem);
   user-select: none;
+}
+
+/* HUD cạnh phải desktop: rộng 320px như sidepanel Schober, không đè đồng hồ. */
+.astig-root.astig-shell > .astig-info {
+  flex: 0 0 320px;
+  width: 320px;
+  max-width: 320px;
+  max-height: none;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-left: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: 0;
+  box-sizing: border-box;
+}
+
+.astig-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+}
+
+.astig-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.astig-info .vt-hud-bottom {
+  margin-top: auto;
+  border-radius: var(--vt-radius-md, 10px);
 }
 
 .astig-info__top {
@@ -3602,6 +3652,22 @@
 @media (max-width: 900px) {
   .acc-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .astig-root.astig-shell {
+    flex-direction: column;
+  }
+
+  .astig-root.astig-shell > .astig-info {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    max-height: 46vh;
+    border-left: 0;
+    border-top: 1px solid var(--vt-border, #e2e8f0);
+    border-radius: 0;
   }
 }
 
@@ -5842,4 +5908,182 @@
   .vt-hud--top.vt-hud--auto {
     padding-left: 64px;
   }
+}
+
+/* Ishihara #9 (Pre-B9 B2): bảng tóm tắt kết quả ngay sau khi bấm Lưu. */
+.ishihara-saved-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-xs, 6px);
+  width: 100%;
+  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-left: 4px solid var(--vt-primary, #2563eb);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+  text-align: left;
+}
+
+.ishihara-saved-result__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  font-size: 0.82rem;
+}
+
+.ishihara-saved-result__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vt-gap-sm, 8px);
+}
+
+.ishihara-saved-result__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.78rem;
+}
+
+.ishihara-saved-result__wrong {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.74rem;
+}
+
+.ishihara-wrong-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ishihara-wrong-table th,
+.ishihara-wrong-table td {
+  padding: 3px 6px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  font-size: 0.72rem;
+}
+
+.ishihara-wrong-table th {
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text-soft, #475569);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .ishihara-saved-result__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Pre-B9 B2 — tinh chỉnh B1 cho các bài còn lại. */
+.npt-meta .npt-doc-link {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.npt-meta__hint {
+  color: var(--vt-text-muted, #64748b);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.pelli-hint {
+  flex: 0 0 auto;
+  color: var(--vt-text-muted, #64748b);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.pelli-actions .pelli-doc-link {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+}
+
+.pelli-shell--compact .pelli-hint,
+.pelli-shell--compact .pelli-doc-link {
+  display: none;
+}
+
+.amsler-toolbar.vt-hud-bottom--row {
+  justify-content: center;
+  width: 100%;
+}
+
+/* Các sidepanel dùng footer B1: giữ nút xếp gọn trong khung 320px. */
+.sch-panel .vt-hud-bottom,
+.dv-sidebar .vt-hud-bottom,
+.jcc-panel .vt-hud-bottom,
+.w4d-panel .vt-hud-bottom {
+  padding-left: 0;
+  padding-right: 0;
+  border-top: 0;
+  background: transparent;
+}
+
+/* Panel tối Maddox: dùng token --vt-dark-* thay vì nền sáng của HUD B1. */
+.mdx-panel .vt-hud--top,
+.mdx-panel .vt-hud-bottom {
+  background: transparent;
+  border-color: var(--vt-dark-border, #334155);
+  color: var(--vt-dark-text, #f1f5f9);
+}
+
+.mdx-panel .vt-hud--top {
+  padding: 0 0 var(--vt-gap-sm, 8px);
+  border-top: 0;
+}
+
+.mdx-panel .vt-hud-bottom {
+  padding: var(--vt-gap-sm, 8px) 0 0;
+}
+
+.mdx-panel .vt-hud-bottom__hint,
+.mdx-panel .vt-hud-bottom__docs {
+  color: var(--vt-dark-muted, #94a3b8);
+}
+
+@media (max-width: 600px) {
+  .astig-actions .vt-hud-bottom__actions > .vt-btn {
+    flex: 1 1 0;
+  }
+}
+
+.rds-root .rds-badge.vt-hud--top {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--vt-text, #0f172a);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.rds-root .rds-actions.vt-hud-bottom {
+  background: transparent;
+  border-top: 0;
+  padding: 0;
+}
+
+.rds-root .rds-actions .vt-hud-bottom__actions {
+  justify-content: flex-end;
+}
+
+.pelli-hud.vt-hud--top {
+  flex-wrap: nowrap;
+  min-height: 0;
+  padding: 0 4px;
+  gap: 10px;
+  border-top: 0;
+  font-size: inherit;
+}
+
+.pelli-shell--compact .pelli-hud.vt-hud--top {
+  padding: 0 2px;
+  gap: 6px;
 }

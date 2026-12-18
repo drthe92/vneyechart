@@ -14,7 +14,7 @@
  */
 
 import { getValidPxPerMm, getActiveNearDistanceM } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 import {
   D15_BY_ID,
   D15_BACKGROUND,
@@ -463,7 +463,7 @@ const colorVisionD15 = {
     return `
     <div class="d15-root" data-test="d15-root" style="--d15-cap-base:${this._capPx()}px;background:${D15_BACKGROUND};">
       <div class="d15-pretest" data-test="d15-pretest">
-        <header class="d15-header">
+        <header class="d15-header vt-hud--top">
           <div>
             <h1>Khám sắc giác Farnsworth–Munsell D-15</h1>
             <p class="d15-sub">Tiền kiểm hiển thị &amp; điều kiện làm bài (v2.2)</p>
@@ -528,8 +528,9 @@ const colorVisionD15 = {
         </div>
 
         <div class="d15-start-row">
-          <p class="d15-muted">Mẹo: cầm thiết bị ở đúng khoảng cách đã chọn; không nghiêng màn hình hoặc đổi độ sáng giữa chừng.</p>
+          <p class="d15-muted">Mẹo: cầm thiết bị ở đúng khoảng cách đã chọn; không nghiêng màn hình hoặc đổi độ sáng giữa chừng. Phím S lưu kết quả ở màn kết quả.</p>
           <button type="button" class="d15-btn d15-btn-primary" id="d15-start-btn" data-test="d15-start-btn" disabled>Bắt đầu làm bài</button>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-pretest-doc-link' })}
         </div>
       </div>
     </div>`;
@@ -670,7 +671,7 @@ const colorVisionD15 = {
     const emptySlots = this._slots.filter(Boolean).length;
     return `
     <div class="d15-root d15-test" data-test="d15-test" style="--d15-cap-base:${this._capPx()}px;background:${D15_BACKGROUND};">
-      <header class="d15-test-header">
+      <header class="d15-test-header vt-hud--top">
         <div class="d15-test-title">
           <b>D-15</b> — ${esc(EYE_LABELS[this._eye] || this._eye)}
           <span class="d15-muted">· ${esc(CORRECTION_LABELS[this._correction] || this._correction)} · ${this._distanceCm} cm</span>
@@ -703,6 +704,7 @@ const colorVisionD15 = {
         <button type="button" class="d15-btn" id="d15-review" data-test="d15-review">Kiểm tra lại thứ tự</button>
         <button type="button" class="d15-btn" id="d15-shuffle" data-test="d15-shuffle">Xáo trộn khay</button>
         <button type="button" class="d15-btn d15-btn-primary" id="d15-finish" data-test="d15-finish"${emptySlots < 15 ? ' disabled' : ''}>Hoàn tất bài test</button>
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-test-doc-link' })}
       </div>
       <div class="d15-review-panel" id="d15-review-panel" data-test="d15-review-panel"></div>
     </div>`;
@@ -1144,7 +1146,9 @@ const colorVisionD15 = {
         ${needOther ? `<button type="button" class="d15-btn d15-btn-primary" id="d15-continue-os" data-test="d15-continue-os" data-next-eye="${needOther}">Tiếp tục đo Mắt ${needOther === 'OS' ? 'trái (OS)' : 'phải (OD)'}</button>` : ''}
         ${hasBoth ? '<button type="button" class="d15-btn" id="d15-compare-btn" data-test="d15-compare-btn">So sánh OD vs OS</button>' : ''}
         <button type="button" class="vt-btn vt-btn--save d15-btn d15-btn-save" id="d15-save" data-test="d15-save"${this._saved.has(result.eye) ? ' disabled' : ''}><span data-vt-save-label>${this._saved.has(result.eye) ? 'Đã lưu vào hồ sơ' : 'Lưu vào hồ sơ'}</span></button>
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-doc-link' })}
       </div>
+      <p class="vt-hud-bottom__hint d15-save-hint">S lưu kết quả vào hồ sơ</p>
       <div id="d15-save-status" class="d15-save-status" data-test="d15-save-status" role="status"></div>
 
       <div class="d15-disclaimer" data-test="d15-disclaimer">

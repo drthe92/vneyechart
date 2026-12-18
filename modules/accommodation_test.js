@@ -19,7 +19,7 @@
  */
 
 import { SLOAN } from './optotype_paths.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 const FLIPPER_SECONDS = 60;
 const MONO_THRESHOLD_CPM = 11;
@@ -84,7 +84,7 @@ const accommodationModule = {
     board.innerHTML = `
       <div class="acc-wrap">
         <div class="acc-inner">
-          <header class="acc-header">
+          <header class="acc-header vt-hud--top">
             <div class="acc-header__text">
               <h1 class="acc-title">Điều tiết &amp; Flipper ±2.00 D</h1>
               <p class="acc-subtitle">6 tiêu bản nhìn gần + Máy tính Hofstetter + Đồng hồ Flipper 60 giây.</p>
@@ -177,7 +177,7 @@ const accommodationModule = {
             </section>
           </div>
 
-          <div class="acc-footer">
+          <div class="acc-footer vt-hud-bottom">
             <div class="acc-banner">
               ${renderNoSessionBanner({
                 bannerId: 'acc-no-session',
@@ -187,10 +187,14 @@ const accommodationModule = {
               })}
             </div>
             <p id="acc-status" class="acc-status" role="status"></p>
-            <div class="acc-footer__actions">
+            <div class="acc-footer__actions vt-hud-bottom__actions">
               <button id="acc-save-btn" class="vt-btn vt-btn--save" type="button">
                 <span data-vt-save-label>Lưu &amp; gửi kết quả</span>
               </button>
+            </div>
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">S lưu kết quả · Phím Space lật kính ở tab Flipper</p>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'acc-doc-link' })}
             </div>
           </div>
         </div>

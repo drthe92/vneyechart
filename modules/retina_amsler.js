@@ -11,6 +11,8 @@ import {
   renderNoSessionBanner,
   setSaveButtonState,
   confirmDestructiveAction,
+  renderVtDocsLink,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -71,7 +73,7 @@ const amslerGrid = {
 
     board.innerHTML = `
       <div class="amsler-wrapper amsler-shell">
-        <div class="amsler-toolbar">
+        <div class="amsler-toolbar vt-hud-bottom vt-hud-bottom--row">
           <span class="amsler-mode-label">${this._darkMode ? 'Nền đen / Kẻ trắng' : 'Nền trắng / Kẻ đen'}</span>
           <button type="button" class="vt-btn vt-btn--secondary amsler-toggle-btn" id="amslerToggleBtn" title="Chuyển đổi tương phản">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -95,7 +97,8 @@ const amslerGrid = {
             <span data-vt-save-label>Lưu vùng</span>
           </button>
           <button type="button" class="vt-btn vt-btn--danger-ghost amsler-toggle-btn" id="amslerClearBtn" title="Xoá tất cả đánh dấu">↺ Xoá</button>
-          <span class="amsler-hint">(Phím cách / Con lăn: đổi nền)</span>
+          <span class="amsler-hint">(Phím cách / Con lăn: đổi nền · S lưu)</span>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'amsler-doc-link' })}
         </div>
 
         <div class="amsler-banner">

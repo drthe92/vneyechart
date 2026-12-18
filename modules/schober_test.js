@@ -20,7 +20,7 @@
  */
 
 import { getValidPxPerMm } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -106,7 +106,7 @@ const schoberTest = {
       </div>
 
       <aside id="schober-sidebar" class="vt-sidepanel sch-panel" aria-label="Bảng điều khiển Schober Test">
-        <header class="sch-panel__head">
+        <header class="sch-panel__head vt-hud--top">
           <h1 class="vt-hud__title sch-title">Schober Test (Lác ẩn)</h1>
           <span class="vt-hud__chip sch-distance" data-test="schober-distance">
             <span class="vt-hud__label">K/cách:</span>
@@ -154,17 +154,23 @@ const schoberTest = {
           hidden: !!window.__currentExam,
         })}
 
-        <div class="sch-actions">
-          <button type="button" id="btn-start-test" class="vt-btn vt-btn--primary"
-            data-test="schober-start-btn">👁️ Bắt đầu test (ẩn giao diện)</button>
-          <button type="button" id="btn-toggle-inv" class="vt-btn vt-btn--secondary"
-            data-test="schober-toggle-inv" aria-pressed="false">Đảo mắt định thị (Space)</button>
-          <button type="button" id="btn-lock-res" class="vt-btn vt-btn--save"
-            data-test="schober-save-btn">
-            <span data-vt-save-label>${SAVE_LABEL}</span>
-          </button>
-          <button type="button" id="schober-reset-btn" class="vt-btn vt-btn--secondary"
-            data-test="schober-reset-btn" hidden>Đặt lại tọa độ</button>
+        <div class="sch-actions vt-hud-bottom">
+          <div class="vt-hud-bottom__actions">
+            <button type="button" id="btn-start-test" class="vt-btn vt-btn--primary"
+              data-test="schober-start-btn">👁️ Bắt đầu test (ẩn giao diện)</button>
+            <button type="button" id="btn-toggle-inv" class="vt-btn vt-btn--secondary"
+              data-test="schober-toggle-inv" aria-pressed="false">Đảo mắt định thị (Space)</button>
+            <button type="button" id="btn-lock-res" class="vt-btn vt-btn--save"
+              data-test="schober-save-btn">
+              <span data-vt-save-label>${SAVE_LABEL}</span>
+            </button>
+            <button type="button" id="schober-reset-btn" class="vt-btn vt-btn--secondary"
+              data-test="schober-reset-btn" hidden>Đặt lại tọa độ</button>
+          </div>
+          <div class="vt-hud-bottom__foot">
+            <p class="vt-hud-bottom__hint">Enter chốt · S lưu kết quả</p>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'schober-doc-link' })}
+          </div>
         </div>
 
         <p id="schober-status" class="sch-status" role="status" data-test="schober-status"></p>

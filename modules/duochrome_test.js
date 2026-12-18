@@ -13,7 +13,7 @@
 
 import { SLOAN } from './optotype_paths.js';
 import { RED_BG_COMP as RED_BG, GREEN_BG_COMP as GREEN_BG } from './crosstalk.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -77,7 +77,7 @@ const duochromeModule = {
           </div>
         </div>
 
-        <div class="duo-panel">
+        <div class="duo-panel vt-hud--top">
           <div class="duo-panel__top">
             <div class="duo-eye-wrap">
               <span class="duo-panel__label">Mắt đo</span>
@@ -105,10 +105,16 @@ const duochromeModule = {
           </div>
           <p id="duo-status" class="duo-status" role="status"></p>
 
-          <div class="duo-actions">
-            <button type="button" id="duo-save-btn" class="vt-btn vt-btn--save" data-test="duo-save-btn" disabled>
-              <span data-vt-save-label>Lưu kết quả</span>
-            </button>
+          <div class="duo-actions vt-hud-bottom">
+            <div class="vt-hud-bottom__actions">
+              <button type="button" id="duo-save-btn" class="vt-btn vt-btn--save" data-test="duo-save-btn" disabled>
+                <span data-vt-save-label>Lưu kết quả</span>
+              </button>
+            </div>
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">Chọn 1 trong 3 kết quả · S lưu kết quả</p>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'duo-doc-link' })}
+            </div>
           </div>
         </div>
       </div>

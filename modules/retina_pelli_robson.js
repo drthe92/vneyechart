@@ -8,7 +8,7 @@
 
 import { SLOAN } from './optotype_paths.js';
 import { getValidPxPerMm } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -296,7 +296,7 @@ const pelliRobson = {
 
     // HUD trên: 1 hàng ngang, chỉ thông tin — KHÔNG có phần tử thao tác.
     parts.push(`
-      <div class="pelli-hud">
+      <div class="pelli-hud vt-hud vt-hud--top">
         <span class="pelli-title">Pelli‑Robson</span>
         <span class="pelli-subtitle">Slide ${index + 1}/${totalSlides} · 0.5–1 cpd · 1 m</span>
         <span class="pelli-scale-info" title="Cố định Tần số không gian (0.5 - 1 cpd) — Khoảng cách 1 m">Chữ 49 mm tại 1 m · ${PX_SIZE.toFixed(1)} px @ ${effectivePxPerMm.toFixed(2)} px/mm${this._calibrated ? '' : ' (fallback)'}</span>
@@ -379,6 +379,8 @@ const pelliRobson = {
             </button>
           </div>
         </div>
+        <span class="pelli-hint">S lưu kết quả</span>
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'pelli-doc-link', className: 'pelli-doc-link' })}
         <div class="pelli-banner">
           ${renderNoSessionBanner({
             bannerId: 'pelli-no-session',
