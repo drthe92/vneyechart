@@ -14,6 +14,48 @@
  *   module.stop();
  */
 
+const MADDOX_INTERACTIVE_SELECTOR = [
+    'input', 'textarea', 'select', 'button', 'option', 'a[href]', 'summary',
+    '[contenteditable=""]', '[contenteditable="true"]',
+    '[role="button"]', '[role="textbox"]', '[role="combobox"]', '[role="slider"]',
+    '[role="spinbutton"]', '[role="switch"]', '[role="checkbox"]', '[role="radio"]',
+    '[role="menuitem"]', '[role="option"]'
+].join(', ');
+
+const MADDOX_MODAL_SELECTOR = [
+    '.exam-modal', '.modal-optimized', '.global-dialog-overlay', '.cc-modal-overlay',
+    '.calib-modal-overlay', '.remote-modal-overlay', '.okn-warning-overlay',
+    '.vt-dialog-overlay', '#global-result-modal', 'dialog[open]', '[aria-modal="true"]'
+].join(', ');
+
+/** Trả về nhãn hiển thị khoảng cách hiện tại (mm → m/cm). */
+function getMaddoxDistanceLabels(mm) {
+    const value = Number(mm) || 0;
+    const isFar = value >= 1000;
+    const meters = Math.round((value / 1000) * 10) / 10;
+    const cm = Math.round(value / 10);
+    return {
+        isFar,
+        short: isFar ? `Xa ${meters}m` : `Gần ${cm}cm`,
+        state: isFar ? `Đang đo: XA ${meters}m` : `Đang đo: GẦN ${cm}cm`,
+    };
+}
+
+/** Phần tử tương tác (ô nhập / nút / control) không nhận Space đổi chế độ. */
+function isMaddoxInteractiveTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
+        tag === 'BUTTON' || tag === 'OPTION' || tag === 'SUMMARY') {
+        return true;
+    }
+    if (el.isContentEditable) return true;
+    if (typeof el.closest === 'function') {
+        try { return !!el.closest(MADDOX_INTERACTIVE_SELECTOR); } catch (e) { /* ignore */ }
+    }
+    return false;
+}
+
 class MaddoxGridModule {
     /**
      * Constructor — MaddoxGridModule
@@ -48,17 +90,18 @@ class MaddoxGridModule {
         // INTERNAL STATE: Class-level properties for authoritative mode tracking
         // Using 'this.' ensures click handler always reads current state
         // ================================================================
-        this.isFarMode = true;   // Default: Far vision mode (6m)
+        this.isFarMode = true;   // Default: Far vision mode (4m)
         this._hdValue = null;    // Far phoria (H_d) — Xa
         this._hnValue = null;    // Near phoria (H_n) — Gần
         
         // Layout components
         this.wrapper = null;
         this.sidebar = null;
+        this.hud = null;
         
         // Current exam distance in MILLIMETERS (used by UI dropdowns)
-        // Default: 6m far vision exam
-        this.currentDistance = 6000; // mm (= 6m)
+        // Default: 4m far vision exam
+        this.currentDistance = 4000; // mm (= 4m)
     }
 
     start() {
@@ -96,6 +139,10 @@ class MaddoxGridModule {
         if (this._globalKeyHandler) {
             window.removeEventListener('keydown', this._globalKeyHandler);
             this._globalKeyHandler = null;
+        }
+        if (this._spaceKeyHandler) {
+            window.removeEventListener('keydown', this._spaceKeyHandler, true);
+            this._spaceKeyHandler = null;
         }
         
         if (this.wrapper && this.wrapper.parentNode) {
@@ -146,6 +193,15 @@ class MaddoxGridModule {
         this.canvas = document.createElement('canvas');
         this.canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: auto;';
         this.wrapper.appendChild(this.canvas);
+
+        // HUD khoảng cách hiện tại (ngoài sidebar, vẫn hiện khi bảng ẩn).
+        this.hud = document.createElement('div');
+        this.hud.id = 'maddox-distance-hud';
+        this.hud.className = 'mdx-hud';
+        this.hud.setAttribute('data-test', 'maddox-distance-hud');
+        this.hud.setAttribute('role', 'status');
+        this.hud.setAttribute('aria-live', 'polite');
+        this.wrapper.appendChild(this.hud);
         
         // 3. Panel điều khiển (Khuôn B tối — phòng khám tối, không chói)
         //    Chỉ là vỏ giao diện: canvas/lưới đo phía trên giữ nguyên.
@@ -167,7 +223,7 @@ class MaddoxGridModule {
                         aria-label="Đóng Maddox (ESC)">✕ ĐÓNG (ESC)</button>
             </header>
             <div class="mdx-statusbar">
-                <p class="mdx-state" id="maddox-mode-state" data-test="maddox-mode-state">Đang đo: XA 6m</p>
+                <p class="mdx-state" id="maddox-mode-state" data-test="maddox-mode-state">Đang đo: XA 4m</p>
             </div>
             <p class="mdx-hint">Bệnh nhân nhìn qua que Maddox, báo vạch sáng cắt số nào. Chạm lên lưới để ghi độ lác.</p>
 
@@ -175,9 +231,9 @@ class MaddoxGridModule {
                 <h3 class="mdx-section__label">Khoảng cách khám</h3>
                 <div class="mdx-row">
                     <select id="sel-far-dist" class="mdx-select" tabindex="2" aria-label="Khoảng cách nhìn xa">
-                        <option value="600">Xa (6m)</option>
+                        <option value="400" selected>Xa (4m)</option>
                         <option value="500">Xa (5m)</option>
-                        <option value="400">Xa (4m)</option>
+                        <option value="600">Xa (6m)</option>
                         <option value="300">Xa (3m)</option>
                     </select>
                     <button type="button" id="btn-mode-far" class="vt-btn mdx-mode-btn" tabindex="2" aria-pressed="true">Lưới xa</button>
@@ -301,12 +357,87 @@ class MaddoxGridModule {
         if (farBtn) farBtn.setAttribute('aria-pressed', String(this.isFarMode));
         if (nearBtn) nearBtn.setAttribute('aria-pressed', String(!this.isFarMode));
 
+        const labels = getMaddoxDistanceLabels(this.currentDistance);
         const stateEl = document.getElementById('maddox-mode-state');
-        if (!stateEl) return;
-        const mm = this.currentDistance;
-        stateEl.textContent = mm >= 1000
-            ? `Đang đo: XA ${Math.round((mm / 1000) * 10) / 10}m`
-            : `Đang đo: GẦN ${Math.round(mm / 10)}cm`;
+        if (stateEl) stateEl.textContent = labels.state;
+        const hudEl = this.hud || document.getElementById('maddox-distance-hud');
+        if (hudEl) {
+            hudEl.textContent = `Khoảng cách: ${labels.short} · Space đổi xa/gần`;
+            hudEl.setAttribute('data-mode', labels.isFar ? 'far' : 'near');
+        }
+    }
+
+    /** Chuyển nhanh xa/gần bằng Space (không mở sidebar, không chạm lưới/công thức). */
+    _toggleModeByKey() {
+        if (this.isFarMode) {
+            const nearSel = document.getElementById('sel-near-dist');
+            const nearCm = parseInt(nearSel?.value, 10) || 40;
+            this.isFarMode = false;
+            this.currentDistance = nearCm * 10;
+        } else {
+            const farSel = document.getElementById('sel-far-dist');
+            const farCm = parseInt(farSel?.value, 10) || 400;
+            this.isFarMode = true;
+            this.currentDistance = farCm * 10;
+        }
+        this._applyModeUI();
+        this.render();
+    }
+
+    /** Có modal đang mở thật sự (bỏ qua node ẩn). */
+    _hasVisibleModal() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return false;
+        const nodes = document.querySelectorAll(MADDOX_MODAL_SELECTOR);
+        for (const el of nodes) {
+            if (!el || el.hidden) continue;
+            if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') continue;
+            let style = null;
+            try {
+                style = (typeof window !== 'undefined' && window.getComputedStyle)
+                    ? window.getComputedStyle(el)
+                    : null;
+            } catch (e) { /* ignore */ }
+            if (!style || (style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Space có bị chặn bởi focus nhập liệu/modal/nút/menu không. */
+    _shouldIgnoreSpaceEvent(e) {
+        if (!this.isRunning || !e) return true;
+        if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return true;
+        const isSpace = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+        if (!isSpace) return true;
+
+        const sidebarMenu = document.getElementById('sidebar');
+        if (sidebarMenu && sidebarMenu.classList &&
+            !sidebarMenu.classList.contains('sidebar-hidden')) {
+            return true;
+        }
+        const menuClosed = !!(sidebarMenu && sidebarMenu.classList &&
+            sidebarMenu.classList.contains('sidebar-hidden'));
+        const inClosedMenu = (el) => !!(menuClosed && el && typeof el.closest === 'function' &&
+            el.closest('#sidebar'));
+
+        const target = e.target;
+        if (!inClosedMenu(target) && isMaddoxInteractiveTarget(target)) return true;
+        const active = document.activeElement;
+        if (active && active !== target && !inClosedMenu(active) && isMaddoxInteractiveTarget(active)) {
+            return true;
+        }
+        if (this._hasVisibleModal()) return true;
+        return false;
+    }
+
+    /** Xử lý phím Space: chỉ đổi xa/gần khi không bị chặn. */
+    _handleSpaceKey(e) {
+        if (this._shouldIgnoreSpaceEvent(e)) return false;
+        e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+        this._toggleModeByKey();
+        return true;
     }
 
     /**
@@ -381,6 +512,13 @@ class MaddoxGridModule {
             // KHÔNG xử lý Tab ở đây — để UniversalInput (controller.js) quản lý
         };
         window.addEventListener('keydown', this._globalKeyHandler);
+
+        // Space đổi xa/gần ở capture phase (trước UniversalInput SHUFFLE).
+        // Chỉ xử lý khi không focus input/modal/nút và menu đóng.
+        if (!this._spaceKeyHandler) {
+            this._spaceKeyHandler = (e) => { this._handleSpaceKey(e); };
+            window.addEventListener('keydown', this._spaceKeyHandler, true);
+        }
         
         // Xử lý Click trên Canvas để ghi nhận độ lác
         // SỬ DỤNG this.isFarMode (class-level) thay vì local closure variable
@@ -813,7 +951,11 @@ class MaddoxGridModule {
 }
 
 // ES Module named export (for import { MaddoxGridModule } from '...')
-export { MaddoxGridModule };
+export {
+    MaddoxGridModule,
+    getMaddoxDistanceLabels,
+    isMaddoxInteractiveTarget,
+};
 
 // Fallback for non-ESM environments
 if (typeof window !== 'undefined') {

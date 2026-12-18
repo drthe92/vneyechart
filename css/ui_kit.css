@@ -2198,6 +2198,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* HUD khoảng cách hiện tại: nằm ngoài sidebar, vẫn thấy khi bảng ẩn. */
+.mdx-hud {
+  position: absolute;
+  top: 16px;
+  left: 68px;
+  z-index: var(--z-hud, 20);
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - 84px);
+  padding: 6px 10px;
+  border: 1px solid var(--vt-dark-border, #334155);
+  border-radius: 999px;
+  background: var(--vt-dark-bg, #0d1b2a);
+  color: var(--vt-dark-text, #f1f5f9);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 .mdx-statusbar {
   display: flex;
   align-items: center;

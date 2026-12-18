@@ -13580,6 +13580,73 @@ function readSwExpectations() {
       d1MaddoxPollErrs.length === 0,
       `hidden=${JSON.stringify(d1MaddoxHidden)}, shown=${JSON.stringify(d1MaddoxShown)}, again=${JSON.stringify(d1MaddoxHideAgain)}, pollErrs=${d1MaddoxPollErrs.length}`);
 
+    // Space đổi xa/gần không cần mở sidebar; HUD hiện khoảng cách; chặn khi focus input/nút.
+    const mdxSpaceErrStart = consoleErrors.length;
+    const mdxSpaceBefore = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+      panelHidden: document.querySelector('[data-test="maddox-panel"]')?.hidden === true,
+    }));
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    const mdxSpaceNear = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+      panelHidden: document.querySelector('[data-test="maddox-panel"]')?.hidden === true,
+      nearPressed: document.getElementById('btn-mode-near')?.getAttribute('aria-pressed') === 'true',
+      farPressed: document.getElementById('btn-mode-far')?.getAttribute('aria-pressed') === 'true',
+    }));
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    const mdxSpaceFar = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+      farPressed: document.getElementById('btn-mode-far')?.getAttribute('aria-pressed') === 'true',
+    }));
+    await page.evaluate(() => document.querySelector('[data-test="maddox-panel-toggle"]')?.click());
+    await page.waitForTimeout(150);
+    const mdxDefaults = await page.evaluate(() => ({
+      far: document.getElementById('sel-far-dist')?.value,
+      near: document.getElementById('sel-near-dist')?.value,
+    }));
+    await page.selectOption('#sel-near-dist', '30');
+    await page.evaluate(() => document.getElementById('btn-mode-near')?.click());
+    await page.waitForTimeout(150);
+    const mdxNear30 = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+    }));
+    await page.focus('#maddox-ipd');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(120);
+    const mdxBlockedInput = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+      nearPressed: document.getElementById('btn-mode-near')?.getAttribute('aria-pressed') === 'true',
+    }));
+    await page.focus('[data-test="maddox-panel-toggle"]');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    const mdxBlockedButton = await page.evaluate(() => ({
+      hud: (document.querySelector('[data-test="maddox-distance-hud"]')?.textContent || '').trim(),
+      panelHidden: document.querySelector('[data-test="maddox-panel"]')?.hidden === true,
+    }));
+    await page.evaluate(() => {
+      const nearSel = document.getElementById('sel-near-dist');
+      if (nearSel) nearSel.value = '40';
+      document.getElementById('btn-mode-far')?.click();
+      const farSel = document.getElementById('sel-far-dist');
+      if (farSel) farSel.value = '400';
+    });
+    await page.waitForTimeout(120);
+    const mdxSpaceErrs = consoleErrors.slice(mdxSpaceErrStart).filter((e) => /\[MaddoxGrid\]/.test(e));
+    check('Maddox Space: đổi Xa 4m/Gần 40cm không mở sidebar, HUD cập nhật, chặn khi focus input/nút',
+      /Xa 4m/.test(mdxSpaceBefore.hud) && mdxSpaceBefore.panelHidden &&
+      /Gần 40cm/.test(mdxSpaceNear.hud) && mdxSpaceNear.panelHidden &&
+      mdxSpaceNear.nearPressed && !mdxSpaceNear.farPressed &&
+      /Xa 4m/.test(mdxSpaceFar.hud) && mdxSpaceFar.farPressed &&
+      mdxDefaults.far === '400' && mdxDefaults.near === '40' &&
+      /Gần 30cm/.test(mdxNear30.hud) &&
+      /Gần 30cm/.test(mdxBlockedInput.hud) && mdxBlockedInput.nearPressed &&
+      /Gần 30cm/.test(mdxBlockedButton.hud) && mdxBlockedButton.panelHidden &&
+      mdxSpaceErrs.length === 0,
+      `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
