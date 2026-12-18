@@ -150,9 +150,15 @@ class MaddoxGridModule {
         // 3. Panel điều khiển (Khuôn B tối — phòng khám tối, không chói)
         //    Chỉ là vỏ giao diện: canvas/lưới đo phía trên giữ nguyên.
         this.sidebar = document.createElement('aside');
+        this.sidebar.id = 'maddox-panel';
         this.sidebar.className = 'mdx-panel';
         this.sidebar.setAttribute('aria-label', 'Bảng điều khiển Maddox');
         this.sidebar.setAttribute('data-test', 'maddox-panel');
+        // Ẩn mặc định để không che lưới; nút hiện/ẩn nằm nổi góc dưới-phải.
+        this.sidebar.hidden = true;
+        this.sidebar.setAttribute('aria-hidden', 'true');
+        this.sidebar.style.display = 'none';
+        this.sidebar.style.bottom = '76px';
 
         this.sidebar.innerHTML = `
             <header class="mdx-head vt-hud--top">
@@ -162,8 +168,6 @@ class MaddoxGridModule {
             </header>
             <div class="mdx-statusbar">
                 <p class="mdx-state" id="maddox-mode-state" data-test="maddox-mode-state">Đang đo: XA 6m</p>
-                <button type="button" id="btn-toggle-maddox-panel" class="vt-btn vt-btn--ghost mdx-toggle"
-                        aria-expanded="true" aria-label="Ẩn bảng để chạm lưới">Ẩn bảng</button>
             </div>
             <p class="mdx-hint">Bệnh nhân nhìn qua que Maddox, báo vạch sáng cắt số nào. Chạm lên lưới để ghi độ lác.</p>
 
@@ -234,20 +238,26 @@ class MaddoxGridModule {
 
         this.wrapper.appendChild(this.sidebar);
 
+        // Nút hiện/ẩn bảng nổi góc dưới-phải, ngoài sidebar để khi ẩn
+        // không còn khối nào che lưới đo.
+        this.panelToggle = document.createElement('button');
+        this.panelToggle.type = 'button';
+        this.panelToggle.id = 'btn-toggle-maddox-panel';
+        this.panelToggle.className = 'vt-btn vt-btn--ghost mdx-toggle';
+        this.panelToggle.setAttribute('data-test', 'maddox-panel-toggle');
+        this.panelToggle.setAttribute('aria-controls', 'maddox-panel');
+        this.panelToggle.setAttribute('aria-expanded', 'false');
+        this.panelToggle.textContent = 'Hiện bảng';
+        this.panelToggle.style.cssText = 'position: absolute; right: 16px; bottom: 16px; z-index: var(--z-hud, 20); min-height: 44px; background: var(--vt-dark-surface, #1e293b); border-color: var(--vt-dark-border, #334155); color: var(--vt-dark-text, #f1f5f9); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);';
+        this.wrapper.appendChild(this.panelToggle);
+
         // Phải tìm trong sidebar vừa dựng (chưa gắn vào document nên
         // getElementById không thấy).
         const closeBtn = this.sidebar.querySelector('#btn-close-maddox');
         if (closeBtn) closeBtn.onclick = () => this.stop(true);
 
-        // Ẩn/hiện bảng để chạm được toàn bộ lưới đo khi đang đo.
-        const toggleBtn = this.sidebar.querySelector('#btn-toggle-maddox-panel');
-        if (toggleBtn) {
-            toggleBtn.onclick = () => {
-                const collapsed = this.sidebar.classList.toggle('is-collapsed');
-                toggleBtn.textContent = collapsed ? 'Hiện bảng' : 'Ẩn bảng';
-                toggleBtn.setAttribute('aria-expanded', String(!collapsed));
-            };
-        }
+        this.panelToggle.onclick = () => this._setPanelVisible(!!this.sidebar.hidden);
+        this._setPanelVisible(false);
 
         const parent = document.getElementById('display-board') || document.body;
         parent.appendChild(this.wrapper);
@@ -257,6 +267,27 @@ class MaddoxGridModule {
         this._bindEvents();
         
         setTimeout(() => { this.resize(); }, 100);
+    }
+
+    /**
+     * Hiện/ẩn vỏ sidebar. Không đụng canvas/lưới/công thức.
+     */
+    _setPanelVisible(visible) {
+        if (!this.sidebar) return;
+        this.sidebar.hidden = !visible;
+        this.sidebar.style.display = visible ? '' : 'none';
+        this.sidebar.setAttribute('aria-hidden', String(!visible));
+        if (this.panelToggle) {
+            this.panelToggle.textContent = visible ? 'Ẩn bảng' : 'Hiện bảng';
+            this.panelToggle.setAttribute('aria-expanded', String(visible));
+            this.panelToggle.setAttribute(
+                'aria-label',
+                visible ? 'Ẩn bảng điều khiển Maddox' : 'Hiện bảng điều khiển Maddox'
+            );
+        }
+        if (!visible && document.activeElement && this.sidebar.contains(document.activeElement) && this.panelToggle) {
+            this.panelToggle.focus();
+        }
     }
 
     /**
@@ -293,16 +324,23 @@ class MaddoxGridModule {
         const pollInterval = 100;
 
         const tryFocus = setInterval(() => {
+            attempts++;
             const targetInput = document.getElementById(targetId);
 
             if (targetInput) {
                 clearInterval(tryFocus);
-                window.requestAnimationFrame(() => {
-                    targetInput.focus();
-                });
+                // Sidebar ẩn mặc định: không focus ô nằm trong panel ẩn,
+                // và không báo lỗi vì ô vẫn tồn tại trong DOM.
+                const panelHidden = !!(this.sidebar && this.sidebar.hidden);
+                const inputHidden = targetInput.offsetParent === null;
+                if (!panelHidden && !inputHidden) {
+                    window.requestAnimationFrame(() => {
+                        if (this.isRunning) targetInput.focus();
+                    });
+                }
+                return;
             }
 
-            attempts++;
             if (attempts >= maxAttempts) {
                 clearInterval(tryFocus);
                 console.error(errorLog);

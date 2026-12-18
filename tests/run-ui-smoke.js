@@ -13365,6 +13365,63 @@ function readSwExpectations() {
       b2AstigSaved.state === 'saved' && /Đã lưu/.test(b2AstigSaved.label),
       JSON.stringify(b2AstigSaved));
 
+    // ================================================================
+    // Pre-B9 Đợt D1 — #11 Maddox Grid: sidebar ẩn mặc định + nút góc dưới phải
+    // ================================================================
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(150);
+    const maddoxErrStart = consoleErrors.length;
+    await openTest('maddox-grid');
+    await page.waitForTimeout(1150);
+    const d1MaddoxHidden = await page.evaluate(() => {
+      const panel = document.querySelector('[data-test="maddox-panel"]');
+      const toggle = document.querySelector('[data-test="maddox-panel-toggle"]');
+      const tr = toggle ? toggle.getBoundingClientRect() : null;
+      return {
+        panel: !!panel,
+        hidden: !!panel && panel.hidden && getComputedStyle(panel).display === 'none',
+        toggle: !!toggle,
+        toggleRect: tr ? { right: tr.right, bottom: tr.bottom, w: tr.width, h: tr.height } : null,
+        expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+        canvas: !!document.querySelector('#display-board canvas'),
+      };
+    });
+    await page.evaluate(() => document.querySelector('[data-test="maddox-panel-toggle"]')?.click());
+    await page.waitForTimeout(150);
+    const d1MaddoxShown = await page.evaluate(() => {
+      const panel = document.querySelector('[data-test="maddox-panel"]');
+      const toggle = document.querySelector('[data-test="maddox-panel-toggle"]');
+      const pr = panel ? panel.getBoundingClientRect() : null;
+      const tr = toggle ? toggle.getBoundingClientRect() : null;
+      return {
+        visible: !!panel && !panel.hidden && getComputedStyle(panel).display !== 'none' && pr.width > 0 && pr.height > 0,
+        expanded: toggle?.getAttribute('aria-expanded'),
+        label: (toggle?.textContent || '').trim(),
+        noOverlapToggle: !!(pr && tr && pr.bottom <= tr.top + 1),
+      };
+    });
+    await page.evaluate(() => document.querySelector('[data-test="maddox-panel-toggle"]')?.click());
+    await page.waitForTimeout(120);
+    const d1MaddoxHideAgain = await page.evaluate(() => {
+      const panel = document.querySelector('[data-test="maddox-panel"]');
+      const toggle = document.querySelector('[data-test="maddox-panel-toggle"]');
+      return {
+        hidden: !!panel && panel.hidden && getComputedStyle(panel).display === 'none',
+        expanded: toggle?.getAttribute('aria-expanded'),
+        label: (toggle?.textContent || '').trim(),
+      };
+    });
+    const d1MaddoxPollErrs = consoleErrors.slice(maddoxErrStart).filter((e) => /\[MaddoxGrid\]/.test(e));
+    check('Pre-B9 D1 #11: Maddox Grid sidebar ẩn mặc định, nút hiện/ẩn góc dưới phải, không che lưới; polling IPD khi ẩn không lỗi',
+      d1MaddoxHidden.panel && d1MaddoxHidden.hidden && d1MaddoxHidden.toggle && d1MaddoxHidden.canvas &&
+      d1MaddoxHidden.toggleRect.right >= 1920 - 40 && d1MaddoxHidden.toggleRect.bottom >= 1080 - 40 &&
+      d1MaddoxHidden.toggleRect.w >= 44 && d1MaddoxHidden.toggleRect.h >= 44 &&
+      d1MaddoxShown.visible && d1MaddoxShown.expanded === 'true' && d1MaddoxShown.label === 'Ẩn bảng' &&
+      d1MaddoxShown.noOverlapToggle &&
+      d1MaddoxHideAgain.hidden && d1MaddoxHideAgain.expanded === 'false' && d1MaddoxHideAgain.label === 'Hiện bảng' &&
+      d1MaddoxPollErrs.length === 0,
+      `hidden=${JSON.stringify(d1MaddoxHidden)}, shown=${JSON.stringify(d1MaddoxShown)}, again=${JSON.stringify(d1MaddoxHideAgain)}, pollErrs=${d1MaddoxPollErrs.length}`);
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
