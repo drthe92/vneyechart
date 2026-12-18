@@ -212,6 +212,25 @@
   accent-color: var(--vt-primary, #2563eb);
 }
 
+.d15-hide-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--vt-text-soft, #334155);
+  cursor: pointer;
+}
+.d15-hide-opt input {
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  accent-color: var(--vt-primary, #2563eb);
+}
+.d15-hide-opt--hidden { margin: 0; }
+
 .d15-status { margin: 9px 0 0; font-size: 0.84rem; color: var(--vt-text-soft, #334155); }
 
 /* ================= Test ================= */

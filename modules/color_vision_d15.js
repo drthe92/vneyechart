@@ -16,6 +16,13 @@
 import { getValidPxPerMm, getActiveNearDistanceM } from '../js/calibration.js';
 import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 import {
+  isChecklistHiddenNow,
+  writeChecklistHidePref,
+  clearChecklistHidePref,
+  buildChecklistHidePref,
+  getCurrentExamSessionKey,
+} from './color_pretest_helper.js';
+import {
   D15_BY_ID,
   D15_BACKGROUND,
   D15_CAP_DIAMETER_MM,
@@ -209,6 +216,9 @@ const colorVisionD15 = {
   _phase: 'pretest',
   _eye: 'OD',
   _correction: 'none',
+  _correctionSessionKey: null,
+  _boundSessionReset: null,
+  _hideChecklist: false,
   _distanceCm: D15_DEFAULT_DISTANCE_CM,
   _luminance: '',
   _checks: [false, false, false, false],
@@ -238,6 +248,9 @@ const colorVisionD15 = {
   // ============================================================
   render() {
     try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
+    this._bindSessionReset();
+    this._syncSessionCorrection();
+    this._hideChecklist = isChecklistHiddenNow();
 
     this._phase = 'pretest';
     this._results = { OD: null, OS: null, OU: null };
@@ -257,6 +270,10 @@ const colorVisionD15 = {
     this._bindEscape();
     this._bindCalibration();
 
+    this._renderPretestBoard();
+  },
+
+  _renderPretestBoard() {
     const board = document.getElementById('display-board');
     if (board) board.innerHTML = this._buildPretestHTML();
     this._wirePretest();
@@ -285,6 +302,10 @@ const colorVisionD15 = {
       document.removeEventListener('app:calibration_updated', this._boundCalib);
       this._boundCalib = null;
     }
+    if (this._boundSessionReset) {
+      document.removeEventListener('exam:session-started', this._boundSessionReset);
+      this._boundSessionReset = null;
+    }
     this._removeGhost();
     this._restoreDisplayFilter();
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
@@ -296,6 +317,15 @@ const colorVisionD15 = {
     this._renderTest();
   },
 
+  /** Mở lại bài đang chọn: đồng bộ lại pref ẩn checklist (hết hạn/đổi màn hình). */
+  refreshSessionUI() {
+    if (this._phase !== 'pretest') return;
+    const hidden = isChecklistHiddenNow();
+    if (hidden === this._hideChecklist) return;
+    this._hideChecklist = hidden;
+    this._renderPretestBoard();
+  },
+
   _bindWorkspace() {
     if (this._boundWorkspace) return;
     this._boundWorkspace = () => {
@@ -303,6 +333,35 @@ const colorVisionD15 = {
       try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
     };
     document.addEventListener('onWorkspaceChanged', this._boundWorkspace);
+  },
+
+  _bindSessionReset() {
+    if (this._boundSessionReset) return;
+    this._boundSessionReset = () => {
+      const changed = this._syncSessionCorrection();
+      if (!changed) return;
+      if (this._phase === 'pretest') this._renderPretestBoard();
+    };
+    document.addEventListener('exam:session-started', this._boundSessionReset);
+  },
+
+  /** Reset chọn kính khi sang ca/bệnh nhân khác; giữ nguyên trong cùng ca. */
+  _syncSessionCorrection() {
+    const key = getCurrentExamSessionKey();
+    if (this._correctionSessionKey === null) {
+      this._correctionSessionKey = key;
+      return false;
+    }
+    if (key !== this._correctionSessionKey) {
+      this._correctionSessionKey = key;
+      this._correction = 'none';
+      return true;
+    }
+    return false;
+  },
+
+  _checksConfirmed() {
+    return this._hideChecklist || this._checks.every(Boolean);
   },
 
   _bindCalibration() {
@@ -502,10 +561,14 @@ const colorVisionD15 = {
             <p class="d15-status" id="d15-lum-status" data-test="d15-lum-status">${this._luminance ? (this._luminance === 'passed' ? 'Đã ghi nhận: phân biệt rõ.' : 'Đã ghi nhận: khó phân biệt — nên tăng sáng/giảm lóa.') : 'Chưa xác nhận.'}</p>
           </section>
 
-          <section class="d15-card">
+          ${this._hideChecklist ? '' : `<section class="d15-card">
             <h2>3. Checklist môi trường</h2>
             <div class="d15-checks">${checkboxes}</div>
-          </section>
+            <label class="d15-hide-opt">
+              <input type="checkbox" id="d15-hide-checklist" data-test="d15-hide-checklist">
+              <span>Ẩn checklist môi trường trong 15 ngày</span>
+            </label>
+          </section>`}
 
           <section class="d15-card">
             <h2>4. Mắt &amp; kính</h2>
@@ -529,6 +592,10 @@ const colorVisionD15 = {
 
         <div class="d15-start-row">
           <p class="d15-muted">Mẹo: cầm thiết bị ở đúng khoảng cách đã chọn; không nghiêng màn hình hoặc đổi độ sáng giữa chừng. Phím S lưu kết quả ở màn kết quả.</p>
+          ${this._hideChecklist ? `<label class="d15-hide-opt d15-hide-opt--hidden">
+            <input type="checkbox" id="d15-hide-checklist" data-test="d15-hide-checklist" checked>
+            <span>Đang ẩn checklist môi trường 15 ngày (bỏ chọn để hiện lại)</span>
+          </label>` : ''}
           <button type="button" class="d15-btn d15-btn-primary" id="d15-start-btn" data-test="d15-start-btn" disabled>Bắt đầu làm bài</button>
           ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-pretest-doc-link' })}
         </div>
@@ -543,7 +610,7 @@ const colorVisionD15 = {
     const refreshStart = () => {
       const btn = document.getElementById('d15-start-btn');
       if (!btn) return;
-      btn.disabled = !(this._luminance && this._checks.every(Boolean));
+      btn.disabled = !(this._luminance && this._checksConfirmed());
       const preview = document.getElementById('d15-reliability-preview');
       if (preview) preview.textContent = RELIABILITY_LABELS[this._reliabilityPreview()];
     };
@@ -615,6 +682,14 @@ const colorVisionD15 = {
       this._refreshStart?.();
     });
 
+    root.querySelector('#d15-hide-checklist')?.addEventListener('change', (e) => {
+      const checked = !!e.target.checked;
+      if (checked) writeChecklistHidePref(buildChecklistHidePref());
+      else clearChecklistHidePref();
+      this._hideChecklist = checked;
+      this._renderPretestBoard();
+    });
+
     root.querySelector('#d15-start-btn')?.addEventListener('click', () => this._startTest());
     refreshStart();
   },
@@ -624,12 +699,12 @@ const colorVisionD15 = {
       size_calibrated: this._sizeCalibrated,
       luminance_check: this._luminance,
       zoom_changed_during_test: false,
-      environment_checklist_confirmed: this._checks.every(Boolean),
+      environment_checklist_confirmed: this._checksConfirmed(),
     });
   },
 
   _startTest() {
-    if (!(this._luminance && this._checks.every(Boolean))) return;
+    if (!(this._luminance && this._checksConfirmed())) return;
     // Làm mới tình trạng hiệu chuẩn ngay trước khi đo.
     const px = getValidPxPerMm();
     this._sizeCalibrated = px > 0;
@@ -1025,7 +1100,7 @@ const colorVisionD15 = {
   //  Finish / result
   // ============================================================
   _buildPretestContext() {
-    const confirmed = this._checks.every(Boolean);
+    const confirmed = this._checksConfirmed();
     const ctx = {
       size_calibrated: this._sizeCalibrated,
       calibration_method: this._sizeCalibrated ? 'card' : 'fallback',

@@ -43,6 +43,101 @@ export const MODE_OPTIONS = Object.freeze([
   { value: 'clinician', label: 'Bác sĩ chấm (TV / GS10)' },
 ]);
 
+/** Tùy chọn ẩn checklist môi trường 15 ngày dùng chung cho D-15 và HRR. */
+export const CHECKLIST_HIDE_KEY = 'vision-color-pretest-hide-checklist';
+export const CHECKLIST_HIDE_DAYS = 15;
+export const CHECKLIST_HIDE_MS = CHECKLIST_HIDE_DAYS * 24 * 60 * 60 * 1000;
+
+/** Fingerprint màn hình hiện tại (ưu tiên hàm chuẩn của app). */
+export function getPretestScreenFingerprint() {
+  try {
+    if (typeof window !== 'undefined' && typeof window.getCalibrationScreenFingerprint === 'function') {
+      return String(window.getCalibrationScreenFingerprint() || '');
+    }
+  } catch (e) { /* ignore */ }
+  const dpr = typeof window !== 'undefined' && window.devicePixelRatio
+    ? Number(window.devicePixelRatio.toFixed(2))
+    : 1;
+  const w = typeof screen !== 'undefined' && screen.width ? screen.width : 0;
+  const h = typeof screen !== 'undefined' && screen.height ? screen.height : 0;
+  return `${w}x${h}@${dpr}`;
+}
+
+function _pretestStorage() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+    if (typeof localStorage !== 'undefined') return localStorage;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+/** Tạo bản ghi hết hạn ẩn checklist (hàm thuần, test được). */
+export function buildChecklistHidePref(now = Date.now(), fingerprint = getPretestScreenFingerprint(), days = CHECKLIST_HIDE_DAYS) {
+  const ms = Number(days) * 24 * 60 * 60 * 1000;
+  return { until: Number(now) + ms, fingerprint: String(fingerprint || '') };
+}
+
+/** Còn hiệu lực khi chưa hết hạn VÀ cùng màn hình fingerprint (hàm thuần). */
+export function isChecklistHideActive(pref, now = Date.now(), fingerprint = getPretestScreenFingerprint()) {
+  if (!pref || typeof pref !== 'object') return false;
+  const until = Number(pref.until);
+  if (!Number.isFinite(until) || until <= Number(now)) return false;
+  if (!pref.fingerprint || String(pref.fingerprint) !== String(fingerprint || '')) return false;
+  return true;
+}
+
+export function readChecklistHidePref() {
+  const ls = _pretestStorage();
+  if (!ls) return null;
+  try {
+    const raw = ls.getItem(CHECKLIST_HIDE_KEY);
+    if (!raw) return null;
+    const pref = JSON.parse(raw);
+    return pref && typeof pref === 'object' ? pref : null;
+  } catch (e) { return null; }
+}
+
+export function writeChecklistHidePref(pref = buildChecklistHidePref()) {
+  const ls = _pretestStorage();
+  if (!ls) return false;
+  try {
+    ls.setItem(CHECKLIST_HIDE_KEY, JSON.stringify(pref));
+    return true;
+  } catch (e) { return false; }
+}
+
+export function clearChecklistHidePref() {
+  const ls = _pretestStorage();
+  if (!ls) return;
+  try { ls.removeItem(CHECKLIST_HIDE_KEY); } catch (e) { /* ignore */ }
+}
+
+/** Checklist có đang bị ẩn hợp lệ không; hết hạn/đổi màn hình thì xóa và hiện lại. */
+export function isChecklistHiddenNow(now = Date.now()) {
+  const pref = readChecklistHidePref();
+  if (!pref) return false;
+  if (!isChecklistHideActive(pref, now, getPretestScreenFingerprint())) {
+    clearChecklistHidePref();
+    return false;
+  }
+  return true;
+}
+
+/** Khóa phiên khám hiện tại để giữ chọn kính trong cùng ca, reset khi sang ca/bệnh nhân khác. */
+export function getExamSessionKey(exam = (typeof window !== 'undefined' ? window.__currentExam : null), patientId = '') {
+  if (!exam) return `none|${patientId || ''}`;
+  return `${exam.patientId || patientId || ''}|${exam.startTime || exam.startedAt || ''}`;
+}
+
+export function getCurrentExamSessionKey() {
+  let pid = '';
+  try {
+    if (typeof localStorage !== 'undefined') pid = localStorage.getItem('currentPatientId') || '';
+  } catch (e) { /* ignore */ }
+  const exam = typeof window !== 'undefined' ? window.__currentExam : null;
+  return getExamSessionKey(exam, pid);
+}
+
 /** 8 bậc xám quanh nền #808080. */
 export const GRAY_STEPS = Object.freeze([
   { L: 44, hex: '#696969' },
@@ -124,10 +219,16 @@ export class ColorPretestWizard {
 
     this.luminance = '';
     this.checks = [false, false, false, false];
-    this.correction = 'none';
+    this.correction = CORRECTION_OPTIONS.some((o) => o.value === options.initialCorrection)
+      ? options.initialCorrection
+      : 'none';
+    this.onCorrectionChange = typeof options.onCorrectionChange === 'function'
+      ? options.onCorrectionChange
+      : null;
     this.eye = 'OD';
     this.mode = options.defaultMode || detectDefaultMode();
     this.modes = options.modes || MODE_OPTIONS.map((m) => m.value);
+    this.hideChecklist = false;
 
     this.zoomFlag = false;
     this._zoomBaseline = null;
@@ -247,8 +348,12 @@ export class ColorPretestWizard {
     return this.mode;
   }
 
+  _checksConfirmed() {
+    return this.hideChecklist || this.checks.every(Boolean);
+  }
+
   isReady() {
-    return !!(this.luminance && this.checks.every(Boolean));
+    return !!(this.luminance && this._checksConfirmed());
   }
 
   getContext(extra = {}) {
@@ -258,7 +363,7 @@ export class ColorPretestWizard {
       px_per_mm: this.pxPerMm > 0 ? Number(this.pxPerMm.toFixed(3)) : 0,
       viewing_distance_cm: this.distanceCm,
       luminance_check: this.luminance || 'not_tested',
-      environment_checklist_confirmed: this.checks.every(Boolean),
+      environment_checklist_confirmed: this._checksConfirmed(),
       display_filter_bypassed: true,
       display_filter_was_active: this.filterWasActive,
       correction_used: this.correction,
@@ -287,6 +392,7 @@ export class ColorPretestWizard {
   // ============================================================
   render() {
     if (!this.mount) return;
+    this.hideChecklist = isChecklistHiddenNow();
     const p = this.prefix;
     const distanceOptions = this.distancesCm.map((cm) => (
       `<option value="${cm}"${this.distanceCm === Number(cm) ? ' selected' : ''}>${cm} cm</option>`
@@ -342,10 +448,14 @@ export class ColorPretestWizard {
           <p class="${p}-status" id="${p}-lum-status" data-test="${p}-lum-status">Chưa xác nhận.</p>
         </section>
 
-        <section class="${p}-card">
+        ${this.hideChecklist ? '' : `<section class="${p}-card">
           <h2>3. Checklist môi trường</h2>
           <div class="${p}-checks">${checkboxes}</div>
-        </section>
+          <label class="${p}-hide-opt">
+            <input type="checkbox" id="${p}-hide-checklist" data-test="${p}-hide-checklist">
+            <span>Ẩn checklist môi trường trong 15 ngày</span>
+          </label>
+        </section>`}
 
         <section class="${p}-card">
           <h2>4. Mắt, kính &amp; chế độ</h2>
@@ -365,6 +475,10 @@ export class ColorPretestWizard {
 
       <div class="${p}-start-row">
         <p class="${p}-muted">${this.docUrl ? `<a href="${esc(this.docUrl)}" target="_blank" rel="noopener">Tài liệu lâm sàng HRR-Style</a> · ` : ''}Giữ nguyên khoảng cách; không nghiêng màn hình hoặc đổi độ sáng giữa chừng.</p>
+        ${this.hideChecklist ? `<label class="${p}-hide-opt ${p}-hide-opt--hidden">
+          <input type="checkbox" id="${p}-hide-checklist" data-test="${p}-hide-checklist" checked>
+          <span>Đang ẩn checklist môi trường 15 ngày (bỏ chọn để hiện lại)</span>
+        </label>` : ''}
         <button type="button" class="${p}-btn ${p}-btn-primary" id="${p}-start-btn" data-test="${p}-start-btn" disabled>Bắt đầu làm bài</button>
       </div>
     </div>`;
@@ -446,9 +560,19 @@ export class ColorPretestWizard {
     });
     root.querySelector(`#${p}-correction`)?.addEventListener('change', (e) => {
       this.correction = e.target.value;
+      if (this.onCorrectionChange) {
+        try { this.onCorrectionChange(this.correction); } catch (err) { /* ignore */ }
+      }
       const warn = document.getElementById(`${p}-bluecut-warning`);
       if (warn) warn.style.display = this.correction === 'glasses_bluecut' ? 'block' : 'none';
       this._refresh();
+    });
+    root.querySelector(`#${p}-hide-checklist`)?.addEventListener('change', (e) => {
+      const checked = !!e.target.checked;
+      if (checked) writeChecklistHidePref(buildChecklistHidePref());
+      else clearChecklistHidePref();
+      this.hideChecklist = checked;
+      this.render();
     });
 
     root.querySelectorAll(`.${p}-mode-btn`).forEach((btn) => {

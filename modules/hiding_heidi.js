@@ -6,14 +6,14 @@
  *
  * Features:
  *   - State machine: 'intro' -> 'test' -> 'result'
- *   - Intro screen with modal overlay and localStorage preference
+ *   - Vào thẳng vùng đo (bỏ hộp hướng dẫn/Lobby)
  *   - 50% Gray background (#808080) during test
  *   - 4-quadrant positioning system (25%, 75% for both X and Y)
  *   - Staircase algorithm with fail counting (_failCounts)
  *   - Clinical contrast levels: 100%, 25%, 10%, 5%, 2.5%, 1.25%
  *   - Color interpolation between Black (#000000) and Background Gray (#808080)
- *   - Left Click/Space/nút cảm ứng: Child correct (decrease contrast, randomize position)
- *   - Right Click/nút cảm ứng: Child incorrect (increase contrast or end test if 2 failures)
+ *   - Left Click/Space/nút cảm ứng/→: Child correct (decrease contrast, randomize position)
+ *   - Right Click/nút cảm ứng/←: Child incorrect (increase contrast or end test if 2 failures)
  *   - Result page (.vt-result-page) with threshold + banner phiên khám + nút Lưu xanh lá
  *   - No pink cheeks, thick strokes (16px), round linecaps
  *   - Listener cleanup tường minh (không rò _boundKeydown khi chuyển test → result)
@@ -31,9 +31,6 @@ import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HR
 const HEIDI_BG_COLOR = '#808080';
 const HEIDI_BLACK = '#000000';
 const HEIDI_GRAY = '#808080';
-
-/** localStorage key for hiding intro guide */
-const HEIDI_GUIDE_KEY = 'hide-heidi-guide';
 
 /** Clinical contrast levels (percent) - descending staircase */
 const CONTRAST_LEVELS = [100, 25, 10, 5, 2.5, 1.25];
@@ -57,6 +54,7 @@ const CLICK_IGNORE_SELECTOR = [
   'button',
   '.vt-btn',
   '.hhd-controls',
+  '.hhd-keyhint',
   '.global-dialog-overlay',
   '.exam-modal',
   '.cc-modal-overlay',
@@ -83,9 +81,6 @@ const hidingHeidi = {
 
   /** SVG element reference */
   _svg: null,
-
-  /** Intro modal element reference */
-  _introModal: null,
 
   /** Result page element reference */
   _resultPage: null,
@@ -317,80 +312,6 @@ const hidingHeidi = {
   },
 
   /**
-   * Show intro screen with modal overlay.
-   * @private
-   */
-  _showIntro() {
-    // Check localStorage preference
-    const hideGuide = localStorage.getItem(HEIDI_GUIDE_KEY);
-    if (hideGuide === 'true') {
-      this._startTest();
-      return;
-    }
-
-    // Set state to intro
-    this._state = 'intro';
-
-    // Clear board and set dark background
-    this._board.innerHTML = '';
-    this._board.style.backgroundColor = '#2a2a2a';
-    this._board.style.position = 'relative';
-    this._board.style.overflow = 'hidden';
-
-    // Create modal overlay
-    this._introModal = document.createElement('div');
-    this._introModal.className = 'hhd-intro';
-    this._introModal.id = 'heidi-intro-modal';
-    this._introModal.innerHTML = `
-      <div class="hhd-intro__card" data-test="hhd-intro">
-        <h2 class="hhd-intro__title">Khám Độ nhạy tương phản (Hiding Heidi)</h2>
-        <div class="hhd-intro__body">
-          <p><strong>Hướng dẫn thuật toán Bậc thang:</strong></p>
-          <ul class="hhd-intro__list">
-            <li><strong>ĐÚNG</strong> (Space / phím → / nút <em>Đúng</em>): chuyển vị trí, giảm tương phản.</li>
-            <li><strong>SAI</strong> (chuột phải / phím ← / nút <em>Sai</em>): tăng tương phản để thử lại.</li>
-            <li><strong>Kết thúc</strong>: tự động khi trẻ sai 2 lần cùng mức hoặc đạt mức thấp nhất.</li>
-          </ul>
-        </div>
-        <label class="hhd-intro__check" for="heidi-hide-guide">
-          <input type="checkbox" id="heidi-hide-guide">
-          <span>Không hiển thị lại thông báo này</span>
-        </label>
-        <div class="hhd-intro__actions">
-          <button type="button" id="heidi-start-btn" class="vt-btn vt-btn--primary"
-            data-test="hhd-start-btn">Bắt đầu Test</button>
-        </div>
-      </div>
-    `;
-
-    this._board.appendChild(this._introModal);
-
-    // Bind button click
-    const startBtn = document.getElementById('heidi-start-btn');
-    if (startBtn) {
-      startBtn.addEventListener('click', () => {
-        const checkbox = document.getElementById('heidi-hide-guide');
-        if (checkbox && checkbox.checked) {
-          localStorage.setItem(HEIDI_GUIDE_KEY, 'true');
-        }
-        this._removeIntro();
-        this._startTest();
-      });
-    }
-  },
-
-  /**
-   * Remove intro modal from DOM.
-   * @private
-   */
-  _removeIntro() {
-    if (this._introModal) {
-      this._introModal.remove();
-      this._introModal = null;
-    }
-  },
-
-  /**
    * Start the test phase with Staircase algorithm.
    * @private
    */
@@ -439,10 +360,16 @@ const hidingHeidi = {
     controls.className = 'hhd-controls';
     controls.dataset.test = 'hhd-controls';
     controls.innerHTML = `
-      <button type="button" id="hhd-wrong-btn" class="vt-btn hhd-btn hhd-btn--wrong"
-        data-test="hhd-wrong-btn" aria-label="Trẻ chỉ SAI — tăng tương phản">✗ Sai</button>
-      <button type="button" id="hhd-correct-btn" class="vt-btn hhd-btn hhd-btn--correct"
-        data-test="hhd-correct-btn" aria-label="Trẻ chỉ ĐÚNG — giảm tương phản">✓ Đúng</button>
+      <div class="hhd-control-group">
+        <button type="button" id="hhd-wrong-btn" class="vt-btn hhd-btn hhd-btn--wrong"
+          data-test="hhd-wrong-btn" aria-label="Trẻ chỉ SAI — tăng tương phản">✗ Sai</button>
+        <span class="hhd-keyhint" data-test="hhd-hint-wrong">← = chuột phải</span>
+      </div>
+      <div class="hhd-control-group">
+        <button type="button" id="hhd-correct-btn" class="vt-btn hhd-btn hhd-btn--correct"
+          data-test="hhd-correct-btn" aria-label="Trẻ chỉ ĐÚNG — giảm tương phản">✓ Đúng</button>
+        <span class="hhd-keyhint" data-test="hhd-hint-correct">→ = chuột trái</span>
+      </div>
     `;
     this._board.appendChild(controls);
 
@@ -558,8 +485,7 @@ const hidingHeidi = {
     // Only handle during test state and left click (button === 0)
     if (this._state !== 'test' || e.button !== 0) return;
 
-    // Ignore clicks on modals/result nếu còn trong DOM
-    if (this._introModal && this._introModal.contains(e.target)) return;
+    // Ignore clicks on result page nếu còn trong DOM
     if (this._resultPage && this._resultPage.contains(e.target)) return;
 
     // Không biến cú bấm menu/sidebar/nút cảm ứng thành câu trả lời "ĐÚNG".
@@ -807,7 +733,7 @@ const hidingHeidi = {
     this._updateResultUI();
   },
 
-  /** Đo lại từ trang kết quả (giữ nguyên lựa chọn ẩn hướng dẫn). */
+  /** Đo lại từ trang kết quả, vào thẳng vùng đo. */
   _restart() {
     this._removeResult();
     this._saved = false;
@@ -815,7 +741,7 @@ const hidingHeidi = {
     this._state = 'intro';
     if (!this._board) this._board = document.getElementById('display-board');
     if (!this._board) return;
-    this._showIntro();
+    this._startTest();
   },
 
   /** Thoát bài (main.js cleanup module đang rời). */
@@ -875,8 +801,8 @@ const hidingHeidi = {
       document.addEventListener('exam:session-started', this._sessionStartedHandler);
     }
 
-    // Show intro screen (will check localStorage and possibly skip to test)
-    this._showIntro();
+    // Bỏ hộp hướng dẫn/Lobby: vào thẳng vùng đo.
+    this._startTest();
   },
 
   /**
@@ -892,8 +818,7 @@ const hidingHeidi = {
       this._sessionStartedHandler = null;
     }
 
-    // Remove modals/result page if present
-    this._removeIntro();
+    // Remove result page if present
     this._removeResult();
 
     // Remove SVG and container from DOM

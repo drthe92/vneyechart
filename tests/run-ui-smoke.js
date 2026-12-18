@@ -2015,7 +2015,7 @@ function readSwExpectations() {
     // ================================================================
     await page.evaluate(() => {
       localStorage.removeItem('hide-fixation-guide');
-      localStorage.removeItem('hide-heidi-guide');
+      // Hiding Heidi đã bỏ hộp Lobby/hướng dẫn (user duyệt 18/12/2026) → không còn khóa hide-heidi-guide.
     });
     await openTest('dynamic-fixation');
     const dfxGuide = await page.evaluate(() => ({
@@ -2150,7 +2150,8 @@ function readSwExpectations() {
       `caps=${dfxNoSession.caps}, badge="${dfxNoSession.badge}", banner=${dfxNoSession.bannerVisible}, saveState=${dfxNoSession.saveState}`);
 
     // --- Hiding Heidi ---
-    await page.evaluate(() => localStorage.setItem('hide-heidi-guide', 'true'));
+    // Pre-B9 Đợt C (user duyệt 18/12/2026): bỏ hộp Lobby/hướng dẫn → vào thẳng vùng đo,
+    // nên test cũ không còn đặt hide-heidi-guide để chờ bỏ qua modal intro.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     await openTest('hiding-heidi');
@@ -2160,19 +2161,43 @@ function readSwExpectations() {
       const rects = btns.map((b) => (b ? b.getBoundingClientRect() : null));
       return {
         state: mod._state,
+        intro: !!document.querySelector('#heidi-intro-modal, [data-test="hhd-intro"]'),
         bg: getComputedStyle(document.getElementById('display-board')).backgroundColor,
         face: !!document.querySelector('.hhd-face'),
         controls: !!document.querySelector('[data-test="hhd-controls"]'),
+        hintCorrect: (document.querySelector('[data-test="hhd-hint-correct"]')?.textContent || '').trim(),
+        hintWrong: (document.querySelector('[data-test="hhd-hint-wrong"]')?.textContent || '').trim(),
         minW: Math.min(...rects.map((r) => (r ? r.width : 0))),
         minH: Math.min(...rects.map((r) => (r ? r.height : 0))),
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
-    check('Hiding Heidi 390×844: giữ nền #808080 + mặt Heidi + 2 nút Đúng/Sai ≥44px, không tràn ngang',
-      hhd390.state === 'test' && hhd390.bg === 'rgb(128, 128, 128)' && hhd390.face &&
+    check('Hiding Heidi 390×844: vào thẳng đo (không hộp Lobby), nền #808080 + mặt Heidi + 2 nút Đúng/Sai ≥44px, không tràn ngang',
+      hhd390.state === 'test' && !hhd390.intro && hhd390.bg === 'rgb(128, 128, 128)' && hhd390.face &&
       hhd390.controls && hhd390.minW >= 44 && hhd390.minH >= 44 && hhd390.overflowX <= 2,
-      `state=${hhd390.state}, bg=${hhd390.bg}, face=${hhd390.face}, controls=${hhd390.controls}, ` +
+      `state=${hhd390.state}, intro=${hhd390.intro}, bg=${hhd390.bg}, face=${hhd390.face}, controls=${hhd390.controls}, ` +
       `min=${Math.round(hhd390.minW)}×${Math.round(hhd390.minH)}, overflowX=${hhd390.overflowX}`);
+
+    check('Hiding Heidi: nhãn mũi tên phải=chuột trái cạnh Đúng, mũi tên trái=chuột phải cạnh Sai',
+      /→/.test(hhd390.hintCorrect) && /chuột trái/i.test(hhd390.hintCorrect) &&
+      /←/.test(hhd390.hintWrong) && /chuột phải/i.test(hhd390.hintWrong),
+      `correct="${hhd390.hintCorrect}", wrong="${hhd390.hintWrong}"`);
+
+    const hhdHintGuard = await page.evaluate(() => {
+      const mod = window.__getTestModule('hiding-heidi');
+      const before = { state: mod._state, idx: mod._contrastIndex, fail: JSON.stringify(mod._failCounts) };
+      document.querySelector('[data-test="hhd-hint-wrong"]')?.click();
+      document.querySelector('[data-test="hhd-hint-correct"]')?.click();
+      return {
+        before,
+        after: { state: mod._state, idx: mod._contrastIndex, fail: JSON.stringify(mod._failCounts) },
+      };
+    });
+    check('Hiding Heidi: bấm nhãn mũi tên không bắn nhầm trả lời Đúng/Sai',
+      hhdHintGuard.before.state === hhdHintGuard.after.state &&
+      hhdHintGuard.before.idx === hhdHintGuard.after.idx &&
+      hhdHintGuard.before.fail === hhdHintGuard.after.fail,
+      `state=${hhdHintGuard.before.state}→${hhdHintGuard.after.state}, idx=${hhdHintGuard.before.idx}→${hhdHintGuard.after.idx}`);
 
     const hhdMenuGuard = await page.evaluate(() => {
       const mod = window.__getTestModule('hiding-heidi');
@@ -6534,6 +6559,94 @@ function readSwExpectations() {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.waitForTimeout(500);
 
+    // Pre-B9 Đợt C #10 — D-15: tùy chọn ẩn checklist môi trường 15 ngày.
+    await page.evaluate(() => {
+      localStorage.removeItem('vision-color-pretest-hide-checklist');
+      window.__prefOrigFp = window.getCalibrationScreenFingerprint;
+      window.__currentExam = {
+        patientId: 'SMOKE_PREF_D15', patientName: 'Pref D15', startTime: 1000,
+        results: [], therapy_records: [],
+      };
+    });
+    await openTest('color-vision-d15');
+    await page.waitForTimeout(200);
+    const d15PrefBefore = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.d15-check input').length,
+      hasOpt: !!document.querySelector('[data-test="d15-hide-checklist"]'),
+    }));
+    await page.evaluate(() => {
+      const cb = document.querySelector('[data-test="d15-hide-checklist"]');
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const d15Hidden = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.d15-check input').length,
+      optChecked: !!document.querySelector('[data-test="d15-hide-checklist"]')?.checked,
+      grays: document.querySelectorAll('.d15-gray').length,
+      calib: !!document.getElementById('d15-calib-btn'),
+      eye: !!document.getElementById('d15-eye'),
+      correction: !!document.getElementById('d15-correction'),
+      pref: JSON.parse(localStorage.getItem('vision-color-pretest-hide-checklist') || 'null'),
+      fp: window.getCalibrationScreenFingerprint(),
+      now: Date.now(),
+    }));
+    check('D-15: tùy chọn ẩn checklist 15 ngày chỉ ẩn checklist, vẫn chọn mắt/kính + lưu hạn 15 ngày',
+      d15PrefBefore.checks === 4 && d15PrefBefore.hasOpt &&
+      d15Hidden.checks === 0 && d15Hidden.optChecked && d15Hidden.grays === 8 &&
+      d15Hidden.calib && d15Hidden.eye && d15Hidden.correction && d15Hidden.pref &&
+      d15Hidden.pref.fingerprint === d15Hidden.fp &&
+      Math.abs((d15Hidden.pref.until - d15Hidden.now) - 15 * 24 * 60 * 60 * 1000) < 60000,
+      `before=${d15PrefBefore.checks}/${d15PrefBefore.hasOpt}, hidden=${d15Hidden.checks}, ` +
+      `opt=${d15Hidden.optChecked}, grays=${d15Hidden.grays}, eye=${d15Hidden.eye}, corr=${d15Hidden.correction}, ` +
+      `pref=${JSON.stringify(d15Hidden.pref)}`);
+
+    await page.evaluate(() => {
+      document.getElementById('d15-lum-pass')?.click();
+      const eye = document.getElementById('d15-eye');
+      eye.value = 'OS';
+      eye.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const d15HiddenReady = await page.evaluate(() => ({
+      disabled: document.getElementById('d15-start-btn')?.disabled,
+      eye: document.getElementById('d15-eye')?.value,
+    }));
+    check('D-15: khi ẩn checklist vẫn chọn mắt + đủ thang xám là bắt đầu được',
+      d15HiddenReady.disabled === false && d15HiddenReady.eye === 'OS',
+      `disabled=${d15HiddenReady.disabled}, eye=${d15HiddenReady.eye}`);
+
+    // Đổi màn hình fingerprint → checklist phải hiện lại.
+    await page.evaluate(() => {
+      window.getCalibrationScreenFingerprint = () => 'DIFFERENT-SCREEN@1';
+    });
+    await openTest('color-vision-d15');
+    await page.waitForTimeout(200);
+    const d15FpChanged = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.d15-check input').length,
+      pref: localStorage.getItem('vision-color-pretest-hide-checklist'),
+    }));
+    check('D-15: đổi màn hình fingerprint → checklist hiện lại, xóa tùy chọn ẩn',
+      d15FpChanged.checks === 4 && d15FpChanged.pref === null,
+      `checks=${d15FpChanged.checks}, pref=${d15FpChanged.pref}`);
+
+    // Hết 15 ngày → checklist phải hiện lại.
+    await page.evaluate(() => {
+      window.getCalibrationScreenFingerprint = window.__prefOrigFp;
+      localStorage.setItem('vision-color-pretest-hide-checklist', JSON.stringify({
+        until: Date.now() - 1000,
+        fingerprint: window.getCalibrationScreenFingerprint(),
+      }));
+    });
+    await openTest('color-vision-d15');
+    await page.waitForTimeout(200);
+    const d15Expired = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.d15-check input').length,
+      pref: localStorage.getItem('vision-color-pretest-hide-checklist'),
+    }));
+    check('D-15: hết 15 ngày → checklist hiện lại và xóa tùy chọn hết hạn',
+      d15Expired.checks === 4 && d15Expired.pref === null,
+      `checks=${d15Expired.checks}, pref=${d15Expired.pref}`);
+    await page.evaluate(() => localStorage.removeItem('vision-color-pretest-hide-checklist'));
+
     // ================================================================
     // HRR-Style Color Vision (v2.2) — SPEC-HRR.md
     // ================================================================
@@ -7305,6 +7418,80 @@ function readSwExpectations() {
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(500);
     await page.evaluate(() => window.__displayManager.applyPreset('standard'));
+
+    // Pre-B9 Đợt C #10 — HRR: ẩn checklist 15 ngày + giữ kính trong ca, reset
+    // glasses_bluecut khi sang bệnh nhân/ca khác (không giữ người trước).
+    await page.evaluate(() => {
+      localStorage.removeItem('vision-color-pretest-hide-checklist');
+      const m = window.__getTestModule('retina-hrr');
+      if (m && typeof m.cleanup === 'function') m.cleanup();
+      window.__currentExam = {
+        patientId: 'SMOKE_PREF_HRR_A', patientName: 'Pref HRR A', startTime: 2000,
+        results: [], therapy_records: [],
+      };
+    });
+    await openTest('far-vision-etdrs');
+    await openTest('retina-hrr');
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      const corr = document.getElementById('hrr-correction');
+      corr.value = 'glasses_bluecut';
+      corr.dispatchEvent(new Event('change', { bubbles: true }));
+      const cb = document.querySelector('[data-test="hrr-hide-checklist"]');
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const hrrPrefHidden = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.hrr-check input').length,
+      optChecked: !!document.querySelector('[data-test="hrr-hide-checklist"]')?.checked,
+      grays: document.querySelectorAll('.hrr-gray').length,
+      eye: !!document.getElementById('hrr-eye'),
+      correction: document.getElementById('hrr-correction')?.value,
+      warn: getComputedStyle(document.getElementById('hrr-bluecut-warning')).display,
+      correctionState: window.__getTestModule('retina-hrr')._correction,
+    }));
+    check('HRR: ẩn checklist 15 ngày chỉ ẩn checklist, vẫn chọn mắt/kính; chọn kính giữ trong ca',
+      hrrPrefHidden.checks === 0 && hrrPrefHidden.optChecked && hrrPrefHidden.grays === 8 &&
+      hrrPrefHidden.eye && hrrPrefHidden.correction === 'glasses_bluecut' &&
+      hrrPrefHidden.warn === 'block' && hrrPrefHidden.correctionState === 'glasses_bluecut',
+      `checks=${hrrPrefHidden.checks}, opt=${hrrPrefHidden.optChecked}, grays=${hrrPrefHidden.grays}, ` +
+      `eye=${hrrPrefHidden.eye}, corr=${hrrPrefHidden.correction}, warn=${hrrPrefHidden.warn}, state=${hrrPrefHidden.correctionState}`);
+
+    // Rời rồi mở lại cùng ca → vẫn giữ kính đã chọn (và checklist vẫn ẩn).
+    await page.evaluate(() => {
+      const m = window.__getTestModule('retina-hrr');
+      if (m && typeof m.cleanup === 'function') m.cleanup();
+    });
+    await openTest('far-vision-etdrs');
+    await openTest('retina-hrr');
+    await page.waitForTimeout(200);
+    const hrrSameCa = await page.evaluate(() => ({
+      checks: document.querySelectorAll('.hrr-check input').length,
+      correction: document.getElementById('hrr-correction')?.value,
+    }));
+    check('HRR: cùng ca mở lại vẫn giữ chọn kính + checklist đang ẩn 15 ngày',
+      hrrSameCa.checks === 0 && hrrSameCa.correction === 'glasses_bluecut',
+      `checks=${hrrSameCa.checks}, corr=${hrrSameCa.correction}`);
+
+    // Sang ca/bệnh nhân mới → KHÔNG giữ glasses_bluecut của bệnh nhân trước.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_PREF_HRR_B', patientName: 'Pref HRR B', startTime: 2001,
+        results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    await page.waitForTimeout(150);
+    const hrrNewPatient = await page.evaluate(() => ({
+      correction: document.getElementById('hrr-correction')?.value,
+      warn: getComputedStyle(document.getElementById('hrr-bluecut-warning')).display,
+      correctionState: window.__getTestModule('retina-hrr')._correction,
+    }));
+    check('HRR: sang bệnh nhân/ca mới → reset kính về none, không giữ glasses_bluecut người trước',
+      hrrNewPatient.correction === 'none' && hrrNewPatient.warn === 'none' &&
+      hrrNewPatient.correctionState === 'none',
+      `corr=${hrrNewPatient.correction}, warn=${hrrNewPatient.warn}, state=${hrrNewPatient.correctionState}`);
+    await page.evaluate(() => localStorage.removeItem('vision-color-pretest-hide-checklist'));
 
     // ================================================================
     // ISHIHARA v2 — 7 ca theo SPEC-ISHIHARA.md mục 4.8

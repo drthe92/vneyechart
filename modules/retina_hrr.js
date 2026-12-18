@@ -35,6 +35,7 @@ import {
 import {
   ColorPretestWizard,
   RELIABILITY_LABELS,
+  getCurrentExamSessionKey,
 } from './color_pretest_helper.js';
 import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
@@ -170,6 +171,9 @@ function injectStyle() {
   .hrr-checks { display:flex; flex-direction:column; gap:6px; }
   .hrr-check { display:flex; align-items:flex-start; gap:8px; font-size:.8rem; color:var(--vt-text-soft, #334155); line-height:1.35; }
   .hrr-check input { width:20px; height:20px; margin-top:1px; flex:0 0 auto; }
+  .hrr-hide-opt { display:flex; align-items:flex-start; gap:8px; margin-top:8px; font-size:.78rem; color:var(--vt-text-soft,#334155); line-height:1.35; cursor:pointer; }
+  .hrr-hide-opt input { width:20px; height:20px; margin-top:1px; flex:0 0 auto; }
+  .hrr-hide-opt--hidden { margin:0; }
   .hrr-mode-row { display:flex; gap:6px; flex-wrap:wrap; }
   .hrr-mode-btn { min-height:44px; flex:1 1 46%; padding:6px 8px; border-radius:8px; border:1px solid var(--vt-border-strong, #cbd5e1); background:var(--vt-surface, #fff); color:var(--vt-text, #0f172a); font:inherit; font-weight:600; cursor:pointer; }
   .hrr-mode-btn.is-active { background:var(--vt-primary-soft, #eff6ff); border-color:var(--vt-primary, #2563eb); }
@@ -237,6 +241,9 @@ const hrrColorTest = {
 
   _wiz: null,
   _ctx: null,
+  _correction: 'none',
+  _correctionSessionKey: null,
+  _boundSessionReset: null,
   _testStartedAt: 0,
   _plateStartedAt: 0,
   _timer: null,
@@ -258,6 +265,8 @@ const hrrColorTest = {
     injectStyle();
     try { window.universalInput?.suspend(); } catch (e) { /* ignore */ }
     this._teardownRuntimeListeners();
+    this._bindSessionReset();
+    this._syncSessionCorrection();
     if (!this._sessionActive) {
       this._phase = 'pretest';
       this._results = { OD: null, OS: null, OU: null };
@@ -285,7 +294,37 @@ const hrrColorTest = {
     try { this._wiz?.cleanup(); } catch (e) { /* ignore */ }
     this._wiz = null;
     this._unbindKeydown();
+    if (this._boundSessionReset) {
+      document.removeEventListener('exam:session-started', this._boundSessionReset);
+      this._boundSessionReset = null;
+    }
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
+  },
+
+  _bindSessionReset() {
+    if (this._boundSessionReset) return;
+    this._boundSessionReset = () => {
+      const changed = this._syncSessionCorrection();
+      if (!changed) return;
+      if (this._wiz) this._wiz.correction = this._correction;
+      if (this._phase === 'pretest') this._renderPretest();
+    };
+    document.addEventListener('exam:session-started', this._boundSessionReset);
+  },
+
+  /** Reset chọn kính khi sang ca/bệnh nhân khác; giữ nguyên trong cùng ca. */
+  _syncSessionCorrection() {
+    const key = getCurrentExamSessionKey();
+    if (this._correctionSessionKey === null) {
+      this._correctionSessionKey = key;
+      return false;
+    }
+    if (key !== this._correctionSessionKey) {
+      this._correctionSessionKey = key;
+      this._correction = 'none';
+      return true;
+    }
+    return false;
   },
 
   randomize() {
@@ -345,17 +384,21 @@ const hrrColorTest = {
         distancesCm: [40, 50, 75],
         defaultDistanceCm: 50,
         modes: ['direct', 'clinician'],
+        initialCorrection: this._correction,
+        onCorrectionChange: (value) => { this._correction = value; },
         docUrl: '/docs/hrr_color_vision.html',
         onStart: (ctx) => this._startSession(ctx),
       });
     } else {
       this._wiz.mount = document.getElementById('hrr-pretest-mount');
+      this._wiz.correction = this._correction;
     }
     this._wiz.render();
   },
 
   _startSession(ctx) {
     this._ctx = ctx;
+    if (ctx && ctx.correction_used) this._correction = ctx.correction_used;
     this._sessionActive = true;
     this._mode = ctx.mode === 'direct' ? 'direct' : 'clinician';
     this._distanceCm = Number(ctx.viewing_distance_cm) || 50;
