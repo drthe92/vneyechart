@@ -1510,8 +1510,9 @@
    ĐỢT 3 — BIÊN ĐỘ HỢP THỊ ĐỘNG (DYNAMIC VERGENCE) — Bước 3
    Khuôn B: stage quang học (2 lớp chữ anaglyph) + sidepanel điều khiển.
    Chỉ dùng token --vt-*; mọi nút chạm ≥ 44×44 px.
-   CSS này KHÔNG chạm màu anaglyph, cỡ thị tiêu (0,87 mm theo pxPerMm),
-   công thức prism→px, bước 1Δ, 3 mốc Nhòe/Vỡ/Phục hồi hay payload EMR.
+   CSS này KHÔNG chạm màu anaglyph, công thức prism→px, bước 1Δ, 3 mốc
+   Nhòe/Vỡ/Phục hồi hay payload EMR. Vật tiêu 20/45 tính trong JS theo
+   pxPerMm + khoảng cách đo (≈1,309 mm @ 0,4 m).
    ============================================================ */
 
 .dv-shell {
@@ -1556,7 +1557,8 @@
 /* Chừa dải 52 px trên cùng: #distance-indicator (fixed top-right) nằm gọn
    trong dải trống này, không bao giờ đè tiêu đề/giá trị lăng kính. */
 .dv-sidebar {
-  padding-top: 52px;
+  gap: 6px;
+  padding: 48px 12px 10px;
   text-align: left;
 }
 
@@ -1568,17 +1570,20 @@
   display: none !important;
 }
 
-.dv-head {
+.dv-sidebar .dv-head {
   display: flex;
   flex-direction: column;
-  gap: var(--vt-gap-xs, 6px);
-  padding-bottom: var(--vt-gap-sm, 8px);
+  gap: 3px;
+  padding: 0 0 5px;
+  background: transparent;
+  border-top: 0;
   border-bottom: 1px solid var(--vt-border, #e2e8f0);
 }
 
 .dv-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.95rem;
+  line-height: 1.15;
   font-weight: 700;
   color: var(--vt-text, #0f172a);
 }
@@ -1586,18 +1591,23 @@
 .dv-head__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--vt-gap-xs, 6px);
+  gap: 4px;
+}
+
+.dv-head__chips .vt-hud__chip {
+  gap: 4px;
+  font-size: 0.68rem;
 }
 
 .dv-metric {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
+  gap: 6px;
 }
 
 .dv-kicker {
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1606,7 +1616,7 @@
 
 /* Chỉ số chính của bài đo: đọc từ xa, không nhảy ngang khi đổi giá trị. */
 .dv-prism-value {
-  font-size: clamp(2rem, 5.5vw, 2.6rem);
+  font-size: clamp(1.55rem, 4.4vw, 2.05rem);
   font-weight: 800;
   line-height: 1;
   color: var(--vt-primary, #2563eb);
@@ -1616,7 +1626,7 @@
 /* Nhắc kính: đỏ = mắt phải, xanh = mắt trái (giữ đúng quy ước toàn app). */
 .dv-eyewear {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 800;
   color: var(--vt-text-soft, #475569);
 }
@@ -1626,8 +1636,8 @@
 
 .dv-instruction {
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
+  font-size: 0.72rem;
+  line-height: 1.35;
   color: var(--vt-text-soft, #475569);
 }
 
@@ -1647,13 +1657,13 @@
 .dv-results {
   display: flex;
   flex-direction: column;
-  gap: var(--vt-gap-sm, 8px);
+  gap: 4px;
 }
 
 /* Vạch màu trái giữ đúng ngữ nghĩa cũ: vàng Nhòe / đỏ Vỡ / xanh lá Gộp. */
 .dv-result {
   --dv-marker: var(--vt-text-muted, #64748b);
-  padding: var(--vt-gap-sm, 8px) var(--vt-gap-md, 12px);
+  padding: 4px 8px;
   background: var(--vt-surface-muted, #f8fafc);
   border: 1px solid var(--vt-border, #e2e8f0);
   border-left: 4px solid var(--dv-marker);
@@ -1676,13 +1686,15 @@
 }
 
 .dv-result__label {
-  font-size: 0.82rem;
+  font-size: 0.74rem;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--vt-text, #0f172a);
 }
 
 .dv-result__value {
-  font-size: 0.95rem;
+  font-size: 0.85rem;
+  line-height: 1.2;
   font-weight: 800;
   color: var(--vt-text, #0f172a);
   font-variant-numeric: tabular-nums;
@@ -1690,8 +1702,9 @@
 
 .dv-result__state {
   display: block;
-  margin-top: 2px;
-  font-size: 0.68rem;
+  margin-top: 0;
+  line-height: 1.2;
+  font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1702,22 +1715,23 @@
 .dv-result__state[data-tone="done"] { color: var(--vt-success-hover, #047857); }
 
 .dv-result__hint {
-  margin-top: 4px;
-  font-size: 0.68rem;
-  line-height: 1.4;
+  margin-top: 2px;
+  font-size: 0.64rem;
+  line-height: 1.3;
   color: var(--vt-text-muted, #64748b);
 }
 
 /* ---------- Điều khiển lăng kính ---------- */
 .dv-controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vt-gap-sm, 8px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 6px;
 }
 
 .dv-controls__title {
+  grid-column: 1 / -1;
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1725,8 +1739,18 @@
 }
 
 .dv-controls__row {
-  display: flex;
-  gap: var(--vt-gap-sm, 8px);
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.dv-controls__row > .vt-btn,
+.dv-controls > .vt-btn {
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  line-height: 1.15;
 }
 
 .dv-controls__row > .vt-btn {
@@ -1757,6 +1781,7 @@
 }
 
 .dv-btn--skip {
+  grid-column: 1 / -1;
   background: var(--vt-warning-bg, #fffbeb);
   border-color: var(--vt-warning-border, #f59e0b);
   color: var(--vt-warning-text, #92400e);
@@ -1767,11 +1792,55 @@
   display: none;
 }
 
-.dv-actions {
+.dv-session .vt-no-session-banner {
+  align-items: center;
+  padding: 5px 7px;
+  gap: 3px 6px;
+  font-size: 0.68rem;
+  line-height: 1.3;
+}
+
+.dv-session .vt-banner__text {
+  flex: 1 1 auto;
+}
+
+.dv-session .vt-btn {
+  padding: 4px 8px;
+  font-size: 0.7rem;
+}
+
+.dv-sidebar .dv-actions {
   display: flex;
   flex-direction: column;
-  gap: var(--vt-gap-sm, 8px);
-  margin-top: auto;
+  gap: 4px;
+  margin-top: 0;
+  padding: 0;
+  border-top: 0;
+  background: transparent;
+}
+
+.dv-actions .vt-hud-bottom__actions {
+  justify-content: flex-start;
+  gap: 4px 6px;
+}
+
+.dv-actions .vt-hud-bottom__actions > .vt-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  line-height: 1.15;
+}
+
+.dv-actions .vt-hud-bottom__foot {
+  justify-content: space-between;
+  gap: 2px 6px;
+}
+
+.dv-actions .vt-hud-bottom__hint {
+  font-size: 0.66rem;
+  line-height: 1.25;
+  text-align: left;
 }
 
 .dv-actions > .vt-btn {
@@ -1789,14 +1858,15 @@
 
 .dv-status {
   margin: 0;
-  min-height: 1.2em;
-  font-size: 0.78rem;
-  line-height: 1.45;
+  min-height: 0;
+  font-size: 0.68rem;
+  line-height: 1.3;
   color: var(--vt-text-muted, #64748b);
 }
 
 .dv-status[data-tone="warning"] {
-  padding: 6px 10px;
+  padding: 4px 6px;
+  font-size: 0.66rem;
   border: 1px solid var(--vt-warning-border, #f59e0b);
   border-radius: var(--vt-radius-sm, 6px);
   background: var(--vt-warning-bg, #fffbeb);
@@ -1806,8 +1876,8 @@
 
 .dv-kbd {
   margin: 0;
-  font-size: 0.72rem;
-  line-height: 1.5;
+  font-size: 0.64rem;
+  line-height: 1.35;
   color: var(--vt-text-muted, #64748b);
 }
 
@@ -1836,18 +1906,18 @@
     width: 200px;
     max-width: 200px;
     max-height: none;
-    padding: 52px 10px 10px;
+    padding: 48px 8px 8px;
     border-left: 1px solid var(--vt-border, #e2e8f0);
     border-top: 0;
   }
 
   .dv-sidebar .vt-btn {
-    padding: 8px 10px;
-    font-size: 0.8rem;
+    padding: 6px 8px;
+    font-size: 0.72rem;
   }
 
   .dv-controls__row {
-    flex-direction: column;
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1856,19 +1926,62 @@
     flex: 0 0 184px;
     width: 184px;
     max-width: 184px;
-    padding: 52px 8px 8px;
+    gap: 5px;
+    padding: 48px 8px 8px;
   }
 
   .dv-title {
-    font-size: 0.92rem;
+    font-size: 0.88rem;
+  }
+
+  .dv-head__chips .vt-hud__chip {
+    font-size: 0.62rem;
   }
 
   .dv-prism-value {
-    font-size: 1.9rem;
+    font-size: 1.55rem;
+  }
+
+  .dv-instruction {
+    font-size: 0.66rem;
+    line-height: 1.3;
+  }
+
+  .dv-result {
+    padding: 3px 6px;
+  }
+
+  .dv-result__label {
+    font-size: 0.7rem;
   }
 
   .dv-result__hint {
+    display: none;
+  }
+
+  .dv-session .vt-no-session-banner {
+    padding: 4px 6px;
+    font-size: 0.64rem;
+  }
+
+  .dv-session .vt-btn {
+    padding: 4px 6px;
     font-size: 0.66rem;
+  }
+
+  .dv-actions .vt-hud-bottom__actions > .vt-btn,
+  .dv-controls__row > .vt-btn,
+  .dv-controls > .vt-btn {
+    padding: 5px 6px;
+    font-size: 0.68rem;
+  }
+
+  .dv-actions .vt-hud-bottom__hint {
+    font-size: 0.62rem;
+  }
+
+  .dv-status {
+    font-size: 0.64rem;
   }
 
   .dv-kbd {

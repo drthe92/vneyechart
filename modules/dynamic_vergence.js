@@ -15,10 +15,12 @@
  *
  * Wave 3 / Bước 3 — vỏ giao diện theo ngôn ngữ thiết kế Đợt 0–2 (Khuôn B:
  * stage quang học + sidepanel điều khiển, nút ≥ 44×44 px, trạng thái nói
- * bằng chữ). BẤT BIẾN: màu anaglyph (window.__anaglyphColors), cỡ thị tiêu
- * 0,87 mm theo pxPerMm, công thức prism→px, bước 1Δ, 3 mốc Blur/Break/Recovery,
- * cự ly 0,4 m, payload `visionTestCompleted` (test_type / direction /
- * clinical_metrics) và giao thức Remote KHÔNG đổi.
+ * bằng chữ). BẤT BIẾN: màu anaglyph (window.__anaglyphColors), công thức
+ * prism→px, bước 1Δ, 3 mốc Blur/Break/Recovery, cự ly 0,4 m, payload
+ * `visionTestCompleted` (test_type / direction / clinical_metrics) và giao
+ * thức Remote KHÔNG đổi. Vật tiêu E/V/T: 20/45 tại khoảng cách đo
+ * (≈1,309 mm @ 0,4 m), scale theo pxPerMm + distanceM (user duyệt 18/12/2026;
+ * cũ 0,87 mm = 20/30).
  */
 
 import { getValidPxPerMm } from '../js/calibration.js';
@@ -60,12 +62,24 @@ const STEP_HINTS = {
   recovery: 'Gộp lại thành 1 hình (Vỏ não phục hồi trạng thái dung hợp).',
 };
 
-// Mục tiêu chuẩn Scheiman & Wick: 20/30 tại 40 cm ≈ 0,87 mm chiều cao chữ.
-const TARGET_HEIGHT_MM = 0.87;
-// Khoảng cách giữa các chữ tỉ lệ theo cỡ chữ (giữ bố cục cột dọc cũ).
-const TARGET_GAP_RATIO = 0.3;
 // Bài đo Nhìn Gần chuẩn 0,4 m (khớp nhóm NEAR trong main.js).
 const NEAR_DISTANCE_FALLBACK_M = 0.4;
+// Vật tiêu E/V/T: 20/45 tại khoảng cách đo (20/40 = 10', 20/50 = 12,5').
+// Chiều cao vật lý = 2 × D × tan(θ/2), quy đổi px theo pxPerMm hiệu chuẩn.
+// Tại 0,4 m: ≈ 1,309 mm (cũ 0,87 mm = 20/30).
+export const DV_TARGET_ARCMIN = 11.25;
+export function getDynamicVergenceTargetHeightMm(distanceM = NEAR_DISTANCE_FALLBACK_M) {
+  const d = Number(distanceM) > 0 ? Number(distanceM) : NEAR_DISTANCE_FALLBACK_M;
+  const rad = ((DV_TARGET_ARCMIN / 60) * Math.PI) / 180;
+  return 2 * d * 1000 * Math.tan(rad / 2);
+}
+export function getDynamicVergenceTargetFontPx(distanceM, pxPerMm) {
+  const ppm = Number(pxPerMm);
+  if (!(ppm > 0)) return 0;
+  return getDynamicVergenceTargetHeightMm(distanceM) * ppm;
+}
+// Khoảng cách giữa các chữ tỉ lệ theo cỡ chữ (giữ bố cục cột dọc cũ).
+const TARGET_GAP_RATIO = 0.3;
 // Bề rộng sidepanel ước lượng (px) — chỉ dùng làm dự phòng khi chưa đo được
 // bề rộng vùng vẽ thật (layout chưa sẵn sàng).
 const SIDEBAR_WIDTH_PX = 320;
@@ -117,6 +131,10 @@ const dynamicVergence = {
     return (cal && cal.distanceM > 0) ? cal.distanceM : NEAR_DISTANCE_FALLBACK_M;
   },
 
+  _getTargetFontPx() {
+    return getDynamicVergenceTargetFontPx(this._getDistanceM(), getValidPxPerMm());
+  },
+
   /**
    * Trần lăng kính theo bề rộng vùng vẽ thật (đo trực tiếp stage).
    * Đo trực tiếp thay vì trừ hằng số 320 px để panel hẹp trên màn 390 không
@@ -127,7 +145,7 @@ const dynamicVergence = {
     if (!pxPerMm) return 0;
 
     const distanceM = this._getDistanceM();
-    const fontSizePx = this._targetFontPx || (TARGET_HEIGHT_MM * pxPerMm);
+    const fontSizePx = this._targetFontPx || this._getTargetFontPx();
     const halfLetterPx = (fontSizePx * LETTER_WIDTH_RATIO) / 2;
 
     let drawWidth = 0;
@@ -177,7 +195,7 @@ const dynamicVergence = {
   _initDOM() {
     const distanceM = this._getDistanceM();
     const pxPerMm = getValidPxPerMm();
-    this._targetFontPx = TARGET_HEIGHT_MM * pxPerMm;
+    this._targetFontPx = getDynamicVergenceTargetFontPx(distanceM, pxPerMm);
 
     if (this._boundWarnKeydown) {
       document.removeEventListener('keydown', this._boundWarnKeydown);
@@ -198,7 +216,7 @@ const dynamicVergence = {
       <div id="dv-stage" class="vt-stage dv-stage" data-test="dv-stage">
         <div id="dv-layers-container" class="dv-layers"></div>
         <button type="button" id="dv-show-sidebar" class="vt-btn vt-btn--secondary dv-show-sidebar"
-          data-test="dv-show-sidebar">Hiện bảng điều khiển (H)</button>
+          data-test="dv-show-sidebar">Hiện bảng (H)</button>
       </div>
 
       <aside id="dv-sidebar" class="vt-sidepanel dv-sidebar"
@@ -227,15 +245,15 @@ const dynamicVergence = {
         </header>
 
         <p class="dv-instruction">
-          <strong>Quy trình:</strong> đo <strong>BI (phân kỳ) trước</strong> rồi mới BO.
-          Tăng/giảm từng <strong>1Δ</strong>, ghi lần lượt <strong>Nhòe → Vỡ → Phục hồi</strong>.
-          Bấm <kbd>H</kbd> để ẩn bảng điều khiển khi cần tách định thị ngoại vi.
+          <strong>Quy trình:</strong> đo <strong>BI</strong> (phân kỳ) trước rồi <strong>BO</strong>.
+          Tăng/giảm <strong>1Δ</strong>, ghi <strong>Nhòe → Vỡ → Phục hồi</strong>.
+          Bấm <kbd>H</kbd> ẩn bảng khi cần tách định thị ngoại vi.
         </p>
 
         <section class="dv-results" aria-label="Kết quả 3 mốc đo">
           <div class="dv-result dv-result--blur" data-test="dv-result-blur">
             <div class="dv-result__row">
-              <span class="dv-result__label">Điểm Mờ (Blur)</span>
+              <span class="dv-result__label">Nhòe (Blur)</span>
               <span id="dv-res-blur" class="dv-result__value">--</span>
             </div>
             <span class="dv-result__state" id="dv-state-blur">Chưa ghi</span>
@@ -244,7 +262,7 @@ const dynamicVergence = {
 
           <div class="dv-result dv-result--break" data-test="dv-result-break">
             <div class="dv-result__row">
-              <span class="dv-result__label">Điểm Vỡ (Break)</span>
+              <span class="dv-result__label">Vỡ (Break)</span>
               <span id="dv-res-break" class="dv-result__value">--</span>
             </div>
             <span class="dv-result__state" id="dv-state-break">Chưa ghi</span>
@@ -253,7 +271,7 @@ const dynamicVergence = {
 
           <div class="dv-result dv-result--recovery" data-test="dv-result-recovery">
             <div class="dv-result__row">
-              <span class="dv-result__label">Phục Hồi (Recovery)</span>
+              <span class="dv-result__label">Phục hồi (Recovery)</span>
               <span id="dv-res-recovery" class="dv-result__value">--</span>
             </div>
             <span class="dv-result__state" id="dv-state-recovery">Chưa ghi</span>
@@ -269,17 +287,18 @@ const dynamicVergence = {
           </div>
           <button type="button" id="btn-toggle-dir" class="vt-btn vt-btn--secondary dv-btn--toggle"
             aria-pressed="false" title="Space — đổi chiều lăng kính (xóa 3 mốc đang đo)">
-            <span id="dv-dir-label">[Space] Đổi: Đáy Trong (BI)</span>
+            <span id="dv-dir-label">Đổi: Đáy Trong (BI)</span>
           </button>
           <button type="button" id="btn-record-step" class="vt-btn vt-btn--primary dv-btn--record">
-            <span id="dv-record-label">[Enter] Ghi nhận: Điểm Mờ</span>
+            <span id="dv-record-label">Ghi nhận: Nhòe</span>
           </button>
           <button type="button" id="dv-skip-blur-btn" class="vt-btn vt-btn--secondary dv-btn--skip"
-            title="Phím X">[X] Không có Nhòe</button>
+            title="Phím X">[X] Không Nhòe</button>
         </div>
 
         <div class="dv-session">
           ${renderNoSessionBanner({
+            message: '⚠️ Chưa mở phiên khám.',
             bannerId: 'dv-no-session',
             startButtonId: 'dv-start-exam-btn',
             startButtonTestId: 'dv-start-exam-btn',
@@ -294,13 +313,13 @@ const dynamicVergence = {
               <span data-vt-save-label>${SAVE_LABEL}</span>
             </button>
             <button type="button" id="dv-reset-btn" class="vt-btn vt-btn--secondary"
-              data-test="dv-reset-btn">↻ Làm lại từ đầu</button>
+              data-test="dv-reset-btn">↻ Làm lại</button>
             <button type="button" id="dv-toggle-sidebar" class="vt-btn vt-btn--ghost dv-btn--sidebar-toggle">
-              Ẩn bảng điều khiển (H)
+              Ẩn bảng (H)
             </button>
           </div>
           <div class="vt-hud-bottom__foot">
-            <p class="vt-hud-bottom__hint">Enter ghi mốc · S lưu kết quả</p>
+            <p class="vt-hud-bottom__hint">Enter ghi · S lưu</p>
             ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'dv-doc-link' })}
           </div>
         </div>
@@ -308,8 +327,8 @@ const dynamicVergence = {
         <p id="dv-status" class="dv-status" role="status" data-test="dv-status"></p>
 
         <p class="dv-kbd">
-          <kbd>←</kbd> <kbd>→</kbd> hoặc lăn chuột: ±1Δ · <kbd>Space</kbd> đổi BI/BO ·
-          <kbd>Enter</kbd> ghi mốc · <kbd>X</kbd> không nhòe · <kbd>H</kbd> ẩn/hiện bảng
+          <kbd>←</kbd> <kbd>→</kbd>/cuộn: ±1Δ · <kbd>Space</kbd>: BI/BO ·
+          <kbd>Enter</kbd>: ghi · <kbd>X</kbd>: không nhòe · <kbd>H</kbd>: ẩn/hiện bảng
         </p>
       </aside>
     `;
@@ -419,7 +438,7 @@ const dynamicVergence = {
       : '';
 
     return {
-      text: `Bước ${this._stepIndex + 1}/${total} · Đang đo ${step.label} · hướng ${dirText}${capNote}`,
+      text: `Bước ${this._stepIndex + 1}/${total} · ${step.label} · ${dirText}${capNote}`,
       tone: this._atCap ? 'warning' : null,
     };
   },
@@ -443,8 +462,8 @@ const dynamicVergence = {
     }
     if (dirLabel) {
       dirLabel.textContent = this._direction === 'BO'
-        ? '[Space] Đổi: Đáy Ngoài (BO)'
-        : '[Space] Đổi: Đáy Trong (BI)';
+        ? 'Đổi: Đáy Ngoài (BO)'
+        : 'Đổi: Đáy Trong (BI)';
     }
 
     // Giá trị 3 mốc + trạng thái từng mốc (chữ, không chỉ màu).
@@ -478,10 +497,10 @@ const dynamicVergence = {
 
     // Nhãn nút Ghi nhận theo bước hiện tại.
     if (recordLabel) {
-      if (this._stepIndex === 0) recordLabel.textContent = '[Enter] Ghi nhận: Điểm Mờ';
-      else if (this._stepIndex === 1) recordLabel.textContent = '[Enter] Ghi nhận: Điểm Vỡ';
-      else if (this._stepIndex === 2) recordLabel.textContent = '[Enter] Ghi nhận: Phục Hồi';
-      else recordLabel.textContent = 'Đã hoàn tất đo lường';
+      if (this._stepIndex === 0) recordLabel.textContent = 'Ghi nhận: Nhòe';
+      else if (this._stepIndex === 1) recordLabel.textContent = 'Ghi nhận: Vỡ';
+      else if (this._stepIndex === 2) recordLabel.textContent = 'Ghi nhận: Phục hồi';
+      else recordLabel.textContent = 'Đã hoàn tất';
     }
     if (recordBtn) {
       const complete = this._stepIndex >= RECORD_STEPS.length;

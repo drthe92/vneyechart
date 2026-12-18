@@ -1412,23 +1412,32 @@ function readSwExpectations() {
         menuGroup: document.querySelector('[data-test="dynamic-vergence"]')?.dataset.group,
         sidebarClass: sidebar ? sidebar.className : '',
         sidebarInlineBackground: sidebar ? sidebar.style.background : 'inline-ok',
+        sidebarScrollH: sidebar ? sidebar.scrollHeight : 0,
+        sidebarClientH: sidebar ? sidebar.clientHeight : 0,
         markers: [marker('[data-test="dv-result-blur"]'), marker('[data-test="dv-result-break"]'), marker('[data-test="dv-result-recovery"]')],
         blurHint: (document.querySelector('[data-test="dv-result-blur"] .dv-result__hint')?.textContent || '').trim(),
         eyewear: (document.querySelector('.dv-eyewear')?.textContent || '').trim(),
       };
     });
-    const dvExpectedFont = 0.87 * dvNear.pxPerMm;
+    const dvExpectedHeightMm = 2 * 0.4 * 1000 * Math.tan((((11.25 / 60) * Math.PI) / 180) / 2);
+    const dvExpectedFont = dvExpectedHeightMm * dvNear.pxPerMm;
     check('Dynamic vergence: mở bài mặc định đo BI (nút + HUD đúng BI trước BO)',
       dvNear.rendered && dvNear.direction === 'BI' && /Đáy Trong \(BI\)/.test(dvNear.toggleText),
       `direction=${dvNear.direction}, toggle="${dvNear.toggleText}"`);
-    check('Dynamic vergence: cỡ mục tiêu 20/30 = 0,87mm theo pxPerMm (không còn 100px hardcode)',
+    check('Dynamic vergence: cỡ mục tiêu 20/45 ≈1,31mm theo pxPerMm+0,4m (trong 20/40–20/50, tăng từ 0,87mm)',
       Number.isFinite(dvNear.redFont) && Number.isFinite(dvNear.cyanFont) &&
       Math.abs(dvNear.redFont - dvExpectedFont) < 0.01 &&
       Math.abs(dvNear.cyanFont - dvExpectedFont) < 0.01 &&
-      Math.abs(dvNear.redFont / dvNear.pxPerMm - 0.87) < 0.005 &&
+      Math.abs(dvNear.redFont / dvNear.pxPerMm - dvExpectedHeightMm) < 0.005 &&
+      dvNear.redFont / dvNear.pxPerMm > 0.87 &&
+      dvNear.redFont / dvNear.pxPerMm > 1.16 &&
+      dvNear.redFont / dvNear.pxPerMm < 1.46 &&
       Math.abs(dvNear.redGap - dvExpectedFont * 0.3) < 0.02 &&
       dvNear.redFont < 10,
       `font=${dvNear.redFont}px/${dvNear.cyanFont}px (expected ${dvExpectedFont.toFixed(3)}px @ ${dvNear.pxPerMm}px/mm), gap=${dvNear.redGap}px, heightMm=${(dvNear.redFont / dvNear.pxPerMm).toFixed(3)}`);
+    check('Dynamic vergence: sidebar gọn không cuộn ở desktop 1600×900',
+      dvNear.sidebarScrollH <= dvNear.sidebarClientH + 1,
+      `scrollH=${dvNear.sidebarScrollH} <= clientH=${dvNear.sidebarClientH}`);
     check('Dynamic vergence: menu item nằm trong nhóm binocular (không còn pediatric)',
       dvNear.menuGroup === 'binocular',
       `group=${dvNear.menuGroup}`);
@@ -1504,7 +1513,12 @@ function readSwExpectations() {
     await page.waitForTimeout(500);
     const dvMax1920 = await page.evaluate(() => {
       const mod = window.__getTestModule('dynamic-vergence');
-      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+      const sidebar = document.getElementById('dv-sidebar');
+      return {
+        max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth,
+        sidebarScrollH: sidebar ? sidebar.scrollHeight : 0,
+        sidebarClientH: sidebar ? sidebar.clientHeight : 0,
+      };
     });
     await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-1920.png') });
     const dvMax1920Hidden = await page.evaluate(() => {
@@ -1523,7 +1537,12 @@ function readSwExpectations() {
     await page.waitForTimeout(500);
     const dvMax390 = await page.evaluate(() => {
       const mod = window.__getTestModule('dynamic-vergence');
-      return { max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth };
+      const sidebar = document.getElementById('dv-sidebar');
+      return {
+        max: mod._calcMaxPrism(), width: mod._layersContainer.clientWidth,
+        sidebarScrollH: sidebar ? sidebar.scrollHeight : 0,
+        sidebarClientH: sidebar ? sidebar.clientHeight : 0,
+      };
     });
     await page.screenshot({ path: path.join(ARTIFACTS, 'dynamic-vergence-sidebar-390.png') });
     const dvCap390 = await page.evaluate(() => {
@@ -1560,6 +1579,11 @@ function readSwExpectations() {
       dvMax390HiddenMetrics.max > dvMax390.max,
       `1920: ${dvMax1920.max}Δ (${dvMax1920.width}px) → ẩn ${dvMax1920HiddenMetrics.max}Δ (${dvMax1920HiddenMetrics.width}px); ` +
       `390: ${dvMax390.max}Δ (${dvMax390.width}px) → ẩn ${dvMax390HiddenMetrics.max}Δ (${dvMax390HiddenMetrics.width}px)`);
+    check('Dynamic vergence: sidebar gọn không cuộn ở 1920×1080 và 390×844',
+      dvMax1920.sidebarScrollH <= dvMax1920.sidebarClientH + 1 &&
+      dvMax390.sidebarScrollH <= dvMax390.sidebarClientH + 1,
+      `1920: scrollH=${dvMax1920.sidebarScrollH}/clientH=${dvMax1920.sidebarClientH}; ` +
+      `390: scrollH=${dvMax390.sidebarScrollH}/clientH=${dvMax390.sidebarClientH}`);
     check('Dynamic vergence: chạm trần màn hình → HUD và kết quả ghi "> XΔ"',
       dvCap390.max > 0 && /^> \d+Δ$/.test(dvCap390.hud) &&
       String(dvCap390.recorded) === dvCap390.hud && dvCap390.hudBlur === dvCap390.hud,
