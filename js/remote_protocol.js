@@ -1,33 +1,42 @@
 /**
- * remote_protocol.js — Hằng số, schema và tiện ích cho Remote v2.1.x.
+ * remote_protocol.js — Hằng số, schema và tiện ích cho Remote v3 (kiosk cố định).
  *
  * Nguyên tắc bảo mật:
- *  - roomId / pairSecret sinh bằng crypto.getRandomValues() (Base32, bỏ I/O/0/1).
- *  - pairSecret CHỈ nằm trong URL fragment (#r=...&k=...) — không dùng query `?`.
- *  - Mirror TUYỆT ĐỐI không chứa PHI (tên, SĐT, năm sinh, patientId). sanitizeMirror()
- *    chặn thêm một lớp trước khi ghi Firestore.
+ *  - kioskId / hostMasterKey / pairSecret sinh bằng crypto.getRandomValues()
+ *    (Base32, bỏ I/O/0/1). pairSecret CHỈ nằm trong URL fragment (#kiosk=...&k=...)
+ *    — không dùng query `?`.
+ *  - channelId = SHA-256("vt-ch-v3:" + kioskId + ":" + pairSecret) (128 bit).
+ *    hostProof = SHA-256("vt-owner-v3:" + kioskId + ":" + hostMasterKey) (128 bit).
+ *  - Mirror TUYỆT ĐỐI không chứa PHI (tên, SĐT, năm sinh, patientId).
+ *    sanitizeMirror() lọc PHI cả cấp lồng nhau + giới hạn 4KB.
+ *  - Giữ transport room cũ (RemoteRooms) tương thích 1 bản phát hành trong lúc
+ *    chuyển đợt; transport kiosk v3 là API chính.
  */
 
 // ================================================================
-//  Lệnh (whitelist khớp firestore.rules)
+//  Lệnh (whitelist 17 lệnh — đồng bộ firestore.rules, lan-relay.py)
 // ================================================================
 export const REMOTE_COMMANDS = Object.freeze({
+  SELECT_TEST: 'SELECT_TEST',
   NEXT: 'NEXT',
   PREV: 'PREV',
   SHUFFLE: 'SHUFFLE',
   BACK: 'BACK',
-  SCORE_SET: 'SCORE_SET',
-  LETTER_TOGGLE: 'LETTER_TOGGLE',
   SET_EYE: 'SET_EYE',
   SET_LENS: 'SET_LENS',
   // Bảng thị lực hợp nhất (Xa/Gần): chuyển vòng bộ ký tự, cùng thứ tự phím O.
   SET_OPTOTYPE: 'SET_OPTOTYPE',
+  SCORE_SET: 'SCORE_SET',
+  LETTER_TOGGLE: 'LETTER_TOGGLE',
   SAVE: 'SAVE',
+  // Generic View: tên hành động + giá trị; D-Pad 4 hướng + OK.
+  ACTION: 'ACTION',
+  DPAD: 'DPAD',
   // M1 (v2.1.1): chỉ 3 lệnh giám sát/điều khiển, KHÔNG kéo paddle 60fps.
   PAUSE: 'PAUSE',
   MUTE: 'MUTE',
   STOP_AND_SAVE: 'STOP_AND_SAVE',
-  // Điện thoại tự ngắt → Host đóng room (không cần quyền update cho remote).
+  // Điện thoại tự ngắt → Host đóng phiên (không cần quyền update cho remote).
   DISCONNECT: 'DISCONNECT',
 });
 
@@ -51,7 +60,7 @@ export const COMMAND_MAX_AGE_MS = 15 * 1000;
 export const JOIN_REQUEST_TTL_MS = QR_WAITING_TTL_MS;
 // Tự đóng room khi paired nhưng 2 giờ không có lệnh nào (SPEC §3).
 export const ROOM_IDLE_MS = 2 * 60 * 60 * 1000;
-export const MIRROR_MAX_BYTES = 2048;
+export const MIRROR_MAX_BYTES = 4096;
 
 export const ROOM_STATUS = Object.freeze({
   WAITING: 'waiting',
@@ -120,34 +129,172 @@ export function randomBase32(length) {
   return out;
 }
 
-/** roomId 8 ký tự (40 bit). */
+/** roomId 8 ký tự (40 bit) — tương thích RemoteRooms cũ. */
 export function generateRoomId() {
   return randomBase32(8);
 }
 
-/** pairSecret 16 ký tự (80 bit). */
+/** pairSecret 16 ký tự (80 bit) — tương thích RemoteRooms cũ. */
 export function generatePairSecret() {
   return randomBase32(16);
+}
+
+/** kioskId 10 ký tự Base32 (50 bit). */
+export function generateKioskId() {
+  return randomBase32(10);
+}
+
+/** hostMasterKey 24 ký tự Base32 (120 bit) — CHỈ lưu trên Kiosk. */
+export function generateHostMasterKey() {
+  return randomBase32(24);
+}
+
+/** pairSecret 24 ký tự Base32 (120 bit) — chỉ nằm trong URL fragment #. */
+export function generateKioskSecret() {
+  return randomBase32(24);
+}
+
+// ================================================================
+//  SHA-256 thuần JS (chạy giống nhau trên HTTPS lẫn HTTP LAN — không cần crypto.subtle)
+// ================================================================
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function rotr32(x, n) {
+  return (x >>> n) | (x << (32 - n));
+}
+
+/** UTF-8 bytes thuần JS (không phụ thuộc TextEncoder). */
+function utf8Bytes(input) {
+  if (input instanceof Uint8Array) return input;
+  const str = String(input == null ? '' : input);
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code < 0x80) {
+      out.push(code);
+    } else if (code < 0x800) {
+      out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length &&
+               (str.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      const next = str.charCodeAt(++i);
+      code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+      out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+  }
+  return new Uint8Array(out);
+}
+
+/** SHA-256 hex lowercase cho chuỗi UTF-8 hoặc Uint8Array. */
+export function sha256Hex(input) {
+  const msg = utf8Bytes(input);
+  const bitLen = msg.length * 8;
+  const paddedLen = (msg.length + 1 + 8 + 63) & ~63;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(msg);
+  padded[msg.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000));
+  view.setUint32(paddedLen - 4, bitLen >>> 0);
+
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const w = new Uint32Array(64);
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      w[i] = ((padded[j] << 24) | (padded[j + 1] << 16) | (padded[j + 2] << 8) | padded[j + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3];
+    let e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  let hex = '';
+  for (let i = 0; i < 8; i++) hex += H[i].toString(16).padStart(8, '0');
+  return hex;
+}
+
+/** channelId 32 hex (128-bit) từ kioskId + pairSecret. */
+export function deriveChannelId(kioskId, pairSecret) {
+  return sha256Hex(`vt-ch-v3:${kioskId}:${pairSecret}`).slice(0, 32);
+}
+
+/** hostProof 32 hex (128-bit) từ kioskId + hostMasterKey (chỉ Host giữ). */
+export function deriveHostProof(kioskId, hostMasterKey) {
+  return sha256Hex(`vt-owner-v3:${kioskId}:${hostMasterKey}`).slice(0, 32);
 }
 
 // ================================================================
 //  URL fragment
 // ================================================================
-/** Tạo URL remote: chỉ fragment, không query (secret không lọt Referer/log). */
+/** Tạo URL remote cũ (room fragment #r=...&k=...) — tương thích 1 bản. */
 export function buildRemoteUrl(origin, roomId, secret) {
   const base = String(origin || '').replace(/\/+$/, '');
   return `${base}/remote.html#r=${encodeURIComponent(roomId)}&k=${encodeURIComponent(secret)}`;
 }
 
-/** Đọc #r=...&k=... (chấp nhận cả hash không có dấu ?). */
+/** Link cố định Firestore/WAN: https://app.matcauvong.com/remote.html#kiosk=...&k=... */
+export function buildKioskRemoteUrl(origin, kioskId, secret) {
+  const base = String(origin || '').replace(/\/+$/, '');
+  return `${base}/remote.html#kiosk=${encodeURIComponent(kioskId)}&k=${encodeURIComponent(secret)}`;
+}
+
+/** URL trang remote LAN do relay phục vụ; secret nằm trong fragment. */
+export function buildKioskLanRemoteUrl(baseUrl, kioskId, secret) {
+  const base = String(baseUrl || '').replace(/\/+$/, '');
+  return `${base}${LAN_RELAY_PAGE}#kiosk=${encodeURIComponent(kioskId)}&k=${encodeURIComponent(secret)}`;
+}
+
+/**
+ * Đọc fragment: ưu tiên #kiosk=...&k=..., giữ tương thích alias #r=...&k=...
+ * Trả { kioskId, roomId, secret, isKiosk } (roomId = kioskId cho code cũ).
+ */
 export function parseRemoteHash(hash) {
   const raw = String(hash || '').replace(/^#/, '');
   if (!raw) return null;
   const params = new URLSearchParams(raw);
-  const roomId = (params.get('r') || '').trim();
+  const kioskId = (params.get('kiosk') || '').trim();
+  const legacyId = (params.get('r') || '').trim();
   const secret = (params.get('k') || '').trim();
-  if (!roomId) return null;
-  return { roomId, secret };
+  const id = kioskId || legacyId;
+  if (!id) return null;
+  return {
+    kioskId: kioskId || null,
+    roomId: id,
+    secret,
+    isKiosk: !!kioskId,
+  };
 }
 
 // ================================================================
@@ -174,36 +321,102 @@ export function isExpired(expiresAt, now = Date.now()) {
 const PHI_KEYS = new Set([
   'patientid', 'patientname', 'patientyob', 'phone', 'yob', 'name', 'birthyear',
   'dob', 'address', 'email', 'sessionid', 'examid',
+  'ngaysinh', 'diachi', 'hoten', 'sdt', 'dienthoai', 'cccd', 'cmnd', 'bhyt', 'mrn',
 ]);
 
+/** Các trường cốt lõi giữ lại khi mirror vượt 4KB (theo thứ tự ưu tiên). */
+const MIRROR_FALLBACK_FIELDS = Object.freeze([
+  'view', 'workspace', 'testId', 'label', 'hasExamSession', 'updatedAt',
+  'phase', 'summary', 'eye', 'eyes', 'lens',
+  'metrics', 'nav', 'shuffle', 'dpad', 'choices', 'actions', 'save', 'note',
+  'rowIndex', 'rowTotal', 'rowLogmar', 'letters', 'wrongIndices', 'correctCount',
+  'totalShown', 'totalCorrect', 'provisionalLogmar', 'provisionalDecimal',
+  'stopReached', 'saved', 'insufficientRow', 'demo', 'loadError',
+  'vaGroup', 'vaGroupLabel', 'optotype', 'optotypeLabel', 'layout', 'layoutLabel',
+  'levelIndex', 'levelTotal',
+  'level', 'weakEye', 'score', 'targetScore', 'hits', 'misses', 'completionRate',
+  'healthyContrastPct', 'dropsSpawned', 'maxDrops', 'elapsedSec', 'maxDurationSec',
+  'paused', 'countdownActive', 'muted', 'gameOver',
+]);
+
+function byteLength(text) {
+  return utf8Bytes(text).length;
+}
+
+function sanitizeValue(value, contextKey, seen) {
+  if (value === null) return null;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return value;
+  if (t === 'number') return Number.isFinite(value) ? value : null;
+  if (t !== 'object') return undefined;
+  if (seen.has(value)) return undefined;
+  seen.add(value);
+  let out;
+  if (Array.isArray(value)) {
+    out = [];
+    for (const item of value) {
+      const clean = sanitizeValue(item, contextKey, seen);
+      if (clean !== undefined) out.push(clean);
+    }
+  } else {
+    out = {};
+    for (const [key, item] of Object.entries(value)) {
+      const lk = String(key).toLowerCase();
+      if (PHI_KEYS.has(lk)) {
+        // Generic actions dùng trường "name" làm tên hành động — không phải PHI.
+        if (!(lk === 'name' && contextKey === 'actions')) continue;
+      }
+      const clean = sanitizeValue(item, lk, seen);
+      if (clean !== undefined) out[key] = clean;
+    }
+  }
+  seen.delete(value);
+  return out;
+}
+
+function jsonByteLength(obj) {
+  return byteLength(JSON.stringify(obj));
+}
+
 /**
- * Bỏ mọi khoá PHI (nếu lỡ bị ghép vào) + cắt payload > 2KB.
+ * Lọc sạch mọi khoá PHI (kể cả lồng trong mảng/object) + giới hạn 4096 byte.
  * Không ném lỗi để không chặn luồng khám.
  */
 export function sanitizeMirror(state) {
-  const clean = {};
-  if (!state || typeof state !== 'object') return clean;
-  for (const [key, value] of Object.entries(state)) {
-    if (PHI_KEYS.has(String(key).toLowerCase())) continue;
-    if (value === undefined) continue;
-    clean[key] = value;
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return {};
+  const clean = sanitizeValue(state, '', new Set());
+  if (!clean || typeof clean !== 'object' || Array.isArray(clean)) return {};
+  let size = Infinity;
+  try { size = jsonByteLength(clean); } catch (e) { size = Infinity; }
+  if (size <= MIRROR_MAX_BYTES) return clean;
+
+  // Quá lớn: giữ các trường cốt lõi (ETDRS/VA/M1/generic), cắt chuỗi nếu cần.
+  const fallback = {};
+  for (const key of MIRROR_FALLBACK_FIELDS) {
+    if (clean[key] === undefined) continue;
+    const candidate = { ...fallback, [key]: clean[key] };
+    let candSize = Infinity;
+    try { candSize = jsonByteLength(candidate); } catch (e) { candSize = Infinity; }
+    if (candSize <= MIRROR_MAX_BYTES) {
+      fallback[key] = clean[key];
+      continue;
+    }
+    if (typeof clean[key] === 'string') {
+      let lo = 0;
+      let hi = Math.min(clean[key].length, MIRROR_MAX_BYTES);
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        let fits = false;
+        try { fits = jsonByteLength({ ...fallback, [key]: clean[key].slice(0, mid) }) <= MIRROR_MAX_BYTES; }
+        catch (e) { fits = false; }
+        if (fits) lo = mid; else hi = mid - 1;
+      }
+      if (lo > 0) fallback[key] = clean[key].slice(0, lo);
+    }
   }
   try {
-    if (JSON.stringify(clean).length <= MIRROR_MAX_BYTES) return clean;
-  } catch (e) { /* vòng lặp/không serialize được */ }
-  // Quá lớn: chỉ giữ các trường cốt lõi của ETDRS/M1.
-  const fallback = {};
-  for (const key of ['workspace', 'testId', 'label', 'hasExamSession', 'updatedAt',
-    'rowIndex', 'rowTotal', 'rowLogmar', 'letters', 'wrongIndices', 'correctCount',
-    'totalShown', 'totalCorrect', 'provisionalLogmar', 'provisionalDecimal', 'eye',
-    'lens', 'stopReached', 'saved', 'insufficientRow', 'demo', 'loadError',
-    'vaGroup', 'vaGroupLabel', 'optotype', 'optotypeLabel', 'layout', 'layoutLabel',
-    'levelIndex', 'levelTotal',
-    'level', 'weakEye', 'score', 'targetScore', 'hits', 'misses', 'completionRate',
-    'healthyContrastPct', 'dropsSpawned', 'maxDrops', 'elapsedSec', 'maxDurationSec',
-    'paused', 'countdownActive', 'muted', 'gameOver']) {
-    if (clean[key] !== undefined) fallback[key] = clean[key];
-  }
+    if (jsonByteLength(fallback) > MIRROR_MAX_BYTES) return {};
+  } catch (e) { return {}; }
   return fallback;
 }
 
@@ -252,19 +465,19 @@ export function lanRelayPort() {
   return LAN_RELAY_PORT;
 }
 
-/** URL trang remote do relay phục vụ; secret nằm trong fragment. */
+/** URL trang remote LAN cũ (#r=...&k=...) — tương thích 1 bản. */
 export function buildLanRemoteUrl(baseUrl, roomId, secret) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
   return `${base}${LAN_RELAY_PAGE}#r=${encodeURIComponent(roomId)}&k=${encodeURIComponent(secret)}`;
 }
 
 /**
- * Transport WebSocket LAN — cùng interface với createFirestoreTransport():
- *  timestamp, serverTimestamp, getUid, setRoom, updateRoom, probeRoom,
- *  onRoom, onJoinRequests, createJoinRequest, deleteJoinRequest,
- *  clearJoinRequests, onCommands, addCommand, deleteCommand, clearCommands.
+ * Transport WebSocket LAN — API v3 kiosk (và giữ API room cũ 1 bản):
+ *  timestamp, serverTimestamp, getUid,
+ *  registerKiosk, updateKiosk, setChannel, updateChannel, probeChannel,
+ *  onChannel, onCommands, addCommand, deleteCommand, clearCommands;
+ *  legacy: setRoom, updateRoom, probeRoom, onRoom, onJoinRequests, ...
  *
- * Giao thức ứng dụng KHÔNG đổi: cùng room/mirror/commands + whitelist lệnh.
  * Relay chỉ chuyển tiếp (không lưu PHI, không log nội dung).
  *
  * @param {{host?:string, port?:number, secure?:boolean, path?:string,
@@ -293,11 +506,24 @@ export function createLanWebSocketTransport(opts = {}) {
   let rpcSeq = 0;
   let roomId = null;
   let lanUrls = [];
+  let hostKiosk = null;               // { kioskId, data } — để re-sync khi reconnect
+  const hostChannels = new Map();     // channelId -> data
   const pending = new Map();
   const roomHandlers = new Map();     // roomId -> { cb, onError }
   const joinHandlers = new Map();     // roomId -> { cb, onError }
-  const cmdHandlers = new Map();      // roomId -> { cb, onError }
+  const cmdHandlers = new Map();      // roomId -> { cb, onError } (legacy)
+  const channelHandlers = new Map();  // `${kioskId}/${channelId}` -> { cb, onError }
+  const kioskCmdHandlers = new Map(); // `${kioskId}/${channelId}` -> { cb, onError }
   const stateListeners = new Set();
+
+  function keyOf(kioskId, channelId) {
+    return `${kioskId}/${channelId}`;
+  }
+
+  function splitKey(key) {
+    const i = key.indexOf('/');
+    return [key.slice(0, i), key.slice(i + 1)];
+  }
 
   function lanError(code, message) {
     const err = new Error(message || code);
@@ -359,6 +585,30 @@ export function createLanWebSocketTransport(opts = {}) {
       return;
     }
 
+    // ---- Kiosk v3 ----
+    if (msg.t === 'channel:state' && msg.kioskId && msg.channelId) {
+      callHandler(channelHandlers, keyOf(msg.kioskId, msg.channelId), 'ok', msg.channel || null);
+      return;
+    }
+    if (msg.t === 'channel:waiting_host' && msg.kioskId) {
+      if (msg.channelId) {
+        callHandler(channelHandlers, keyOf(msg.kioskId, msg.channelId), 'ok',
+          { waitingHost: true, kioskId: msg.kioskId, channelId: msg.channelId });
+      }
+      return;
+    }
+    if (msg.t === 'permission-denied' && msg.kioskId && msg.channelId) {
+      callHandler(channelHandlers, keyOf(msg.kioskId, msg.channelId), 'error',
+        lanError('permission-denied', msg.message || 'PERMISSION_DENIED'));
+      return;
+    }
+    if (msg.t === 'commands:list' && msg.kioskId && msg.channelId) {
+      callHandler(kioskCmdHandlers, keyOf(msg.kioskId, msg.channelId), 'ok',
+        Array.isArray(msg.commands) ? msg.commands : []);
+      return;
+    }
+
+    // ---- Legacy room (giữ 1 bản) ----
     if (msg.t === 'room:state' && msg.roomId) {
       callHandler(roomHandlers, msg.roomId, 'ok', msg.room || null);
       return;
@@ -372,18 +622,57 @@ export function createLanWebSocketTransport(opts = {}) {
     }
   }
 
+  function resubscribeV3() {
+    const tasks = [];
+    if (config.role === 'host' && hostKiosk) {
+      tasks.push(
+        rpc('kiosk:register', { kioskId: hostKiosk.kioskId, data: hostKiosk.data })
+          .then(() => Promise.all(Array.from(hostChannels.entries()).map(([channelId, data]) =>
+            rpc('channel:set', { kioskId: hostKiosk.kioskId, channelId, data }).catch(() => {}))))
+          .catch(() => {})
+      );
+    }
+    return Promise.all(tasks).then(() => {
+      channelHandlers.forEach((entry, key) => {
+        const [kioskId, channelId] = splitKey(key);
+        rpc('channel:subscribe', { kioskId, channelId }).then((result) => {
+          if (channelHandlers.get(key) !== entry) return;
+          if (result && result.t === 'channel:waiting_host') {
+            entry.cb({ waitingHost: true, kioskId, channelId });
+          } else {
+            entry.cb(result && result.channel !== undefined ? result.channel : (result || null));
+          }
+        }).catch((error) => {
+          if (channelHandlers.get(key) === entry && typeof entry.onError === 'function') entry.onError(error);
+        });
+      });
+      kioskCmdHandlers.forEach((entry, key) => {
+        const [kioskId, channelId] = splitKey(key);
+        rpc('cmd:subscribe', { kioskId, channelId }).then((result) => {
+          if (kioskCmdHandlers.get(key) !== entry) return;
+          entry.cb(Array.isArray(result) ? result
+            : (result && Array.isArray(result.commands) ? result.commands : []));
+        }).catch((error) => {
+          if (kioskCmdHandlers.get(key) === entry && typeof entry.onError === 'function') entry.onError(error);
+        });
+      });
+    }).catch(() => {});
+  }
+
   function resubscribe() {
-    if (!roomId) return;
-    try {
-      if (config.role === 'host') {
-        sendRaw({ t: 'host:resume', roomId });
-      } else {
-        sendRaw({ t: 'phone:resume', roomId });
-      }
-      if (roomHandlers.has(roomId)) sendRaw({ t: 'room:subscribe', roomId });
-      if (joinHandlers.has(roomId)) sendRaw({ t: 'join:subscribe', roomId });
-      if (cmdHandlers.has(roomId)) sendRaw({ t: 'cmd:subscribe', roomId });
-    } catch (e) { /* chờ lần kết nối sau */ }
+    if (roomId) {
+      try {
+        if (config.role === 'host') {
+          sendRaw({ t: 'host:resume', roomId });
+        } else {
+          sendRaw({ t: 'phone:resume', roomId });
+        }
+        if (roomHandlers.has(roomId)) sendRaw({ t: 'room:subscribe', roomId });
+        if (joinHandlers.has(roomId)) sendRaw({ t: 'join:subscribe', roomId });
+        if (cmdHandlers.has(roomId)) sendRaw({ t: 'cmd:subscribe', roomId });
+      } catch (e) { /* chờ lần kết nối sau */ }
+    }
+    resubscribeV3();
   }
 
   function scheduleReconnect() {
@@ -424,7 +713,12 @@ export function createLanWebSocketTransport(opts = {}) {
       ws.onopen = () => {
         // Gửi hello TRỰC TIẾP trên socket: sendRaw() chỉ dùng được sau hello
         // (isOpen bật khi nhận 'net'), nên không được gọi qua sendRaw ở đây.
-        try { ws.send(JSON.stringify({ t: 'hello', role: config.role, uid, roomId })); } catch (e) { /* ignore */ }
+        try {
+          ws.send(JSON.stringify({
+            t: 'hello', role: config.role, uid, roomId,
+            kioskId: hostKiosk ? hostKiosk.kioskId : undefined,
+          }));
+        } catch (e) { /* ignore */ }
       };
       ws.onmessage = (event) => {
         handleMessage(event, () => {
@@ -491,7 +785,46 @@ export function createLanWebSocketTransport(opts = {}) {
     };
   }
 
-  // Kết nối ngay để host biết relay có sống + địa chỉ LAN trước khi tạo room.
+  function subscribeChannel(kioskId, channelId, cb, onError) {
+    const key = keyOf(kioskId, channelId);
+    const entry = { cb, onError };
+    channelHandlers.set(key, entry);
+    rpc('channel:subscribe', { kioskId, channelId })
+      .then((result) => {
+        if (channelHandlers.get(key) !== entry) return;
+        if (result && result.t === 'channel:waiting_host') {
+          entry.cb({ waitingHost: true, kioskId, channelId });
+        } else {
+          entry.cb(result && result.channel !== undefined ? result.channel : (result || null));
+        }
+      })
+      .catch((error) => {
+        if (channelHandlers.get(key) === entry && typeof onError === 'function') onError(error);
+      });
+    return () => {
+      if (channelHandlers.get(key) === entry) channelHandlers.delete(key);
+    };
+  }
+
+  function subscribeKioskCommands(kioskId, channelId, cb, onError) {
+    const key = keyOf(kioskId, channelId);
+    const entry = { cb, onError };
+    kioskCmdHandlers.set(key, entry);
+    rpc('cmd:subscribe', { kioskId, channelId })
+      .then((result) => {
+        if (kioskCmdHandlers.get(key) !== entry) return;
+        entry.cb(Array.isArray(result) ? result
+          : (result && Array.isArray(result.commands) ? result.commands : []));
+      })
+      .catch((error) => {
+        if (kioskCmdHandlers.get(key) === entry && typeof onError === 'function') onError(error);
+      });
+    return () => {
+      if (kioskCmdHandlers.get(key) === entry) kioskCmdHandlers.delete(key);
+    };
+  }
+
+  // Kết nối ngay để host biết relay có sống + địa chỉ LAN trước khi tạo room/kiosk.
   const ready = connect();
   ready.catch(() => { /* người gọi tự quyết định; tránh unhandled rejection */ });
 
@@ -507,6 +840,45 @@ export function createLanWebSocketTransport(opts = {}) {
     serverTimestamp() { return Date.now(); },
     getUid() { return uid; },
 
+    // ---- Kiosk v3 ----
+    async registerKiosk(kioskId, data) {
+      hostKiosk = { kioskId, data: { ...(data || {}) } };
+      const result = await rpc('kiosk:register', { kioskId, data });
+      return result && result.kiosk !== undefined ? result.kiosk : result;
+    },
+
+    async updateKiosk(kioskId, patch) {
+      if (hostKiosk && hostKiosk.kioskId === kioskId) {
+        hostKiosk.data = { ...hostKiosk.data, ...(patch || {}) };
+      }
+      const result = await rpc('kiosk:update', { kioskId, patch });
+      return result && result.kiosk !== undefined ? result.kiosk : result;
+    },
+
+    async setChannel(kioskId, channelId, data) {
+      hostChannels.set(channelId, { ...(data || {}) });
+      const result = await rpc('channel:set', { kioskId, channelId, data });
+      return result && result.channel !== undefined ? result.channel : result;
+    },
+
+    async updateChannel(kioskId, channelId, patch) {
+      const prev = hostChannels.get(channelId) || {};
+      hostChannels.set(channelId, { ...prev, ...(patch || {}) });
+      const result = await rpc('channel:update', { kioskId, channelId, patch });
+      return result && result.channel !== undefined ? result.channel : result;
+    },
+
+    async probeChannel(kioskId, channelId) {
+      const result = await rpc('channel:probe', { kioskId, channelId });
+      if (!result || result.t === 'channel:waiting_host' || result.waitingHost) return null;
+      return result.channel !== undefined ? result.channel : result;
+    },
+
+    onChannel(kioskId, channelId, cb, onError) {
+      return subscribeChannel(kioskId, channelId, cb, onError);
+    },
+
+    // ---- Legacy room (giữ 1 bản) ----
     async setRoom(id, data) {
       roomId = id;
       const result = await rpc('room:set', { roomId: id, data });
@@ -544,21 +916,33 @@ export function createLanWebSocketTransport(opts = {}) {
       return rpc('join:clear', { roomId: id });
     },
 
-    onCommands(id, cb, onError) {
-      return subscribe(cmdHandlers, 'cmd:subscribe', id, cb, onError);
+    onCommands(kioskOrRoom, channelOrCb, cbOrOnError, maybeOnError) {
+      if (typeof channelOrCb === 'string') {
+        return subscribeKioskCommands(kioskOrRoom, channelOrCb, cbOrOnError, maybeOnError);
+      }
+      return subscribe(cmdHandlers, 'cmd:subscribe', kioskOrRoom, channelOrCb, cbOrOnError);
     },
 
-    async addCommand(id, data) {
-      roomId = id;
-      return rpc('cmd:add', { roomId: id, data });
+    async addCommand(kioskOrRoom, channelOrData, maybeData) {
+      if (arguments.length >= 3 && typeof channelOrData === 'string') {
+        return rpc('cmd:add', { kioskId: kioskOrRoom, channelId: channelOrData, data: maybeData });
+      }
+      roomId = kioskOrRoom;
+      return rpc('cmd:add', { roomId: kioskOrRoom, data: channelOrData });
     },
 
-    async deleteCommand(id, cmdId) {
-      return rpc('cmd:delete', { roomId: id, cmdId });
+    async deleteCommand(kioskOrRoom, channelOrCmdId, maybeCmdId) {
+      if (arguments.length >= 3 && typeof channelOrCmdId === 'string') {
+        return rpc('cmd:delete', { kioskId: kioskOrRoom, channelId: channelOrCmdId, cmdId: maybeCmdId });
+      }
+      return rpc('cmd:delete', { roomId: kioskOrRoom, cmdId: channelOrCmdId });
     },
 
-    async clearCommands(id) {
-      return rpc('cmd:clear', { roomId: id });
+    async clearCommands(kioskOrRoom, maybeChannelId) {
+      if (arguments.length >= 2 && typeof maybeChannelId === 'string') {
+        return rpc('cmd:clear', { kioskId: kioskOrRoom, channelId: maybeChannelId });
+      }
+      return rpc('cmd:clear', { roomId: kioskOrRoom });
     },
 
     /** Lắng nghe open/close của socket (badge Host, trạng thái phone). */
@@ -589,15 +973,21 @@ function docPayload(doc) {
 
 /**
  * Transport mặc định dùng Firestore compat. Cùng interface với mock trong test:
- *  timestamp(ms), getUid(), setRoom, updateRoom, probeRoom, onRoom,
- *  onJoinRequests, createJoinRequest, deleteJoinRequest,
- *  onCommands, addCommand, deleteCommand, clearCommands, clearJoinRequests.
+ *  - Kiosk v3: registerKiosk, updateKiosk, setChannel, updateChannel,
+ *    probeChannel, onChannel, onCommands, addCommand, deleteCommand, clearCommands.
+ *  - Legacy RemoteRooms: setRoom, updateRoom, probeRoom, onRoom, onJoinRequests,
+ *    createJoinRequest, deleteJoinRequest, clearJoinRequests.
  */
 export function createFirestoreTransport() {
   const db = () => window.db;
   const ts = () => (window.firebase && window.firebase.firestore && window.firebase.firestore.Timestamp) || null;
+  const kioskRef = (kioskId) => db().collection('RemoteKiosks').doc(kioskId);
+  const channelRef = (kioskId, channelId) =>
+    kioskRef(kioskId).collection('channels').doc(channelId);
+  const channelCommandsRef = (kioskId, channelId) =>
+    channelRef(kioskId, channelId).collection('commands');
 
-  return {
+  const transport = {
     kind: 'firestore',
 
     timestamp(ms) {
@@ -623,70 +1013,124 @@ export function createFirestoreTransport() {
       }
     },
 
+    // ---- Kiosk v3 ----
+    async registerKiosk(kioskId, data) {
+      await kioskRef(kioskId).set(data);
+    },
+
+    async updateKiosk(kioskId, patch) {
+      await kioskRef(kioskId).update(patch);
+    },
+
+    async setChannel(kioskId, channelId, data) {
+      await channelRef(kioskId, channelId).set(data);
+    },
+
+    async updateChannel(kioskId, channelId, patch) {
+      await channelRef(kioskId, channelId).update(patch);
+    },
+
+    async probeChannel(kioskId, channelId) {
+      const snap = await channelRef(kioskId, channelId).get();
+      return snap && snap.exists ? snap.data() : null;
+    },
+
+    onChannel(kioskId, channelId, cb, onError) {
+      return channelRef(kioskId, channelId).onSnapshot(
+        (snap) => cb(snap && snap.exists ? snap.data() : null),
+        (err) => { if (typeof onError === 'function') onError(err); }
+      );
+    },
+
+    // ---- Legacy RemoteRooms (giữ 1 bản) ----
     roomRef(roomId) {
       return db().collection('RemoteRooms').doc(roomId);
     },
 
     async setRoom(roomId, data) {
-      await this.roomRef(roomId).set(data);
+      await transport.roomRef(roomId).set(data);
     },
 
     async updateRoom(roomId, patch) {
-      await this.roomRef(roomId).update(patch);
+      await transport.roomRef(roomId).update(patch);
     },
 
     async probeRoom(roomId) {
-      const snap = await this.roomRef(roomId).get();
+      const snap = await transport.roomRef(roomId).get();
       return snap && snap.exists ? snap.data() : null;
     },
 
     onRoom(roomId, cb, onError) {
-      return this.roomRef(roomId).onSnapshot(
+      return transport.roomRef(roomId).onSnapshot(
         (snap) => cb(snap && snap.exists ? snap.data() : null),
         (err) => { if (typeof onError === 'function') onError(err); }
       );
     },
 
     onJoinRequests(roomId, cb, onError) {
-      return this.roomRef(roomId).collection('joinRequests').onSnapshot(
+      return transport.roomRef(roomId).collection('joinRequests').onSnapshot(
         (qs) => cb(qs.docs.map(docPayload)),
         (err) => { if (typeof onError === 'function') onError(err); }
       );
     },
 
     async createJoinRequest(roomId, reqUid, data) {
-      await this.roomRef(roomId).collection('joinRequests').doc(reqUid).set(data);
+      await transport.roomRef(roomId).collection('joinRequests').doc(reqUid).set(data);
     },
 
     async deleteJoinRequest(roomId, reqUid) {
-      await this.roomRef(roomId).collection('joinRequests').doc(reqUid).delete();
+      await transport.roomRef(roomId).collection('joinRequests').doc(reqUid).delete();
     },
 
     async clearJoinRequests(roomId) {
-      const qs = await this.roomRef(roomId).collection('joinRequests').get();
+      const qs = await transport.roomRef(roomId).collection('joinRequests').get();
       await Promise.all(qs.docs.map((d) => d.ref.delete().catch(() => {})));
     },
 
-    onCommands(roomId, cb, onError) {
-      return this.roomRef(roomId).collection('commands').onSnapshot(
-        (qs) => cb(qs.docs.map(docPayload)),
-        (err) => { if (typeof onError === 'function') onError(err); }
+    onCommands(kioskOrRoom, channelOrCb, cbOrOnError, maybeOnError) {
+      if (typeof channelOrCb === 'string') {
+        const kioskId = kioskOrRoom;
+        const channelId = channelOrCb;
+        const cb = cbOrOnError;
+        const onError = maybeOnError;
+        return channelCommandsRef(kioskId, channelId).onSnapshot(
+          (qs) => cb(qs.docs.map(docPayload)),
+          (err) => { if (typeof onError === 'function') onError(err); }
+        );
+      }
+      return transport.roomRef(kioskOrRoom).collection('commands').onSnapshot(
+        (qs) => channelOrCb(qs.docs.map(docPayload)),
+        (err) => { if (typeof cbOrOnError === 'function') cbOrOnError(err); }
       );
     },
 
-    async addCommand(roomId, data) {
-      await this.roomRef(roomId).collection('commands').add(data);
+    async addCommand(kioskOrRoom, channelOrData, maybeData) {
+      if (arguments.length >= 3 && typeof channelOrData === 'string') {
+        await channelCommandsRef(kioskOrRoom, channelOrData).add(maybeData);
+        return;
+      }
+      await transport.roomRef(kioskOrRoom).collection('commands').add(channelOrData);
     },
 
-    async deleteCommand(roomId, cmdId) {
-      await this.roomRef(roomId).collection('commands').doc(cmdId).delete();
+    async deleteCommand(kioskOrRoom, channelOrCmdId, maybeCmdId) {
+      if (arguments.length >= 3 && typeof channelOrCmdId === 'string') {
+        await channelCommandsRef(kioskOrRoom, channelOrCmdId).doc(maybeCmdId).delete();
+        return;
+      }
+      await transport.roomRef(kioskOrRoom).collection('commands').doc(channelOrCmdId).delete();
     },
 
-    async clearCommands(roomId) {
-      const qs = await this.roomRef(roomId).collection('commands').get();
+    async clearCommands(kioskOrRoom, maybeChannelId) {
+      if (arguments.length >= 2 && typeof maybeChannelId === 'string') {
+        const qs = await channelCommandsRef(kioskOrRoom, maybeChannelId).get();
+        await Promise.all(qs.docs.map((d) => d.ref.delete().catch(() => {})));
+        return;
+      }
+      const qs = await transport.roomRef(kioskOrRoom).collection('commands').get();
       await Promise.all(qs.docs.map((d) => d.ref.delete().catch(() => {})));
     },
   };
+  return transport;
 }
 
 /**
