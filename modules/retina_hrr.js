@@ -1057,7 +1057,6 @@ const hrrColorTest = {
     return {
       test_type: 'HRR Color Vision (Screening)',
       test_id: MODULE_ID,
-      is_color_vision: true,
       clinical_metrics: clinical,
       hrr_data: {
         algorithm_version: ALGORITHM_VERSION,

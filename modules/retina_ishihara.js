@@ -827,7 +827,6 @@ const ishiharaTest = {
     document.dispatchEvent(new CustomEvent('visionTestCompleted', {
       detail: {
         test_type: 'Ishihara Color Test',
-        eye: this._selectedEye,
         clinical_metrics: metrics,
       },
       bubbles: true,

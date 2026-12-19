@@ -1411,7 +1411,6 @@ const colorVisionD15 = {
     };
     return {
       test_type: 'Farnsworth D-15',
-      is_color_vision: true,
       clinical_metrics: clinicalMetrics,
       color_vision_payload: {
         session_id: result.session_id,

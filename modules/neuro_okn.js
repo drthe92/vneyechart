@@ -1158,7 +1158,6 @@ const neuroOknModule = {
     const ft = getTemporalHz(p.cpd, p.angVel);
     const outcome = this._outcome || 'Chưa chọn kết luận lâm sàng';
     const distanceCm = Math.round(p.distanceM * 100);
-    const value = `${acuity.text} (${p.cpd.toFixed(1)} cpd · ${ft.toFixed(1)} Hz) — ${outcome}`;
     const metrics = {
       'Chế độ khám': cfg.label,
       'Mắt khám': this._eye,
@@ -1173,10 +1172,7 @@ const neuroOknModule = {
       detail: {
         testId: this.id,
         test_type: 'Neuro OKN (Rung giật nhãn cầu quang động)',
-        eye: this._eye,
-        value,
         clinical_metrics: metrics,
-        metrics,
         is_manual_entry: false,
       },
       bubbles: true,

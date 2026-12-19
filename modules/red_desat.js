@@ -544,10 +544,7 @@ const redDesatModule = {
       detail: {
         testId: this.id,
         test_type: 'Red Desaturation (Bão hoà màu đỏ)',
-        eye: 'OU (So sánh 2 mắt qua vách ngăn)',
-        value,
         clinical_metrics: metrics,
-        metrics,
         is_manual_entry: false,
       },
       bubbles: true,

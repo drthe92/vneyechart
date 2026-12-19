@@ -702,10 +702,8 @@ function persistComboRecord() {
     timestamp: Date.now(),
     gameName: 'Combo Đánh Giá Nhược Thị',
     test_id: 'combo-amblyopia-assessment',
-    sub_test_ids: COMBO_TEST_IDS.slice(),
     durationSeconds: durationSeconds,
-    metrics: { customData: window.__comboResults },
-    opticalSettings: 'N/A'
+    metrics: { customData: window.__comboResults }
   };
   if (window.examSessionManager && typeof window.examSessionManager.addTherapyRecord === 'function') {
     const ok = window.examSessionManager.addTherapyRecord(comboRecord);
@@ -1747,8 +1745,7 @@ function init() {
       timestamp: e.detail.timestamp,
       gameName: e.detail.gameName,
       durationSeconds: Math.round(e.detail.durationMs / 1000),
-      metrics: e.detail.metrics,
-      opticalSettings: e.detail.opticalSettings
+      metrics: e.detail.metrics
     };
 
     // Delegate to ExamSessionManager for storage

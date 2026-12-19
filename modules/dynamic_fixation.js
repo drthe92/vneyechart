@@ -921,7 +921,8 @@ const dynamicFixation = {
 
   /**
    * Payload gửi EMR — khớp B7 (test_type 'Dynamic Fixation Stability' +
-   * testId 'dynamic-fixation'), giữ grades/summary cho tương thích cũ.
+   * testId 'dynamic-fixation'); chỉ giữ clinical_metrics (reader cũ vẫn
+   * fallback được grades/summary từ dữ liệu lịch sử đã lưu).
    * @returns {Object}
    * @private
    */
@@ -934,16 +935,6 @@ const dynamicFixation = {
         'Định thị vững (S)': this._csmGrades.steady ? 'PASS' : 'FAIL',
         'Duy trì định thị (M)': this._csmGrades.maintained ? 'PASS' : 'FAIL',
         'CSM': this._csmLabel(),
-      },
-      grades: {
-        central: this._csmGrades.central,
-        steady: this._csmGrades.steady,
-        maintained: this._csmGrades.maintained,
-      },
-      summary: {
-        central: this._csmGrades.central ? 'PASS' : 'FAIL',
-        steady: this._csmGrades.steady ? 'PASS' : 'FAIL',
-        maintained: this._csmGrades.maintained ? 'PASS' : 'FAIL',
       },
     };
   },

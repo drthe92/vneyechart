@@ -1597,10 +1597,8 @@
                                  test_id: safeRecord.test_id || null,
                                  durationSeconds: safeRecord.durationSeconds || 0,
                                  metrics: _sanitizeNumericMetrics(clinicalMetrics) || {},
-                                 opticalSettings: safeRecord.opticalSettings || {},
                                  timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                                 updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                                 device_userAgent: navigator.userAgent
+                                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                              };
                              window.__pendingFirestoreWrites = (window.__pendingFirestoreWrites || 0) + 1;
                              const __decPendingSync = () => { window.__pendingFirestoreWrites = Math.max(0, (window.__pendingFirestoreWrites || 1) - 1); };

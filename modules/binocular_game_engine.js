@@ -445,7 +445,6 @@ class BinocularGameEngine {
                 gameName: this.gameName,
                 metrics: this.sessionMetrics,
                 durationMs: duration,
-                opticalSettings: this.colors,
                 timestamp: new Date().toISOString()
             }
         }));

@@ -117,10 +117,6 @@
         'Farnsworth D-15': 'color-vision-d15'
     };
 
-    function _normalizeD15Sequence(seq) {
-        return Array.isArray(seq) ? seq.map((capId) => String(capId)) : [];
-    }
-
     /**
      * Tạo therapy-record cho một lần đo D-15, giữ đầy đủ payload có cấu trúc.
      * @param {Object} r kết quả visionTestCompleted
@@ -144,9 +140,6 @@
             'Lỗi bước': d.step_error_score,
             'Độ tin cậy': pre.reliability_level,
             color_vision_payload: payload,
-            d15_result: { ...d, arranged_sequence: _normalizeD15Sequence(d.arranged_sequence) },
-            pretest_context: pre,
-            screening_result: payload.screening_result || { performed: false },
         };
         return {
             id: 'vision-color-vision-d15-' + eye + '-' + ts,
@@ -158,10 +151,6 @@
             durationSeconds: Math.round((Number(d.duration_ms) || 0) / 1000),
             clinical_metrics: r.clinical_metrics || {},
             metrics: { customData },
-            opticalSettings: {
-                correction_used: payload.correction_used,
-                viewing_distance_cm: pre.viewing_distance_cm,
-            },
         };
     }
 
@@ -180,8 +169,7 @@
             gameName: 'Combo Đánh Giá Nhược Thị',
             test_id: VISION_TYPE_TO_TEST_ID[r.test_type],
             durationSeconds: 0,
-            metrics: { customData: { 'OD (Mắt phải)': od, 'OS (Mắt trái)': os } },
-            opticalSettings: {}
+            metrics: { customData: { 'OD (Mắt phải)': od, 'OS (Mắt trái)': os } }
         };
     }
 
@@ -204,7 +192,7 @@
     // vision_emr_history_v1, 4 bảng thị lực chỉ lưu qua "Nhập tay".
     // B7 chỉ enqueue đúng các bài CHƯA đồng bộ → mỗi lần đo đúng 1 document,
     // schema payload giữ nguyên Sessions hiện hành (id/gameName/test_id/
-    // durationSeconds/metrics/opticalSettings/timestamp/updatedAt).
+    // durationSeconds/metrics/timestamp/updatedAt).
     const B7_MENU_TEST_IDS = Object.freeze([
         'far-vision-etdrs',
         'far-vision-snellen',
@@ -366,8 +354,7 @@
             gameName: B7_GAME_PREFIX + target.label,
             test_id: target.test_id,
             durationSeconds: Math.max(0, Math.round(durationMs / 1000)),
-            metrics: { customData: _b7BuildMetrics(r) },
-            opticalSettings: {}
+            metrics: { customData: _b7BuildMetrics(r) }
         };
     }
 

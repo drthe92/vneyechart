@@ -15,6 +15,8 @@
  *    `permission-denied` → idempotent, không bao giờ sinh bản ghi trùng (rules
  *    cấm update/delete trên Sessions).
  *  - `timestamp` = `Timestamp.fromMillis(clientTimestampMs)` → giữ đúng giờ đo.
+ *  - `updatedAt` dựng lúc flush (serverTimestamp) — không lưu bản sao trùng
+ *    clientTimestampMs trong outbox.
  *  - Chỉ xóa item khỏi IndexedDB sau khi Firestore xác nhận (plan §2.4).
  *
  * Bảo mật PHI: item lưu `patientId` + `payload` hồ sơ/kết quả (đúng schema
@@ -22,8 +24,8 @@
  *
  * Lưu ý serialize: IndexedDB structured-clone không giữ được class Timestamp
  * của Firestore và sentinel FieldValue. Vì vậy payload lưu trong outbox dùng
- * số ms cho `timestamp`/`updatedAt`; lúc flush mới dựng lại thành
- * `Timestamp.fromMillis(...)` và `FieldValue.serverTimestamp()` đúng schema.
+ * số ms cho `timestamp`; lúc flush mới dựng lại thành
+ * `Timestamp.fromMillis(...)` và thêm `updatedAt` bằng `FieldValue.serverTimestamp()`.
  */
 (function initOfflineSyncQueueModule() {
     'use strict';
@@ -282,12 +284,8 @@
             test_id: rec.test_id == null ? null : String(rec.test_id),
             durationSeconds: Number(rec.durationSeconds) || 0,
             metrics: clonePlain(clinicalMetrics) || {},
-            opticalSettings: clonePlain(rec.opticalSettings) || {},
             // Số ms trong IndexedDB; flush dựng lại thành Timestamp.fromMillis().
             timestamp: clientTs,
-            // Số ms; flush dựng lại thành FieldValue.serverTimestamp().
-            updatedAt: clientTs,
-            device_userAgent: navigator.userAgent,
         };
         return {
             opId: 'session:' + patientId + ':' + docId,

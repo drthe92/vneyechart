@@ -736,17 +736,10 @@ class MaddoxGridModule {
                 interpEl.textContent = acaInterp;
             }
             
-            // Phát sự kiện lưu tương thích EMR Core (Omni-Payload)
-            // Lưu khoảng cách chuẩn hóa: farDistM (mét), nearDistCm (cm)
-            const farDistCm = farDistMeters * 100;
-            const nearDistCm = nearDistMeters * 100;
-            
+            // Phát sự kiện lưu tương thích EMR Core (payload tối giản:
+            // chỉ testId định tuyến + clinical_metrics, không lặp bản sao).
             const eventData = {
                 testId: 'maddox-grid',
-                id: 'maddox-grid',
-                name: 'AC/A (via Maddox Heterophoria)',
-                gameName: 'AC/A (via Maddox Heterophoria)',
-                result: `AC/A: ${acaRounded} Δ/D`,
                 clinical_metrics: {
                     acaRatio: acaRounded,
                     acaInterpretation: acaInterp,
@@ -754,20 +747,7 @@ class MaddoxGridModule {
                     phoriaDist: hd,
                     phoriaNear: hn,
                     farDistM: farDistMeters,
-                    nearDistM: nearDistMeters,
-                    farDistCm: farDistCm,
-                    nearDistCm: nearDistCm
-                },
-                testName: 'AC/A (via Maddox Heterophoria)',
-                results: {
-                    phoriaDist: hd,
-                    phoriaNear: hn,
-                    acaRatio: acaRounded,
-                    ipd: ipd_mm,
-                    farDistM: farDistMeters,
-                    nearDistM: nearDistMeters,
-                    farDistCm,
-                    nearDistCm
+                    nearDistM: nearDistMeters
                 }
             };
             
