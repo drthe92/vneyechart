@@ -50,6 +50,7 @@ import { generateTherapyReportHTML } from './therapy_report.js';
 // B8 phần 7: sidebar menu + D-pad/focus trap Modal (tách từ main.js)
 import { setupSidebar, highlightMenuItem } from './sidebar_nav.js';
 import { isEditableKeyboardTarget, hasOpenModalOrMenu, findVisibleSaveButton, applyDialogStacking } from './ui_helpers.js';
+import { isValidRemoteTestId, getRemoteTest } from './remote_catalog.js';
 
 // ================================================================
 //  State Management
@@ -1050,13 +1051,13 @@ function renderStep() {
 /** @type {UniversalInput|null} - Global reference to UniversalInput instance */
 let universalInput = null;
 
-/** @type {RemoteHost|null} - Remote v2.1.0 (ETDRS) */
+/** @type {RemoteHost|null} - Remote v3 (LAN + Firestore song song) */
 let remoteHost = null;
 
-/** Phát mirror hiện tại lên room Remote (nếu đã ghép). An toàn khi Remote tắt. */
-function publishRemoteMirror(state) {
+/** Phát mirror hiện tại lên các kênh Remote v3. An toàn khi Remote tắt. */
+function publishRemoteMirror(state, opts) {
   if (!remoteHost) return;
-  try { remoteHost.publishMirror(state); } catch (e) { /* Remote là tuỳ chọn */ }
+  try { remoteHost.publishMirror(state, opts); } catch (e) { /* Remote là tuỳ chọn */ }
 }
 
 function setupInput() {
@@ -1126,8 +1127,101 @@ function setupUnifiedSaveShortcut() {
 }
 
 /**
- * Khởi tạo Remote Host: nút QR trên sidebar-header, badge trạng thái,
- * và cầu nối module → mirror. Không gọi mạng cho tới khi bác sĩ bấm QR.
+ * Có modal/dialog chặn toàn cục đang mở trên màn chính không (bỏ qua panel Remote).
+ * Dùng cho guard lệnh Remote v3 (SELECT_TEST + điều khiển bài).
+ */
+function hasBlockingHostModal() {
+  if (typeof document === 'undefined') return false;
+  const sel = '.exam-modal, .modal-optimized, .global-dialog-overlay, .cc-modal-overlay, ' +
+    '.calib-modal-overlay, .okn-warning-overlay, .vt-dialog-overlay, .custom-modal, #global-result-modal';
+  try {
+    const nodes = document.querySelectorAll(sel);
+    for (const el of nodes) {
+      if (!el || el.hidden) continue;
+      if (el.id === 'remote-panel-overlay') continue;
+      if (typeof el.closest === 'function' && el.closest('.remote-modal-overlay')) continue;
+      if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) continue;
+      const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+
+/**
+ * SELECT_TEST từ Remote v3: chọn 1 trong 27 bài Khám trên Host.
+ * Guard: danh mục 27 bài, game Huấn luyện chưa kết thúc, modal toàn cục,
+ * cổng hiệu chuẩn mềm/cứng (loadTest không đổi state.currentTest).
+ * @param {string} testId
+ * @returns {{ok:boolean, message:string}}
+ */
+function selectTest(testId) {
+  const id = String(testId || '').trim();
+  if (!isValidRemoteTestId(id)) {
+    return { ok: false, message: 'Bài không có trong danh mục 27 bài' };
+  }
+  const mod = getTestModule(id);
+  if (!mod) {
+    return { ok: false, message: 'Không tìm thấy bài test trên màn chính' };
+  }
+
+  if (currentWorkspace === 'therapeutic') {
+    const game = (typeof window !== 'undefined' && window.therapeuticMenu)
+      ? window.therapeuticMenu.currentGame : null;
+    if (game && game.gameOver !== true) {
+      return {
+        ok: false,
+        message: 'Đang chạy bài tập M1 — hãy Dừng & Lưu trước khi đổi bài',
+      };
+    }
+    ensureDiagnosticWorkspace();
+  }
+
+  if (hasBlockingHostModal()) {
+    return { ok: false, message: 'Màn chính đang mở hộp thoại — hãy đóng trên màn chính' };
+  }
+
+  cancelCombo();
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar) sidebar.classList.add('sidebar-hidden');
+  highlightMenuItem(id);
+  applyDistanceGroup(id);
+  loadTest(id, mod.steps);
+  updateDistanceIndicator();
+
+  if (state.currentTest !== id) {
+    const msg = 'Màn chính cần hiệu chuẩn thẻ tín dụng trước khi mở bài này';
+    try {
+      const curMod = getTestModule(state.currentTest);
+      let curState = {};
+      if (curMod && typeof curMod.getMirrorState === 'function') {
+        curState = curMod.getMirrorState() || {};
+      }
+      publishRemoteMirror({ ...curState, warning: msg }, { force: true });
+    } catch (e) { /* không chặn luồng trả kết quả */ }
+    return { ok: false, message: msg };
+  }
+
+  const info = getRemoteTest(id);
+  return { ok: true, message: `Đã mở bài ${info ? info.label : (mod.label || id)}` };
+}
+
+/** Adapter Remote cho 27 bài (đợt 4 nối remote_adapters.js qua global). */
+function getActiveAdapter(testId) {
+  try {
+    if (typeof window !== 'undefined' && window.__remoteAdapters) {
+      const reg = window.__remoteAdapters;
+      if (typeof reg.getAdapter === 'function') return reg.getAdapter(testId) || null;
+      if (typeof reg.get === 'function') return reg.get(testId) || null;
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+/**
+ * Khởi tạo Remote Host v3: tự khởi động nền dual-transport LAN + Firestore.
+ * Nút QR trên sidebar-header mở panel quản trị link/khoá.
  */
 function setupRemoteHost() {
   remoteHost = new RemoteHost({
@@ -1136,10 +1230,14 @@ function setupRemoteHost() {
     getModule: (id) => getTestModule(id),
     getWorkspace: () => currentWorkspace,
     hasExamSession: () => !!window.__currentExam,
+    selectTest,
+    getActiveAdapter,
   });
   remoteHost.init();
   window.__remoteHost = remoteHost;
   window.__remotePublishMirror = publishRemoteMirror;
+  window.__remoteSelectTest = selectTest;
+  window.__remoteGetActiveAdapter = getActiveAdapter;
   return remoteHost;
 }
 

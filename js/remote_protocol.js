@@ -989,6 +989,7 @@ export function createFirestoreTransport() {
 
   const transport = {
     kind: 'firestore',
+    __firestoreCompat: true,
 
     timestamp(ms) {
       const T = ts();

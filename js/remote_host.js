@@ -1,46 +1,70 @@
 /**
- * remote_host.js — Phía màn chính (Host) của Remote v2.1.x (ETDRS + M1).
+ * remote_host.js — Phía màn chính (Host) của Remote v3 (kiosk cố định).
  *
- * Vòng đời room:
- *   waiting (QR 15 phút) → paired (1 remoteUid) → closed (Ngắt / hết hạn / đổi QR)
- * Room sống qua nhiều bệnh nhân trong ca (2 giờ, tự gia hạn tối đa 8 giờ).
- *
- * Không chứa PHI: mirror do module cung cấp + sanitizeMirror() trước khi ghi.
+ * Kiến trúc:
+ *  - Định danh kiosk lưu bền trong localStorage (remote_kiosk_store.js):
+ *    kioskId, hostMasterKey, pairSecret, keyVersion, revoked, enabled.
+ *  - Chạy SONG SONG 2 transport cùng bộ khoá (kioskId, activeChannelId, hostProof):
+ *      1) LAN Relay B9 (ws://127.0.0.1:<port>) — tự dò lúc boot + retry nền 5s→30s.
+ *      2) Firestore (Internet) — tự gắn khi có WAN/UID, tự nghỉ khi mất WAN.
+ *  - Không đóng/huỷ kênh khi F5 (pagehide/beforeunload KHÔNG đánh dấu revoked).
+ *  - Dedup lệnh theo Map<senderUid, lastSeq> + Set<cmdId> (giới hạn 500).
+ *  - Không chứa PHI: mirror do module/adapter cung cấp + sanitizeMirror().
  */
 
 import {
   REMOTE_COMMANDS, COMMAND_WHITELIST, NAV_COMMANDS,
-  ROOM_STATUS, ROOM_TTL_MS, ROOM_MAX_TTL_MS, ROOM_EXTEND_WINDOW_MS,
-  QR_WAITING_TTL_MS, ROOM_IDLE_MS, HOST_HEARTBEAT_MS, COMMAND_MAX_AGE_MS,
-  VA_CHART_TEST_IDS,
-  generateRoomId, generatePairSecret, buildRemoteUrl, buildLanRemoteUrl,
-  createTransport, createLanWebSocketTransport, lanRelayPort, LAN_RELAY_HOST,
-  LAN_PROBE_TIMEOUT_MS,
+  HOST_HEARTBEAT_MS, COMMAND_MAX_AGE_MS,
+  LAN_RELAY_HOST, LAN_PROBE_TIMEOUT_MS,
+  deriveChannelId, deriveHostProof,
+  buildKioskRemoteUrl, buildKioskLanRemoteUrl,
+  createTransport, createLanWebSocketTransport, lanRelayPort,
   toMillis, sanitizeMirror, emptyMirror,
 } from './remote_protocol.js';
+import { getKioskStore } from './remote_kiosk_store.js';
+import { isValidRemoteTestId } from './remote_catalog.js';
+import { LegacyRemoteHost } from './remote_host_legacy.js';
 
 const PANEL_ID = 'remote-panel-overlay';
-
-/** Timeout tạo room — Firestore persistence có thể treo khi WAN rớt giữa chừng. */
-const CREATE_ROOM_TIMEOUT_MS = 5000;
+const OP_TIMEOUT_MS = 4000;
+const LAN_RETRY_MIN_MS = 5000;
+const LAN_RETRY_MAX_MS = 30000;
+const FS_RETRY_MIN_MS = 5000;
+const FS_RETRY_MAX_MS = 30000;
+const DEDUP_CMD_LIMIT = 500;
 
 function nowTs(transport, ms = Date.now()) {
-  return transport.timestamp ? transport.timestamp(ms) : ms;
+  return transport && typeof transport.timestamp === 'function'
+    ? transport.timestamp(ms) : ms;
 }
 
-/**
- * Online thật (WAN): ưu tiên NetworkMonitor vì navigator.onLine vẫn = true
- * khi router còn bật nhưng đường Internet đứt.
- */
+function defaultUid(transport) {
+  try {
+    if (transport && typeof transport.getUid === 'function') {
+      const uid = transport.getUid();
+      if (uid) return uid;
+    }
+  } catch (e) { /* ignore */ }
+  if (typeof window !== 'undefined' && window.__remoteUid) return window.__remoteUid;
+  return 'HOST';
+}
+
+function safeGetUid(transport) {
+  try {
+    if (transport && typeof transport.getUid === 'function') return transport.getUid() || null;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
 function isWanOnline() {
   if (typeof window !== 'undefined' && window.NetworkMonitor &&
       typeof window.NetworkMonitor.isOnline === 'function') {
     try { return window.NetworkMonitor.isOnline() !== false; } catch (e) { /* ignore */ }
   }
-  return typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  return true;
 }
 
-/** Đua promise với timeout → reject để UI không kẹt trạng thái chờ. */
 function withTimeout(promise, ms, message) {
   let timer = null;
   const timeout = new Promise((resolve, reject) => {
@@ -51,15 +75,61 @@ function withTimeout(promise, ms, message) {
   });
 }
 
-export class RemoteHost {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Dò relay LAN bằng HTTP /health trước khi mở WebSocket để tránh log
+ * ERR_CONNECTION_REFUSED của trình duyệt khi kiosk không chạy relay.
+ */
+async function probeLanRelay(port, timeoutMs = 800) {
+  if (typeof fetch !== 'function') return false;
+  let timer = null;
+  try {
+    const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        try { if (ctrl) ctrl.abort(); } catch (e) { /* ignore */ }
+        resolve(false);
+      }, timeoutMs);
+    });
+    const req = fetch(`http://${LAN_RELAY_HOST}:${port}/health`, {
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined,
+    }).then((res) => !!res, () => false);
+    const ok = await Promise.race([req, timeout]);
+    return ok === true;
+  } catch (e) {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+class RemoteHostV3 {
   /**
    * @param {Object} opts
-   * @param {UniversalInput} opts.input
-   * @param {Function} opts.getTestId
-   * @param {Function} opts.getModule
-   * @param {Function} opts.getWorkspace
-   * @param {Function} opts.hasExamSession
-   * @param {Object}   [opts.transport]
+   * @param {UniversalInput} [opts.input]
+   * @param {Function} [opts.getTestId]
+   * @param {Function} [opts.getModule]
+   * @param {Function} [opts.getWorkspace]
+   * @param {Function} [opts.hasExamSession]
+   * @param {Object}   [opts.transport]          Firestore/WAN transport (tương thích cũ)
+   * @param {Object}   [opts.firestoreTransport] Firestore/WAN transport
+   * @param {Object}   [opts.lanTransport]       LAN transport (test/mock)
+   * @param {Object}   [opts.kioskStore]         KioskStore (test)
+   * @param {Function} [opts.selectTest]         (testId) => { ok, message }
+   * @param {Function} [opts.getActiveAdapter]   (testId) => adapter
    * @param {string}   [opts.origin]
    */
   constructor(opts = {}) {
@@ -68,41 +138,82 @@ export class RemoteHost {
     this.getModule = opts.getModule || (() => null);
     this.getWorkspace = opts.getWorkspace || (() => 'diagnostic');
     this.hasExamSession = opts.hasExamSession || (() => false);
+    this.selectTest = typeof opts.selectTest === 'function' ? opts.selectTest : null;
+    this.getActiveAdapter = typeof opts.getActiveAdapter === 'function'
+      ? opts.getActiveAdapter : (() => null);
     this.origin = opts.origin || (typeof location !== 'undefined' ? location.origin : '');
-    // WAN transport (Firestore/mock) giữ nguyên; LAN transport (B9) chọn khi mất WAN.
-    this.wanTransport = opts.transport || createTransport();
-    this.transport = this.wanTransport;
-    this.mode = 'wan';          // 'wan' | 'lan' — transport đang dùng cho room
-    this._lanTransport = null;
-    this._lanBaseUrl = '';
-    this._lanLinkOpen = false;
-    this._unsubLanState = null;
+    this.kioskStore = opts.kioskStore || getKioskStore();
+
+    this.firestoreTransport = opts.firestoreTransport || opts.transport || createTransport();
+    this.transport = this.firestoreTransport; // tương thích tham chiếu cũ
+    this._injectedLanTransport = opts.lanTransport || null;
+    this._ownsLanTransport = !opts.lanTransport;
+    this.lanTransport = null;
 
     this.uid = null;
-    this.room = null;           // { id, secret, createdAt, status, ... }
-    this._unsubRoom = null;
-    this._unsubJoin = null;
-    this._unsubCommands = null;
+    this.kiosk = null;
+    this.channelId = null;
+    this.hostProof = null;
+
+    this._started = false;
+    this._startPromise = null;
+    this.ready = null;
+    this._uiBound = false;
+
+    this._lanState = {
+      online: false, connecting: false, registered: false, linkOpen: false,
+      status: 'offline', lastError: null, lanUrls: [], lanBaseUrl: '',
+    };
+    this._fsState = {
+      online: false, connecting: false, status: 'offline', lastError: null,
+    };
+
+    this._lanRetryTimer = null;
+    this._lanRetryDelay = LAN_RETRY_MIN_MS;
+    this._lanConnecting = false;
+    this._lanStateBoundFor = null;
+    this._fsRetryTimer = null;
+    this._fsRetryDelay = FS_RETRY_MIN_MS;
+    this._fsConnecting = false;
+
+    this._unsubs = { lanCommands: null, fsCommands: null, lanState: null };
     this._heartbeatTimer = null;
-    this._qrTimer = null;
-    this._publishTimer = null;
+
     this._pendingState = undefined;
     this._pendingCleared = false;
-    this._approvalPending = false;
-    this._processedIds = new Set();
-    this._lastProcessedSeq = 0;
-    this._lastResult = null;
+    this._publishTimer = null;
     this._lastMirror = null;
-    this._subscribed = false;
+    this._lastResult = null;
     this._lastCommandAt = Date.now();
+
+    this._processedIds = new Set();
+    this._processedBySender = new Map();
+    this._lastProcessedSeq = 0;
+
     this._unloading = false;
+    this._eventBindings = [];
+    this._lastError = null;
   }
 
   // ================================================================
-  //  Khởi tạo
+  //  Khởi tạo & auto-start
   // ================================================================
   init() {
     if (typeof document === 'undefined') return this;
+    this._bindUiEvents();
+    this._loadKioskAndAutoStart();
+    return this;
+  }
+
+  _bindUiEvents() {
+    if (this._uiBound) return;
+    this._uiBound = true;
+    const on = (target, type, fn, options) => {
+      if (!target || typeof target.addEventListener !== 'function') return;
+      target.addEventListener(type, fn, options);
+      this._eventBindings.push([target, type, fn, options]);
+    };
+
     const btn = document.getElementById('remote-qr-btn');
     if (btn && !btn.__remoteBound) {
       btn.__remoteBound = true;
@@ -112,265 +223,726 @@ export class RemoteHost {
         this.openPanel();
       });
     }
+
     document.addEventListener('exam:session-started', () => {
       this.publishMirror(undefined, { force: true });
     });
     document.addEventListener('exam:session-ended', () => {
       this.publishMirror(undefined, { cleared: true, force: true });
     });
+
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => this._updateBadge());
-      window.addEventListener('offline', () => this._updateBadge());
-      // Mất WAN nhưng navigator.onLine vẫn true → NetworkMonitor phát sự kiện.
-      window.addEventListener('network:online', () => this._updateBadge());
-      window.addEventListener('network:offline', () => this._updateBadge());
-      // Đóng room khi đóng tab Host (SPEC §6). pagehide phủ cả mobile Safari;
-      // beforeunload là lớp dự phòng. Lưu ý: F5 cũng kích hoạt → phải tạo lại QR.
-      window.addEventListener('pagehide', () => this._closeOnUnload());
-      window.addEventListener('beforeunload', () => this._closeOnUnload());
+      on(window, 'online', () => this._onNetworkChange());
+      on(window, 'offline', () => this._onNetworkChange());
+      on(window, 'network:online', () => this._onNetworkChange());
+      on(window, 'network:offline', () => this._onNetworkChange());
+      // KHÔNG đóng/huỷ kênh khi pagehide/beforeunload: kiosk cố định F5 giữ nguyên.
     }
-    this._updateBadge();
-    return this;
   }
 
-  async _resolveUid() {
-    if (this.uid) return this.uid;
-    // Transport tự biết danh tính: Firestore = uid ẩn danh, LAN = uid cục bộ.
-    let uid = this.transport.getUid ? this.transport.getUid() : null;
-    if (!uid && typeof window !== 'undefined' && window.__remoteUid) {
-      uid = window.__remoteUid;
+  _loadKioskAndAutoStart() {
+    try {
+      this.kiosk = this.kioskStore.ensure();
+      this._applyKioskDerived();
+    } catch (e) {
+      this.kiosk = null;
+      this._lastError = e && e.message ? e.message : String(e);
     }
-    if (uid) { this.uid = uid; return uid; }
-    // App gọi signInAnonymously lúc boot; chờ tối đa 6s.
+    if (!this.kiosk || this.kiosk.enabled === false) {
+      this._updateUi();
+      return;
+    }
+    this.ready = this.start().catch((e) => {
+      this._lastError = e && e.message ? e.message : String(e);
+      this._updateUi();
+      return false;
+    });
+  }
+
+  _applyKioskDerived() {
+    if (!this.kiosk) {
+      this.channelId = null;
+      this.hostProof = null;
+      return;
+    }
+    this.channelId = deriveChannelId(this.kiosk.kioskId, this.kiosk.pairSecret);
+    this.hostProof = deriveHostProof(this.kiosk.kioskId, this.kiosk.hostMasterKey);
+  }
+
+  /** Auto-start nền: chạy song song LAN + Firestore, không chặn boot UI. */
+  start() {
+    if (this._startPromise) return this._startPromise;
+    const run = (async () => {
+      try {
+        if (!this.kiosk) {
+          this.kiosk = this.kioskStore.ensure();
+        }
+      } catch (e) {
+        this._lastError = e && e.message ? e.message : String(e);
+        return false;
+      }
+      this._applyKioskDerived();
+      if (!this.kiosk || this.kiosk.enabled === false) {
+        this._updateUi();
+        return false;
+      }
+      this._started = true;
+      this._startHeartbeat();
+      const tasks = [];
+      if (isWanOnline()) tasks.push(this._startFirestore());
+      else this._setFirestoreOffline('Mất WAN');
+      tasks.push(this._connectLanOnce());
+      const settled = await Promise.allSettled(tasks);
+      this._updateUi();
+      return settled.some((r) => r.status === 'fulfilled' && r.value === true);
+    })();
+    this._startPromise = run.catch((e) => {
+      this._lastError = e && e.message ? e.message : String(e);
+      this._updateUi();
+      return false;
+    });
+    return this._startPromise;
+  }
+
+  _isTransportOpen(tr) {
+    try {
+      return !!(tr && typeof tr.isOpen === 'function' && tr.isOpen());
+    } catch (e) {
+      return false;
+    }
+  }
+
+  _uidFor(transport, kind) {
+    if (kind === 'lan') return defaultUid(transport);
+    if (this.uid) return this.uid;
+    return defaultUid(transport);
+  }
+
+  async _resolveFirestoreUid(transport) {
+    let uid = safeGetUid(transport);
+    if (uid) return uid;
+    if (typeof window !== 'undefined' && window.__remoteUid) return window.__remoteUid;
     for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      uid = this.transport.getUid ? this.transport.getUid() : null;
-      if (uid) { this.uid = uid; return uid; }
+      await sleep(200);
+      uid = safeGetUid(transport);
+      if (uid) return uid;
     }
     return null;
   }
 
   // ================================================================
-  //  Panel QR
+  //  Network change
   // ================================================================
-  async openPanel() {
-    // Chọn transport theo trạng thái mạng (B9):
-    //  - Có WAN → Remote Firestore như cũ.
-    //  - Mất WAN còn LAN (relay trên chính máy này) → Remote LAN + QR LAN.
-    //  - Không có cả hai → báo không khả dụng ngay (không treo chờ Firestore).
-    if (isWanOnline()) {
-      await this._useTransport(this.wanTransport, 'wan');
-    } else {
-      const lan = await this._ensureLanTransport();
-      if (!lan) {
-        this._toast(
-          'Remote điện thoại qua Internet tạm không khả dụng khi mất mạng. ' +
-          'Không thấy relay LAN trên máy chính — hãy điều khiển trực tiếp bằng bàn phím/chuột/màn cảm ứng.',
-          'warning'
-        );
-        this._updateBadge();
-        return;
-      }
-      await this._useTransport(lan, 'lan');
-      const urls = lan.getLanUrls ? lan.getLanUrls() : [];
-      this._lanBaseUrl = urls[0] || '';
-      if (!this._lanBaseUrl) {
-        this._toast('Relay LAN chưa có địa chỉ mạng nội bộ — kiểm tra cáp/Wi-Fi của máy chính.', 'warning');
-        this._updateBadge();
-        return;
-      }
-    }
-    const uid = await this._resolveUid();
-    if (!uid) {
-      this._toast(this.mode === 'lan'
-        ? 'Relay LAN chưa sẵn sàng — thử lại sau vài giây.'
-        : 'Chưa sẵn sàng đăng nhập ẩn danh — thử lại sau vài giây.', 'warning');
+  _onNetworkChange() {
+    if (!this._started || !this.kiosk || this.kiosk.enabled === false) {
+      this._updateUi();
       return;
     }
-    // QR waiting quá 15 phút → tự đóng và tạo room mới khi mở lại.
-    if (this.room && this.room.status === ROOM_STATUS.WAITING &&
-        Date.now() - this.room.createdAt > QR_WAITING_TTL_MS) {
-      const expiredId = this.room.id;
-      await this._closeRoom(expiredId).catch(() => {});
-      await this._clearRemoteData(expiredId).catch(() => {});
-      this.room = null;
-    }
-    if (!this.room || this.room.status === ROOM_STATUS.CLOSED) {
-      const ok = await this._createRoom();
-      if (!ok) return;
-    }
-    this._renderPanel();
-    if (this.room.status === ROOM_STATUS.WAITING) this._watchJoinRequests();
-    if (this.room.status === ROOM_STATUS.PAIRED) this._startPairedLoops();
-    this._startQrTimer();
-  }
-
-  /**
-   * Dò relay LAN qua localhost (ws://127.0.0.1:<cổng>).
-   * Relay trả địa chỉ LAN thật trong hello (lanUrls) để Host tạo QR — không
-   * ghi cứng IP. Hết ~1.2s không thấy relay → coi như LAN không khả dụng.
-   */
-  async _ensureLanTransport() {
-    if (this._lanTransport && this._lanTransport.isOpen && this._lanTransport.isOpen()) {
-      return this._lanTransport;
-    }
-    if (!this._lanTransport) {
-      try {
-        this._lanTransport = createLanWebSocketTransport({
-          host: LAN_RELAY_HOST,
-          port: lanRelayPort(),
-          role: 'host',
-        });
-      } catch (e) {
-        this._lanTransport = null;
-        return null;
+    if (isWanOnline()) {
+      if (!this._fsState.online && !this._fsConnecting) {
+        this._restartFirestore();
       }
+    } else {
+      this._setFirestoreOffline('Mất WAN');
     }
+    if (!this._lanState.online) {
+      if (this._lanRetryTimer) {
+        clearTimeout(this._lanRetryTimer);
+        this._lanRetryTimer = null;
+      }
+      this._connectLanOnce();
+    }
+    this._updateUi();
+  }
+
+  // ================================================================
+  //  Firestore transport
+  // ================================================================
+  _setFirestoreOffline(reason) {
+    if (this._unsubs.fsCommands) {
+      try { this._unsubs.fsCommands(); } catch (e) { /* ignore */ }
+      this._unsubs.fsCommands = null;
+    }
+    this._fsState.online = false;
+    this._fsState.connecting = false;
+    this._fsState.status = 'offline';
+    this._fsState.lastError = reason || null;
+    this._updateUi();
+  }
+
+  _scheduleFirestoreRetry() {
+    if (this._fsRetryTimer || !this._started || !this.kiosk || this.kiosk.enabled === false) return;
+    const delay = this._fsRetryDelay;
+    this._fsRetryDelay = Math.min(FS_RETRY_MAX_MS, this._fsRetryDelay * 2);
+    this._fsRetryTimer = setTimeout(() => {
+      this._fsRetryTimer = null;
+      if (!this._started || !this.kiosk || this.kiosk.enabled === false) return;
+      if (!isWanOnline()) return;
+      this._startFirestore(true);
+    }, delay);
+  }
+
+  _restartFirestore() {
+    if (this._fsRetryTimer) {
+      clearTimeout(this._fsRetryTimer);
+      this._fsRetryTimer = null;
+    }
+    if (this._unsubs.fsCommands) {
+      try { this._unsubs.fsCommands(); } catch (e) { /* ignore */ }
+      this._unsubs.fsCommands = null;
+    }
+    this._fsState.online = false;
+    this._fsState.connecting = false;
+    this._fsRetryDelay = FS_RETRY_MIN_MS;
+    return this._startFirestore(true);
+  }
+
+  async _startFirestore(force = false) {
+    if (!this._started || !this.kiosk || this.kiosk.enabled === false) return false;
+    if (!isWanOnline()) {
+      this._setFirestoreOffline('Mất WAN');
+      return false;
+    }
+    if (this._fsConnecting) return false;
+    if (this._fsState.online && !force) return true;
+    const tr = this.firestoreTransport;
+    if (!tr || typeof tr.registerKiosk !== 'function' ||
+        typeof tr.setChannel !== 'function') {
+      this._setFirestoreOffline('Firestore chưa khả dụng');
+      this._scheduleFirestoreRetry();
+      return false;
+    }
+
+    this._fsConnecting = true;
+    this._fsState.connecting = true;
+    this._fsState.status = 'connecting';
+    this._updateUi();
     try {
-      await withTimeout(this._lanTransport.ready, LAN_PROBE_TIMEOUT_MS + 300, 'LAN_PROBE_TIMEOUT');
+      const uid = await this._resolveFirestoreUid(tr);
+      if (!uid) {
+        this._setFirestoreOffline('Chưa sẵn sàng đăng nhập ẩn danh');
+        this._scheduleFirestoreRetry();
+        return false;
+      }
+      if (!isWanOnline()) {
+        this._setFirestoreOffline('Mất WAN');
+        return false;
+      }
+      this.uid = uid;
+      const kioskId = this.kiosk.kioskId;
+      const channelId = this.channelId;
+      await withTimeout(
+        Promise.resolve(tr.registerKiosk(kioskId, this._kioskDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'REMOTE_FS_REGISTER_TIMEOUT'
+      );
+      await withTimeout(
+        Promise.resolve(tr.setChannel(kioskId, channelId, this._channelDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'REMOTE_FS_CHANNEL_TIMEOUT'
+      );
+      this._subscribeCommandsFor('firestore', tr, channelId);
+      this._fsState.online = true;
+      this._fsState.connecting = false;
+      this._fsState.status = this.kiosk.revoked ? 'revoked' : 'online';
+      this._fsState.lastError = null;
+      this._fsRetryDelay = FS_RETRY_MIN_MS;
+      this._updateUi();
+      return true;
     } catch (e) {
-      try { this._lanTransport.dispose(); } catch (err) { /* ignore */ }
-      this._lanTransport = null;
-      return null;
+      this._setFirestoreOffline(e && e.message ? e.message : 'FIRESTORE_ERROR');
+      this._scheduleFirestoreRetry();
+      return false;
+    } finally {
+      this._fsConnecting = false;
+      this._fsState.connecting = false;
     }
-    return this._lanTransport;
   }
 
-  /** Đổi transport đang dùng cho room; đóng room cũ trước để không trộn 2 nơi. */
-  async _useTransport(next, mode) {
-    if (!next) return false;
-    if (this.transport === next && this.mode === mode) return true;
-    const previous = this.transport;
-    if (this.room) {
-      const oldId = this.room.id;
-      try {
-        await withTimeout(previous.updateRoom(oldId, {
-          status: ROOM_STATUS.CLOSED,
-          remoteUid: null,
-        }), 1500, 'REMOTE_CLOSE_SWITCH_TIMEOUT');
-      } catch (e) { /* transport cũ đã mất mạng — bỏ qua */ }
-      try {
-        await Promise.allSettled([
-          previous.clearCommands(oldId),
-          previous.clearJoinRequests(oldId),
-        ]);
-      } catch (e) { /* best-effort */ }
-      this.room = null;
-      this._lastMirror = null;
+  // ================================================================
+  //  LAN relay transport
+  // ================================================================
+  _bindLanState(tr) {
+    if (this._unsubs.lanState) {
+      try { this._unsubs.lanState(); } catch (e) { /* ignore */ }
+      this._unsubs.lanState = null;
     }
-    this._teardownLoops();
-    this.transport = next;
-    this.mode = mode;
-    this.uid = null; // uid Firestore ≠ uid LAN
-    this._bindLanState(mode === 'lan' ? next : null);
-    if (mode === 'wan' && previous && previous !== next && typeof previous.dispose === 'function') {
-      try { previous.dispose(); } catch (e) { /* ignore */ }
-      this._lanTransport = null;
-      this._lanBaseUrl = '';
+    this._lanStateBoundFor = tr;
+    if (tr && typeof tr.onStateChange === 'function') {
+      try {
+        this._unsubs.lanState = tr.onStateChange((state) => this._onLanState(state, tr));
+      } catch (e) { /* ignore */ }
     }
-    this._updateBadge();
-    return true;
   }
 
-  /** Đồng bộ trạng thái LAN lên NetworkMonitor (tách khỏi WAN) + badge. */
-  _bindLanState(transport) {
-    if (this._unsubLanState) {
-      try { this._unsubLanState(); } catch (e) { /* ignore */ }
-      this._unsubLanState = null;
+  _disposeOwnedLan() {
+    if (this._unsubs.lanState) {
+      try { this._unsubs.lanState(); } catch (e) { /* ignore */ }
+      this._unsubs.lanState = null;
     }
-    this._lanLinkOpen = transport ? !!transport.isOpen() : false;
-    if (transport && typeof transport.onStateChange === 'function') {
-      this._unsubLanState = transport.onStateChange((state) => {
-        this._lanLinkOpen = state === 'open';
-        this._publishLanStatus();
-        this._updateBadge();
-      });
+    if (this._unsubs.lanCommands) {
+      try { this._unsubs.lanCommands(); } catch (e) { /* ignore */ }
+      this._unsubs.lanCommands = null;
     }
-    this._publishLanStatus();
+    if (this._ownsLanTransport && this.lanTransport) {
+      try {
+        if (typeof this.lanTransport.dispose === 'function') this.lanTransport.dispose();
+      } catch (e) { /* ignore */ }
+      this.lanTransport = null;
+      this._lanStateBoundFor = null;
+    }
+  }
+
+  _scheduleLanRetry() {
+    if (this._lanRetryTimer || !this._started || !this.kiosk || this.kiosk.enabled === false) return;
+    const delay = this._lanRetryDelay;
+    this._lanRetryDelay = Math.min(LAN_RETRY_MAX_MS, this._lanRetryDelay * 2);
+    this._lanRetryTimer = setTimeout(() => {
+      this._lanRetryTimer = null;
+      if (!this._started || !this.kiosk || this.kiosk.enabled === false) return;
+      this._connectLanOnce();
+    }, delay);
+  }
+
+  async _connectLanOnce() {
+    if (!this._started || !this.kiosk || this.kiosk.enabled === false) return false;
+    if (this._lanConnecting) return false;
+    if (this._lanState.online && this._isTransportOpen(this.lanTransport)) return true;
+
+    this._lanConnecting = true;
+    this._lanState.connecting = true;
+    this._lanState.status = 'connecting';
+    this._updateUi();
+    try {
+      let tr = this.lanTransport;
+      if (!tr) {
+        if (this._injectedLanTransport) {
+          tr = this._injectedLanTransport;
+        } else {
+          if (typeof WebSocket === 'undefined') throw new Error('LAN_WEBSOCKET_UNAVAILABLE');
+          const lanPort = lanRelayPort();
+          const relayAlive = await probeLanRelay(lanPort);
+          if (!relayAlive) throw new Error('LAN_RELAY_ABSENT');
+          tr = createLanWebSocketTransport({
+            host: LAN_RELAY_HOST,
+            port: lanPort,
+            role: 'host',
+          });
+        }
+        this.lanTransport = tr;
+      }
+      if (this._lanStateBoundFor !== tr) this._bindLanState(tr);
+
+      await withTimeout(
+        Promise.resolve(tr.ready),
+        LAN_PROBE_TIMEOUT_MS + 1500,
+        'LAN_PROBE_TIMEOUT'
+      );
+      if (!this._isTransportOpen(tr)) throw new Error('LAN_NOT_OPEN');
+
+      const kioskId = this.kiosk.kioskId;
+      const channelId = this.channelId;
+      const uid = this._uidFor(tr, 'lan');
+      await withTimeout(
+        Promise.resolve(tr.registerKiosk(kioskId, this._kioskDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'LAN_REGISTER_TIMEOUT'
+      );
+      await withTimeout(
+        Promise.resolve(tr.setChannel(kioskId, channelId, this._channelDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'LAN_CHANNEL_TIMEOUT'
+      );
+      this._subscribeCommandsFor('lan', tr, channelId);
+      this._refreshLanUrls(tr);
+
+      this._lanState.online = true;
+      this._lanState.registered = true;
+      this._lanState.linkOpen = true;
+      this._lanState.connecting = false;
+      this._lanState.status = 'online';
+      this._lanState.lastError = null;
+      this._lanRetryDelay = LAN_RETRY_MIN_MS;
+      if (this._lanRetryTimer) {
+        clearTimeout(this._lanRetryTimer);
+        this._lanRetryTimer = null;
+      }
+      this._publishLanStatus();
+      this._updateUi();
+      return true;
+    } catch (e) {
+      this._lanState.online = false;
+      this._lanState.registered = false;
+      this._lanState.connecting = false;
+      this._lanState.linkOpen = this._isTransportOpen(this.lanTransport);
+      this._lanState.status = 'offline';
+      this._lanState.lastError = e && e.message ? e.message : 'LAN_ERROR';
+      this._disposeOwnedLan();
+      this._publishLanStatus();
+      this._updateUi();
+      this._scheduleLanRetry();
+      return false;
+    } finally {
+      this._lanConnecting = false;
+      this._lanState.connecting = false;
+      this._updateUi();
+    }
+  }
+
+  _onLanState(state, tr) {
+    if (this.lanTransport && tr !== this.lanTransport) return;
+    if (state === 'closed') {
+      this._lanState.linkOpen = false;
+      this._lanState.online = false;
+      this._lanState.registered = false;
+      this._lanState.status = 'offline';
+      // Chủ động đóng transport cũ để tự kiểm soát backoff 5s→30s (không để
+      // transport tự reconnect dày 1.2s khi relay tắt kéo dài).
+      if (this._ownsLanTransport) this._disposeOwnedLan();
+      this._publishLanStatus();
+      this._updateUi();
+      this._scheduleLanRetry();
+      return;
+    }
+    if (state === 'open') {
+      this._lanState.linkOpen = true;
+      this._refreshLanUrls(tr);
+      if (this._lanState.registered && this._started && this.kiosk && !this.kiosk.revoked) {
+        this._resyncLanSession(tr).catch(() => {});
+      }
+      this._updateUi();
+    }
+  }
+
+  async _resyncLanSession(tr) {
+    try {
+      const kioskId = this.kiosk.kioskId;
+      const channelId = this.channelId;
+      const uid = this._uidFor(tr, 'lan');
+      await withTimeout(
+        Promise.resolve(tr.registerKiosk(kioskId, this._kioskDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'LAN_REGISTER_TIMEOUT'
+      );
+      await withTimeout(
+        Promise.resolve(tr.setChannel(kioskId, channelId, this._channelDoc(tr, uid))),
+        OP_TIMEOUT_MS, 'LAN_CHANNEL_TIMEOUT'
+      );
+      this._lanState.online = true;
+      this._lanState.linkOpen = true;
+      this._lanState.status = 'online';
+      this._lanState.lastError = null;
+      this._lanRetryDelay = LAN_RETRY_MIN_MS;
+      this._refreshLanUrls(tr);
+      this._publishLanStatus();
+      this._updateUi();
+    } catch (e) {
+      this._lanState.online = false;
+      this._lanState.status = 'offline';
+      this._lanState.lastError = e && e.message ? e.message : 'LAN_RESYNC_ERROR';
+      this._publishLanStatus();
+      this._updateUi();
+      this._scheduleLanRetry();
+    }
+  }
+
+  _refreshLanUrls(tr) {
+    try {
+      const urls = tr && typeof tr.getLanUrls === 'function' ? tr.getLanUrls() : [];
+      this._lanState.lanUrls = Array.isArray(urls) ? urls.slice() : [];
+      this._lanState.lanBaseUrl = this._lanState.lanUrls[0] || '';
+    } catch (e) {
+      this._lanState.lanUrls = [];
+      this._lanState.lanBaseUrl = '';
+    }
   }
 
   _publishLanStatus() {
     if (typeof window === 'undefined' || !window.NetworkMonitor ||
         typeof window.NetworkMonitor.setLanStatus !== 'function') return;
     try {
-      window.NetworkMonitor.setLanStatus(this.mode === 'lan' ? this._lanLinkOpen : null);
+      window.NetworkMonitor.setLanStatus(this._started ? !!this._lanState.online : null);
     } catch (e) { /* ignore */ }
   }
 
+  // ================================================================
+  //  Tài liệu kiosk / channel
+  // ================================================================
+  _kioskDoc(tr, uid) {
+    const now = Date.now();
+    const k = this.kiosk;
+    return {
+      hostUid: uid,
+      hostProof: this.hostProof,
+      activeChannelId: this.channelId,
+      revoked: !!k.revoked,
+      keyVersion: k.keyVersion,
+      updatedAt: nowTs(tr, now),
+    };
+  }
+
+  _currentMirrorForPublish() {
+    if (this._lastMirror) return this._lastMirror;
+    try {
+      const mirror = this._composeMirror(undefined, false);
+      this._lastMirror = mirror;
+      return mirror;
+    } catch (e) {
+      return emptyMirror();
+    }
+  }
+
+  _channelDoc(tr, uid) {
+    const now = Date.now();
+    const revoked = !!(this.kiosk && this.kiosk.revoked);
+    return {
+      hostUid: uid,
+      status: revoked ? 'revoked' : 'online',
+      hostHeartbeatAt: nowTs(tr, now),
+      hostUpdatedAt: nowTs(tr, now),
+      lastAckSeq: this._lastProcessedSeq,
+      lastResult: this._lastResult,
+      mirror: revoked ? null : this._currentMirrorForPublish(),
+    };
+  }
+
+  _writeTargets() {
+    const targets = [];
+    const fs = this.firestoreTransport;
+    if (fs && (this._fsState.online || isWanOnline())) {
+      targets.push({ kind: 'firestore', tr: fs });
+    }
+    const lan = this.lanTransport;
+    if (lan && (this._lanState.online || this._isTransportOpen(lan))) {
+      targets.push({ kind: 'lan', tr: lan });
+    }
+    return targets;
+  }
+
+  _cmdUnsubKey(kind) {
+    return kind === 'lan' ? 'lanCommands' : 'fsCommands';
+  }
+
+  _subscribeCommandsFor(kind, tr, channelId) {
+    const key = this._cmdUnsubKey(kind);
+    const old = this._unsubs[key];
+    if (old) {
+      try { old(); } catch (e) { /* ignore */ }
+      this._unsubs[key] = null;
+    }
+    if (!tr || typeof tr.onCommands !== 'function' || !this.kiosk) return null;
+    const kioskId = this.kiosk.kioskId;
+    try {
+      const unsub = tr.onCommands(
+        kioskId,
+        channelId,
+        (cmds) => {
+          if (channelId !== this.channelId) return;
+          this._handleCommands(cmds || [], tr, channelId);
+        },
+        (err) => this._onCommandsError(kind, tr, err, channelId)
+      );
+      this._unsubs[key] = typeof unsub === 'function' ? unsub : null;
+      return unsub;
+    } catch (e) {
+      this._unsubs[key] = null;
+      return null;
+    }
+  }
+
+  _onCommandsError(kind, tr, error, channelId) {
+    if (channelId !== this.channelId) return;
+    if (this.kiosk && this.kiosk.revoked) return;
+    if (kind === 'firestore') {
+      if (!isWanOnline()) return;
+      this._setFirestoreOffline(error && error.message ? error.message : 'FIRESTORE_COMMAND_ERROR');
+      this._scheduleFirestoreRetry();
+    }
+  }
+
+  // ================================================================
+  //  Panel quản trị (2 link cố định + QR + copy + thu hồi/đổi khoá)
+  // ================================================================
+  async openPanel() {
+    if (!this.kiosk) {
+      try {
+        this.kiosk = this.kioskStore.ensure();
+        this._applyKioskDerived();
+      } catch (e) { /* ignore */ }
+    }
+    if (this.kiosk && this.kiosk.enabled !== false && !this._started && !this._startPromise) {
+      this.ready = this.start().catch(() => false);
+    }
+    this._renderPanel();
+    return this;
+  }
+
   closePanel() {
+    if (typeof document === 'undefined') return;
     const overlay = document.getElementById(PANEL_ID);
     if (overlay) overlay.remove();
   }
 
   _ensurePanel() {
+    if (typeof document === 'undefined' || !document.body) return null;
     let overlay = document.getElementById(PANEL_ID);
     if (overlay) return overlay;
     overlay = document.createElement('div');
     overlay.id = PANEL_ID;
     overlay.className = 'remote-modal-overlay';
-    // Đợt 1: đưa lớp phủ về thang token --z-workspace-fs (100), không đổi
-    // hành vi panel Remote (mở/đóng, QR, ghép điện thoại giữ nguyên).
     overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--z-workspace-fs);display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.62);backdrop-filter:blur(2px);';
     document.body.appendChild(overlay);
     return overlay;
   }
 
-  _renderPanel() {
-    const overlay = this._ensurePanel();
-    const room = this.room;
-    if (!room) return;
-    const isLan = this.mode === 'lan';
-    const url = isLan
-      ? buildLanRemoteUrl(this._lanBaseUrl, room.id, room.secret)
-      : buildRemoteUrl(this.origin, room.id, room.secret);
-    overlay.dataset.mode = this.mode;
-    const paired = room.status === ROOM_STATUS.PAIRED;
-    const closed = room.status === ROOM_STATUS.CLOSED;
-    const statusText = paired ? (isLan ? 'Đã kết nối điện thoại qua LAN' : 'Đã kết nối điện thoại')
-      : closed ? 'Đã ngắt kết nối'
-        : (isLan ? 'Chờ điện thoại quét QR LAN…' : 'Chờ điện thoại quét QR…');
-    const heading = isLan ? '📱 Remote LAN (cùng Wi-Fi)' : '📱 Remote điện thoại';
-    const note = isLan
-      ? 'QR mở trang <code>http://&lt;IP LAN&gt;:' + lanRelayPort() + '</code> do relay trên máy chính phục vụ — điện thoại nối WebSocket cùng host, không cần Internet. Mã phòng + khoá ghép chỉ nằm trong phần <code>#</code> của URL.'
-      : 'Mã QR chỉ chứa mã phòng + khoá ghép trong phần <code>#</code> của URL. Không có tên/SĐT bệnh nhân. QR hết hiệu lực sau 15 phút nếu chưa quét.';
+  _links() {
+    const k = this.kiosk;
+    if (!k) return { lanUrl: '', firestoreUrl: '' };
+    const lanBase = this._lanState.lanBaseUrl;
+    return {
+      lanUrl: lanBase ? buildKioskLanRemoteUrl(lanBase, k.kioskId, k.pairSecret) : '',
+      firestoreUrl: buildKioskRemoteUrl(this.origin, k.kioskId, k.pairSecret),
+    };
+  }
 
+  _panelStatusText() {
+    const k = this.kiosk;
+    if (!k) return { text: 'Remote chưa sẵn sàng', color: '#f87171' };
+    if (k.enabled === false) return { text: 'Remote đang tắt', color: '#94a3b8' };
+    if (k.revoked) return { text: 'Remote đã thu hồi — điện thoại bị khoá', color: '#f87171' };
+    if (this._lanState.online && this._fsState.online) {
+      return { text: 'Đang hoạt động — LAN + Internet song song', color: '#4ade80' };
+    }
+    if (this._lanState.online) {
+      return { text: 'Đang hoạt động — kênh LAN nội bộ', color: '#4ade80' };
+    }
+    if (this._fsState.online) {
+      return { text: 'Đang hoạt động — kênh Internet (Firestore)', color: '#4ade80' };
+    }
+    if (this._lanState.connecting || this._fsState.connecting || this._started) {
+      return { text: 'Đang dò kết nối LAN / Internet…', color: '#fbbf24' };
+    }
+    return { text: 'Chưa kết nối', color: '#94a3b8' };
+  }
+
+  _lanStatusText() {
+    if (this._lanState.online) return `Online · ${this._lanState.lanBaseUrl || 'LAN'}`;
+    if (this._lanState.connecting) return 'Đang dò relay LAN…';
+    return 'Offline — chưa thấy relay LAN trên máy chính';
+  }
+
+  _firestoreStatusText() {
+    if (this._fsState.online) return 'Online · Firestore';
+    if (this._fsState.connecting) return 'Đang kết nối Firestore…';
+    if (!isWanOnline()) return 'Offline — mất kết nối Internet (WAN)';
+    return 'Offline — chưa đồng bộ Firestore';
+  }
+
+  _renderPanel() {
+    if (typeof document === 'undefined' || !document.body) return;
+    const overlay = this._ensurePanel();
+    if (!overlay) return;
+    const k = this.kiosk;
+    if (!k) {
+      overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-label="Remote" style="width:min(520px,calc(100vw - 28px));background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:16px;padding:20px;">
+          <h2 style="margin:0 0 10px;font-size:18px;color:#fff;">📱 Remote điện thoại</h2>
+          <p style="margin:0 0 14px;color:#fbbf24;">Chưa khởi tạo được định danh Kiosk.</p>
+          <button type="button" id="remote-close-btn" style="min-width:44px;min-height:44px;border:1px solid #475569;background:transparent;color:#cbd5e1;border-radius:10px;font-size:15px;cursor:pointer;width:100%;">Đóng</button>
+        </div>`;
+      overlay.querySelector('#remote-close-btn')?.addEventListener('click', () => this.closePanel());
+      return;
+    }
+
+    const rev = !!k.revoked;
+    const lanOn = !!this._lanState.online;
+    const fsOn = !!this._fsState.online;
+    const { lanUrl, firestoreUrl } = this._links();
+    const status = this._panelStatusText();
+    const lanBase = this._lanState.lanBaseUrl;
+
+    overlay.dataset.mode = 'dual';
+    overlay.dataset.revoked = rev ? 'true' : 'false';
     overlay.innerHTML = `
-      <div role="dialog" aria-modal="true" aria-label="Remote QR" style="width:min(520px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:16px;padding:20px;box-shadow:0 24px 70px rgba(0,0,0,0.6);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <div role="dialog" aria-modal="true" aria-label="Remote QR và quản trị khoá" style="width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:16px;padding:20px;box-shadow:0 24px 70px rgba(0,0,0,0.6);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px;">
-          <h2 style="margin:0;font-size:19px;color:#fff;">${heading}</h2>
+          <h2 style="margin:0;font-size:19px;color:#fff;">📱 Remote điện thoại (LAN + Internet)</h2>
           <button type="button" id="remote-close-btn" aria-label="Đóng" style="min-width:44px;min-height:44px;border:1px solid #475569;background:transparent;color:#cbd5e1;border-radius:10px;font-size:20px;cursor:pointer;">×</button>
         </div>
-        <p id="remote-panel-status" data-test="remote-panel-status" data-mode="${this.mode}" style="margin:6px 0 16px;font-size:14px;color:${paired ? '#4ade80' : closed ? '#f87171' : '#fbbf24'};font-weight:700;">${statusText}</p>
-        <div id="remote-qr-svg" data-test="remote-qr-svg" style="display:flex;justify-content:center;background:#fff;border-radius:12px;padding:12px;margin:0 auto 12px;max-width:280px;"></div>
-        <div id="remote-qr-url" data-test="remote-qr-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;word-break:break-all;color:#94a3b8;background:#111c33;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:14px;">${url.replace(/</g, '&lt;')}</div>
+        <p id="remote-panel-status" data-test="remote-panel-status" data-mode="dual" data-status="${rev ? 'revoked' : (lanOn || fsOn ? 'online' : 'connecting')}" style="margin:6px 0 6px;font-size:14px;color:${status.color};font-weight:700;">${escapeHtml(status.text)}</p>
+        <p id="remote-key-version" data-test="remote-key-version" style="margin:0 0 14px;font-size:12px;color:#94a3b8;">Kiosk <code>${escapeHtml(k.kioskId)}</code> · Phiên bản khoá <strong>v${Number(k.keyVersion) || 1}</strong> · Kênh <code style="word-break:break-all;">${escapeHtml(this.channelId || '')}</code></p>
+
+        <section data-channel="lan" style="border:1px solid #1e293b;border-radius:12px;padding:12px;margin-bottom:12px;background:#111c33;">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <strong style="font-size:14px;color:#e2e8f0;">LAN nội bộ (relay B9)</strong>
+            <span id="remote-lan-status" data-test="remote-lan-status" style="font-size:11px;font-weight:700;color:${lanOn ? '#4ade80' : '#fbbf24'};">${escapeHtml(this._lanStatusText())}</span>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+            <div id="remote-lan-qr-svg" data-test="remote-lan-qr-svg" style="display:flex;justify-content:center;background:#fff;border-radius:10px;padding:8px;min-width:120px;min-height:120px;align-items:center;color:#334155;font-size:11px;"></div>
+            <div style="flex:1 1 220px;min-width:0;">
+              <div id="remote-lan-url" data-test="remote-lan-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;word-break:break-all;color:#94a3b8;background:#0b1220;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:8px;">${lanUrl ? escapeHtml(lanUrl) : (lanBase ? 'Đang tạo link LAN…' : 'Chưa có địa chỉ LAN — relay LAN chưa chạy')}</div>
+              <button type="button" id="remote-copy-lan" data-test="remote-copy-lan" ${lanUrl ? '' : 'disabled'} style="min-height:44px;width:100%;border:1px solid ${lanUrl ? '#3b82f6' : '#334155'};border-radius:9px;background:${lanUrl ? '#1d4ed8' : '#1e293b'};color:${lanUrl ? '#fff' : '#64748b'};font-weight:700;font-size:14px;cursor:${lanUrl ? 'pointer' : 'not-allowed'};">📋 Sao chép link LAN</button>
+            </div>
+          </div>
+        </section>
+
+        <section data-channel="firestore" style="border:1px solid #1e293b;border-radius:12px;padding:12px;margin-bottom:14px;background:#111c33;">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <strong style="font-size:14px;color:#e2e8f0;">Internet (Firestore)</strong>
+            <span id="remote-firestore-status" data-test="remote-firestore-status" style="font-size:11px;font-weight:700;color:${fsOn ? '#4ade80' : '#fbbf24'};">${escapeHtml(this._firestoreStatusText())}</span>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+            <div id="remote-firestore-qr-svg" data-test="remote-firestore-qr-svg" style="display:flex;justify-content:center;background:#fff;border-radius:10px;padding:8px;min-width:120px;min-height:120px;align-items:center;color:#334155;font-size:11px;"></div>
+            <div style="flex:1 1 220px;min-width:0;">
+              <div id="remote-firestore-url" data-test="remote-firestore-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;word-break:break-all;color:#94a3b8;background:#0b1220;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:8px;">${escapeHtml(firestoreUrl)}</div>
+              <button type="button" id="remote-copy-firestore" data-test="remote-copy-firestore" style="min-height:44px;width:100%;border:1px solid #3b82f6;border-radius:9px;background:#1d4ed8;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">📋 Sao chép link Internet</button>
+            </div>
+          </div>
+        </section>
+
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" id="remote-disconnect-btn" data-test="remote-disconnect" style="flex:1 1 160px;min-height:48px;border:none;border-radius:10px;background:#b91c1c;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Ngắt điện thoại</button>
-          <button type="button" id="remote-new-qr-btn" data-test="remote-new-qr" style="flex:1 1 160px;min-height:48px;border:1px solid #475569;border-radius:10px;background:transparent;color:#e2e8f0;font-weight:700;font-size:15px;cursor:pointer;">Đổi mã QR</button>
+          <button type="button" id="remote-revoke-btn" data-test="remote-revoke" style="flex:1 1 160px;min-height:48px;border:none;border-radius:10px;background:${rev ? '#15803d' : '#b91c1c'};color:#fff;font-weight:700;font-size:15px;cursor:pointer;">${rev ? 'Bật lại Remote' : 'Thu hồi Remote'}</button>
+          <button type="button" id="remote-rotate-btn" data-test="remote-rotate" style="flex:1 1 180px;min-height:48px;border:1px solid #f59e0b;border-radius:10px;background:#78350f;color:#fde68a;font-weight:700;font-size:15px;cursor:pointer;">🔑 Đổi khoá bí mật mới</button>
         </div>
-        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">${note}</p>
+        <p style="margin:14px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Link cố định chỉ chứa <code>#kiosk=...&amp;k=...</code> trong phần <code>#</code> (không query, không PHI). F5 màn chính không đổi khoá. Thu hồi khoá điện thoại ngay; Đổi khoá làm chết link cũ và tạo link mới.</p>
       </div>`;
 
-    const qrBox = overlay.querySelector('#remote-qr-svg');
-    this._renderQr(qrBox, url);
+    this._renderQr(overlay.querySelector('#remote-lan-qr-svg'), lanUrl, lanBase ? 'Đang tạo QR…' : 'Relay LAN offline');
+    this._renderQr(overlay.querySelector('#remote-firestore-qr-svg'), firestoreUrl, 'Đang tạo QR…');
 
-    overlay.querySelector('#remote-close-btn').addEventListener('click', () => this.closePanel());
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) this.closePanel(); });
-    overlay.querySelector('#remote-disconnect-btn').addEventListener('click', () => this.disconnect());
-    overlay.querySelector('#remote-new-qr-btn').addEventListener('click', () => this.rotateRoom());
+    const closeBtn = overlay.querySelector('#remote-close-btn');
+    if (closeBtn) closeBtn.addEventListener('click', () => this.closePanel());
+    overlay.onclick = (e) => { if (e.target === overlay) this.closePanel(); };
+
+    const copyLan = overlay.querySelector('#remote-copy-lan');
+    if (copyLan) copyLan.addEventListener('click', () => this._copyLink(lanUrl, 'link LAN'));
+    const copyFs = overlay.querySelector('#remote-copy-firestore');
+    if (copyFs) copyFs.addEventListener('click', () => this._copyLink(firestoreUrl, 'link Internet'));
+
+    const revokeBtn = overlay.querySelector('#remote-revoke-btn');
+    if (revokeBtn) revokeBtn.addEventListener('click', () => {
+      if (this.kiosk && this.kiosk.revoked) this.reEnable();
+      else this.revoke();
+    });
+    const rotateBtn = overlay.querySelector('#remote-rotate-btn');
+    if (rotateBtn) rotateBtn.addEventListener('click', () => this._confirmRotate());
     this._updateBadge();
   }
 
-  _renderQr(container, url) {
+  _renderQr(container, url, fallbackText) {
     if (!container) return;
+    if (!url) {
+      container.textContent = fallbackText || 'Chưa có link';
+      return;
+    }
     try {
       const factory = (typeof window !== 'undefined') ? window.qrcode : null;
       if (typeof factory === 'function') {
         const qr = factory(0, 'M');
         qr.addData(url);
         qr.make();
-        container.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+        container.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
         const svg = container.querySelector('svg');
-        if (svg) { svg.style.width = '100%'; svg.style.maxWidth = '256px'; svg.style.height = 'auto'; }
+        if (svg) {
+          svg.style.width = '100%';
+          svg.style.maxWidth = '190px';
+          svg.style.height = 'auto';
+        }
       } else {
         container.textContent = url;
       }
@@ -379,284 +951,330 @@ export class RemoteHost {
     }
   }
 
-  // ================================================================
-  //  Tạo / đóng room
-  // ================================================================
-  async _createRoom() {
-    if (this.mode !== 'lan' && !isWanOnline()) {
-      this._toast('Remote qua Internet cần mạng — kiểm tra kết nối rồi thử lại.', 'warning');
-      this._teardownLoops();
-      this.room = null;
-      if (typeof document !== 'undefined' && document.getElementById(PANEL_ID)) {
-        this.closePanel();
-      }
-      this._updateBadge();
-      return false;
+  _copyLink(url, label) {
+    if (!url) {
+      this._toast(`Chưa có ${label} để sao chép.`, 'warning');
+      return;
     }
-    const uid = await this._resolveUid();
-    if (!uid) return false;
-    const roomId = generateRoomId();
-    const secret = generatePairSecret();
-    const now = Date.now();
-    const data = {
-      hostUid: uid,
-      remoteUid: null,
-      pairSecret: secret,
-      status: ROOM_STATUS.WAITING,
-      createdAt: this.transport.serverTimestamp ? this.transport.serverTimestamp() : nowTs(this.transport, now),
-      expiresAt: nowTs(this.transport, now + ROOM_TTL_MS),
-      hostHeartbeatAt: nowTs(this.transport, now),
-      lastAckSeq: 0,
-      lastResult: null,
-      mirror: null,
-    };
+    const done = () => this._toast(`Đã sao chép ${label}.`, 'success');
     try {
-      await withTimeout(
-        this.transport.setRoom(roomId, data),
-        CREATE_ROOM_TIMEOUT_MS,
-        'REMOTE_CREATE_ROOM_TIMEOUT'
-      );
-    } catch (e) {
-      const timedOut = /REMOTE_CREATE_ROOM_TIMEOUT/.test((e && e.message) || '');
-      // Dọn trạng thái dở: không giữ room/badge/panel ở trạng thái "chờ QR".
-      this.room = null;
-      this._teardownLoops();
-      if (typeof document !== 'undefined' && document.getElementById(PANEL_ID)) {
-        this.closePanel();
+      if (typeof navigator !== 'undefined' && navigator.clipboard &&
+          typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(url).then(done).catch(() => this._fallbackCopy(url, label));
+        return;
       }
-      this._updateBadge();
-      this._toast(
-        timedOut
-          ? 'Không tạo được phòng Remote sau 5 giây (mạng chậm hoặc mất kết nối). Kiểm tra mạng rồi thử lại.'
-          : 'Không tạo được phòng Remote (kiểm tra mạng/Firestore).',
-        'error'
-      );
-      return false;
+    } catch (e) { /* fallback bên dưới */ }
+    this._fallbackCopy(url, label);
+  }
+
+  _fallbackCopy(url, label) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      this._toast(`Đã sao chép ${label}.`, 'success');
+    } catch (e) {
+      this._toast(`Không sao chép được ${label}.`, 'warning');
     }
-    this.room = {
-      id: roomId, secret, createdAt: now, status: ROOM_STATUS.WAITING,
-      hostUid: uid, remoteUid: null, deviceLabel: '',
-    };
-    this._lastProcessedSeq = 0;
-    this._lastResult = null;
-    this._lastCommandAt = now;
+  }
+
+  _confirmRotate() {
+    const message = 'Đổi khoá bí mật mới?\nToàn bộ điện thoại đang kết nối bằng link cũ sẽ bị khoá ngay. ' +
+      'Bạn cần quét QR/link mới trên màn chính.';
+    const run = () => { this.rotateKeySecret().catch(() => {}); };
+    if (typeof window !== 'undefined' && typeof window.showGlobalConfirm === 'function') {
+      let decided = false;
+      try {
+        const ret = window.showGlobalConfirm(message, {
+          title: 'Đổi khoá Remote?',
+          confirmText: 'Đổi khoá',
+          cancelText: 'Huỷ',
+          type: 'warning',
+          onConfirm: () => {
+            decided = true;
+            run();
+          },
+          onCancel: () => { decided = true; },
+        });
+        if (ret && typeof ret.then === 'function') {
+          ret.then((ok) => { if (!decided && ok) run(); }, () => {});
+        }
+      } catch (e) {
+        run();
+      }
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(message)) return;
+    }
+    run();
+  }
+
+  // ================================================================
+  //  Quản trị khoá: Thu hồi / Bật lại / Đổi khoá
+  // ================================================================
+  async revoke() {
+    if (!this.kiosk) {
+      try { this.kiosk = this.kioskStore.ensure(); } catch (e) { /* ignore */ }
+    }
+    if (!this.kiosk) return false;
+    try {
+      this.kiosk = this.kioskStore.setRevoked(true);
+      this._applyKioskDerived();
+    } catch (e) { /* vẫn tiếp tục đồng bộ nếu có */ }
+    this._fsState.status = 'revoked';
+    this._lanState.status = 'revoked';
+    this._updateUi();
+
+    const kioskId = this.kiosk.kioskId;
+    const channelId = this.channelId;
+    const targets = this._writeTargets();
+    await Promise.allSettled(targets.map(async ({ kind, tr }) => {
+      const now = Date.now();
+      await this._updateChannelOn(kind, tr, channelId, {
+        status: 'revoked',
+        mirror: null,
+        hostUpdatedAt: nowTs(tr, now),
+        hostHeartbeatAt: nowTs(tr, now),
+      });
+      await this._clearCommandsOn(kind, tr, channelId);
+      await this._updateKioskOn(kind, tr, {
+        revoked: true,
+        activeChannelId: channelId,
+        updatedAt: nowTs(tr, now),
+      });
+    }));
+    this._updateUi();
+    this._toast('Đã thu hồi Remote — điện thoại sẽ bị khoá ngay.', 'warning');
     return true;
   }
 
-  async _closeRoom(roomId) {
+  async reEnable() {
+    if (!this.kiosk) {
+      try { this.kiosk = this.kioskStore.ensure(); } catch (e) { /* ignore */ }
+    }
+    if (!this.kiosk) return false;
     try {
-      await this.transport.updateRoom(roomId, {
-        status: ROOM_STATUS.CLOSED,
-        remoteUid: null,
-        hostUpdatedAt: nowTs(this.transport),
+      this.kiosk = this.kioskStore.setRevoked(false);
+      this._applyKioskDerived();
+    } catch (e) { /* ignore */ }
+    this._fsState.status = this._fsState.online ? 'online' : this._fsState.status;
+    this._lanState.status = this._lanState.online ? 'online' : this._lanState.status;
+    this._updateUi();
+
+    const kioskId = this.kiosk.kioskId;
+    const channelId = this.channelId;
+    const targets = this._writeTargets();
+    await Promise.allSettled(targets.map(async ({ kind, tr }) => {
+      const now = Date.now();
+      const uid = this._uidFor(tr, kind);
+      await this._updateKioskOn(kind, tr, {
+        revoked: false,
+        activeChannelId: channelId,
+        keyVersion: this.kiosk.keyVersion,
+        updatedAt: nowTs(tr, now),
       });
-    } catch (e) { /* room có thể đã bị xóa */ }
-    this._teardownLoops();
-    if (this.room && this.room.id === roomId) {
-      this.room.status = ROOM_STATUS.CLOSED;
-      this.room.remoteUid = null;
+      await this._setChannelOn(kind, tr, channelId, this._channelDoc(tr, uid));
+      this._subscribeCommandsFor(kind, tr, channelId);
+    }));
+    this.publishMirror(undefined, { force: true });
+    this._updateUi();
+    this._toast('Đã bật lại Remote.', 'success');
+    return true;
+  }
+
+  /** Alias rõ nghĩa. */
+  async unrevoke() { return this.reEnable(); }
+
+  async rotateKeySecret() {
+    if (!this.kiosk) {
+      try { this.kiosk = this.kioskStore.ensure(); } catch (e) { /* ignore */ }
     }
-  }
-
-  async _clearRemoteData(roomId) {
-    try { await this.transport.clearCommands(roomId); } catch (e) { /* best-effort */ }
-    try { await this.transport.clearJoinRequests(roomId); } catch (e) { /* best-effort */ }
-  }
-
-  /** Ngắt điện thoại: Rules chặn mọi lệnh tiếp theo ngay khi status=closed. */
-  async disconnect(reason) {
-    if (!this.room) return;
-    const roomId = this.room.id;
-    await this._closeRoom(roomId);
-    await this._clearRemoteData(roomId);
-    this._lastMirror = null;
-    if (document.getElementById(PANEL_ID)) this._renderPanel();
-    this._updateBadge();
-    this._toast(reason || 'Đã ngắt kết nối điện thoại.', 'info');
-  }
-
-  /** Đổi mã QR: thu hồi room cũ rồi tạo room/QR mới. */
-  async rotateRoom() {
-    if (this.room) {
-      const oldId = this.room.id;
-      await this._closeRoom(oldId);
-      await this._clearRemoteData(oldId);
-    }
-    this.room = null;
-    this._lastMirror = null;
-    const ok = await this._createRoom();
-    if (ok) {
-      this._renderPanel();
-      this._watchJoinRequests();
-      this._startQrTimer();
-    }
-    this._updateBadge();
-  }
-
-  // ================================================================
-  //  Ghép phòng
-  // ================================================================
-  _watchJoinRequests() {
-    if (!this.room || this.room.status !== ROOM_STATUS.WAITING) return;
-    if (this._unsubJoin) { this._unsubJoin(); this._unsubJoin = null; }
-    const roomId = this.room.id;
-    this._unsubJoin = this.transport.onJoinRequests(roomId, (requests) => {
-      if (!this.room || this.room.id !== roomId) return;
-      if (this.room.status !== ROOM_STATUS.WAITING) return;
-      const req = (requests || []).find((r) => r && r.uid && r.id);
-      if (!req || this._approvalPending) return;
-      this._askApprove(req);
-    }, () => { /* Rules/kh mạng: giữ panel, không phá phiên khám */ });
-  }
-
-  _askApprove(req) {
-    this._approvalPending = true;
-    const label = String(req.deviceLabel || 'Thiết bị').slice(0, 60);
-    const accept = async () => {
-      try { await this._acceptJoin(req); } finally { this._approvalPending = false; }
-    };
-    const reject = async () => {
-      this._approvalPending = false;
-      try { await this.transport.deleteJoinRequest(this.room.id, req.uid); } catch (e) { /* ignore */ }
-    };
-    if (typeof window !== 'undefined' && typeof window.showGlobalConfirm === 'function') {
-      window.showGlobalConfirm(
-        `Điện thoại "${label}" xin điều khiển màn chính.\nChấp nhận chỉ khi đúng điện thoại của bác sĩ.`,
-        {
-          title: 'Ghép điện thoại Remote?',
-          confirmText: 'Chấp nhận',
-          cancelText: 'Từ chối',
-          type: 'warning',
-          onConfirm: accept,
-          onCancel: reject,
-        }
-      );
-    } else {
-      // Không có modal toàn cục (trang tối giản) → từ chối an toàn.
-      reject();
-    }
-  }
-
-  async _acceptJoin(req) {
-    if (!this.room || this.room.status !== ROOM_STATUS.WAITING) return;
-    const roomId = this.room.id;
-    if (req.secret !== this.room.secret) {
-      try { await this.transport.deleteJoinRequest(roomId, req.uid); } catch (e) { /* ignore */ }
-      return;
-    }
-    const now = Date.now();
-    const mirror = this._composeMirror(undefined, false);
+    if (!this.kiosk) return false;
+    const oldKiosk = this.kiosk;
+    const oldChannelId = this.channelId || deriveChannelId(oldKiosk.kioskId, oldKiosk.pairSecret);
     try {
-      await this.transport.updateRoom(roomId, {
-        remoteUid: req.uid,
-        status: ROOM_STATUS.PAIRED,
-        hostHeartbeatAt: nowTs(this.transport, now),
-        hostUpdatedAt: nowTs(this.transport, now),
-        mirror,
-        lastAckSeq: this._lastProcessedSeq,
-        lastResult: this._lastResult,
-      });
+      this.kiosk = this.kioskStore.rotateSecret();
+      this._applyKioskDerived();
     } catch (e) {
-      this._toast('Không ghép được điện thoại (Rules/mạng).', 'error');
-      return;
+      return false;
     }
-    this.room.status = ROOM_STATUS.PAIRED;
-    this.room.remoteUid = req.uid;
-    this.room.deviceLabel = req.deviceLabel || '';
-    this._lastMirror = mirror;
-    this._lastCommandAt = now;
-    // Dọn TOÀN BỘ joinRequests của room (không chỉ req.uid): điện thoại khác
-    // đang chờ sẽ nhận permission-denied và tự khóa ngay, không polling tiếp.
-    try { await this.transport.clearJoinRequests(roomId); } catch (e) { /* ignore */ }
-    if (this._unsubJoin) { this._unsubJoin(); this._unsubJoin = null; }
-    this._startPairedLoops();
-    if (document.getElementById(PANEL_ID)) this._renderPanel();
-    this._updateBadge();
-    this._toast('Đã kết nối điện thoại Remote.', 'success');
+    const newChannelId = this.channelId;
+    const kioskId = this.kiosk.kioskId;
+    this._updateUi();
+
+    const targets = this._writeTargets();
+    await Promise.allSettled(targets.map(async ({ kind, tr }) => {
+      const now = Date.now();
+      const uid = this._uidFor(tr, kind);
+      // 1) Đóng kênh cũ
+      await this._updateChannelOn(kind, tr, oldChannelId, {
+        status: 'revoked',
+        mirror: null,
+        hostUpdatedAt: nowTs(tr, now),
+        hostHeartbeatAt: nowTs(tr, now),
+      });
+      await this._clearCommandsOn(kind, tr, oldChannelId);
+      // 2) Cập nhật kiosk trỏ kênh mới + keyVersion tăng
+      await this._updateKioskOn(kind, tr, {
+        activeChannelId: newChannelId,
+        revoked: false,
+        keyVersion: this.kiosk.keyVersion,
+        updatedAt: nowTs(tr, now),
+      });
+      // 3) Mở kênh mới với mirror hiện tại
+      await this._setChannelOn(kind, tr, newChannelId, this._channelDoc(tr, uid));
+      // 4) Nghe lệnh trên kênh mới
+      this._subscribeCommandsFor(kind, tr, newChannelId);
+    }));
+    this.publishMirror(undefined, { force: true });
+    this._updateUi();
+    this._toast(`Đã đổi khoá bí mật (v${this.kiosk.keyVersion}) — link cũ đã chết.`, 'success');
+    return true;
+  }
+
+  async rotateSecret() { return this.rotateKeySecret(); }
+  async rotateKey() { return this.rotateKeySecret(); }
+  async rotateRoom() { return this.rotateKeySecret(); }
+
+  // ================================================================
+  //  Ghi transport helpers
+  // ================================================================
+  async _updateChannelOn(kind, tr, channelId, patch) {
+    if (!tr || !channelId || typeof tr.updateChannel !== 'function') return false;
+    try {
+      await withTimeout(
+        Promise.resolve(tr.updateChannel(this.kiosk.kioskId, channelId, patch)),
+        OP_TIMEOUT_MS, 'REMOTE_CHANNEL_UPDATE_TIMEOUT'
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async _setChannelOn(kind, tr, channelId, data) {
+    if (!tr || !channelId || typeof tr.setChannel !== 'function') return false;
+    try {
+      await withTimeout(
+        Promise.resolve(tr.setChannel(this.kiosk.kioskId, channelId, data)),
+        OP_TIMEOUT_MS, 'REMOTE_CHANNEL_SET_TIMEOUT'
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async _updateKioskOn(kind, tr, patch) {
+    if (!tr || typeof tr.updateKiosk !== 'function' || !this.kiosk) return false;
+    try {
+      await withTimeout(
+        Promise.resolve(tr.updateKiosk(this.kiosk.kioskId, patch)),
+        OP_TIMEOUT_MS, 'REMOTE_KIOSK_UPDATE_TIMEOUT'
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async _clearCommandsOn(kind, tr, channelId) {
+    if (!tr || typeof tr.clearCommands !== 'function' || !this.kiosk) return false;
+    try {
+      await withTimeout(
+        Promise.resolve(tr.clearCommands(this.kiosk.kioskId, channelId)),
+        OP_TIMEOUT_MS, 'REMOTE_CLEAR_COMMANDS_TIMEOUT'
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async _deleteCommand(cmdId, transport, channelId) {
+    if (!cmdId || !this.kiosk) return;
+    const targets = transport
+      ? [{ kind: 'one', tr: transport }]
+      : this._writeTargets();
+    const targetChannel = channelId || this.channelId;
+    await Promise.allSettled(targets.map(async ({ tr }) => {
+      if (!tr || typeof tr.deleteCommand !== 'function') return;
+      try {
+        await withTimeout(
+          Promise.resolve(tr.deleteCommand(this.kiosk.kioskId, targetChannel, cmdId)),
+          2500, 'REMOTE_DELETE_COMMAND_TIMEOUT'
+        );
+      } catch (e) { /* best-effort */ }
+    }));
   }
 
   // ================================================================
-  //  Vòng lặp paired: heartbeat + commands
+  //  Xử lý lệnh
   // ================================================================
-  _startPairedLoops() {
-    if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
-    if (!this._subscribed) {
-      this._subscribed = true;
-      this._watchCommands();
-    }
-    if (!this._heartbeatTimer) {
-      this._heartbeatTimer = setInterval(() => this._heartbeat(), HOST_HEARTBEAT_MS);
-    }
-  }
-
-  _heartbeat() {
-    if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
-    const now = Date.now();
-    const patch = { hostHeartbeatAt: nowTs(this.transport, now), hostUpdatedAt: nowTs(this.transport, now) };
-    // Gia hạn tối đa 8 giờ kể từ lúc tạo room nếu đang dùng.
-    const maxAt = this.room.createdAt + ROOM_MAX_TTL_MS;
-    if (now + ROOM_EXTEND_WINDOW_MS > this.room.createdAt + ROOM_TTL_MS && now < maxAt) {
-      patch.expiresAt = nowTs(this.transport, Math.min(now + ROOM_TTL_MS, maxAt));
-    }
-    this.transport.updateRoom(this.room.id, patch).catch(() => {});
-  }
-
-  _watchCommands() {
-    if (!this.room) return;
-    if (this._unsubCommands) { this._unsubCommands(); this._unsubCommands = null; }
-    const roomId = this.room.id;
-    this._unsubCommands = this.transport.onCommands(roomId, (cmds) => {
-      if (!this.room || this.room.id !== roomId) return;
-      this._handleCommands(cmds || []);
-    }, () => {
-      // permission-denied sau khi bị ngắt → coi như đã đóng.
-      if (this.room && this.room.status === ROOM_STATUS.CLOSED) this._teardownLoops();
-    });
-  }
-
-  async _handleCommands(cmds) {
-    if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
-    const list = [...cmds].sort((a, b) => Number(a.seq) - Number(b.seq));
+  async _handleCommands(cmds, transport, channelId) {
+    if (!this.kiosk || this.kiosk.revoked) return;
+    if (channelId && channelId !== this.channelId) return;
+    const list = [...cmds].sort((a, b) => (Number(a && a.seq) || 0) - (Number(b && b.seq) || 0));
     for (const cmd of list) {
       if (!cmd || !cmd.id) continue;
       if (this._processedIds.has(cmd.id)) continue;
       this._processedIds.add(cmd.id);
-      if (this._processedIds.size > 500) this._processedIds.clear();
+      while (this._processedIds.size > DEDUP_CMD_LIMIT) {
+        const oldest = this._processedIds.values().next().value;
+        if (oldest === undefined) break;
+        this._processedIds.delete(oldest);
+      }
 
+      const sender = String(cmd.senderUid || 'unknown');
       const seq = Number(cmd.seq) || 0;
+      const lastSeq = this._processedBySender.get(sender) || 0;
       const created = toMillis(cmd.createdAt);
-      // Lưu ý đồng hồ: so sánh với giờ MÁY HOST. Nếu đồng hồ Host nhanh hơn
-      // server > 15s thì lệnh vừa tạo có thể bị coi là quá hạn và bị bỏ qua
-      // (Rules đã buộc createdAt là timestamp; không có server offset ở client).
       const tooOld = created > 0 && (Date.now() - created > COMMAND_MAX_AGE_MS);
-      if (seq <= this._lastProcessedSeq || tooOld) {
-        this._deleteCommand(cmd.id);
+      if (seq <= lastSeq || tooOld) {
+        await this._deleteCommand(cmd.id, transport, channelId);
         continue;
       }
+
       if (!COMMAND_WHITELIST.includes(cmd.type)) {
+        this._processedBySender.set(sender, Math.max(lastSeq, seq));
         this._lastProcessedSeq = Math.max(this._lastProcessedSeq, seq);
         this._lastResult = { seq, ok: false, message: 'Lệnh không hợp lệ' };
-        this._deleteCommand(cmd.id);
+        await this._deleteCommand(cmd.id, transport, channelId);
         continue;
       }
 
-      // Điện thoại tự ngắt: đóng room (status closed, remoteUid null) + dọn
-      // commands/joinRequests; Rules chặn mọi lệnh sau đó.
+      // Đánh dấu seq trước khi await để 2 transport/2 lần giao đồng thời không xử lý kép.
+      this._processedBySender.set(sender, Math.max(lastSeq, seq));
+
       if (cmd.type === REMOTE_COMMANDS.DISCONNECT) {
         this._lastProcessedSeq = Math.max(this._lastProcessedSeq, seq);
         this._lastResult = { seq, ok: true, message: 'Điện thoại đã ngắt' };
-        this._deleteCommand(cmd.id);
-        await this.disconnect();
-        return;
+        await this._deleteCommand(cmd.id, transport, channelId);
+        this.publishMirror(undefined, { force: true });
+        continue;
       }
 
       this._lastCommandAt = Date.now();
-      const result = this._executeCommand(cmd);
+      let result;
+      try {
+        result = await Promise.resolve(this._executeCommand(cmd));
+      } catch (e) {
+        result = { ok: false, message: 'Không thực hiện được' };
+      }
+      if (!result) result = { ok: false, message: 'Không thực hiện được' };
       this._lastProcessedSeq = Math.max(this._lastProcessedSeq, seq);
-      this._lastResult = { seq, ok: result.ok, message: result.message };
-      this._deleteCommand(cmd.id);
-      // Chỉ publish mirror SAU khi render/ensurePaths xong — tránh đẩy mirror
-      // rỗng (rowIndex null) ngay sau SET_EYE/SHUFFLE/NEXT/PREV.
+      this._lastResult = {
+        seq,
+        ok: !!result.ok,
+        message: result.message || (result.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
+      };
+      await this._deleteCommand(cmd.id, transport, channelId);
       if (result.wait && typeof result.wait.then === 'function') {
         try { await result.wait; } catch (e) { /* render lỗi: vẫn publish trạng thái hiện có */ }
       }
@@ -664,7 +1282,6 @@ export class RemoteHost {
     }
   }
 
-  /** Chờ render của module hiện tại xong (nếu module hỗ trợ whenSettled). */
   _moduleRenderWait() {
     try {
       const active = this._resolveActiveModule();
@@ -677,11 +1294,6 @@ export class RemoteHost {
     return null;
   }
 
-  /**
-   * Vùng Khám có đang thực sự hiển thị không? Dùng để phát hiện cờ workspace
-   * bị lệch với bài đang mở. Lobby/game Huấn luyện luôn ẩn vùng này nên
-   * guard P0 (không điều khiển ngầm ETDRS) vẫn được giữ nguyên.
-   */
   _diagnosticVisible() {
     if (typeof document === 'undefined') return false;
     const diag = document.getElementById('workspace-diagnostic');
@@ -695,17 +1307,6 @@ export class RemoteHost {
     }
   }
 
-  /**
-   * Module đang thực sự hiển thị. Workspace Huấn luyện chạy game ngoài
-   * testModules (state.currentTest không đổi) → lấy currentGame của
-   * therapeuticMenu để routing M1 và mirror đúng bài đang chơi.
-   *
-   * Cờ toggle có thể còn 'therapeutic' sau khi rời game M1 trong khi bác sĩ đã
-   * mở lại bảng thị lực ở vùng Khám → mirror Xa/Gần bị rỗng (module null).
-   * Chỉ suy ra 'diagnostic' khi KHÔNG có game và vùng Khám thực sự hiển thị;
-   * lobby Huấn luyện vẫn trả module null tuyệt đối.
-   * @returns {{workspace:string, testId:string|null, module:Object|null}}
-   */
   _resolveActiveModule() {
     const reported = this.getWorkspace ? this.getWorkspace() : 'diagnostic';
     const game = (reported === 'therapeutic' && typeof window !== 'undefined' && window.therapeuticMenu)
@@ -716,124 +1317,173 @@ export class RemoteHost {
       workspace = 'diagnostic';
     }
     if (workspace === 'therapeutic') {
-      // Workspace Huấn luyện: TUYỆT ĐỐI không fallback về testModules —
-      // state.currentTest có thể còn là ETDRS từ workspace Khám, khiến điện
-      // thoại điều khiển ngầm ETDRS ở Lobby hoặc khi chạy M2–M13.
-      return { workspace, testId: game?.testId || null, module: game || null };
+      return { workspace, testId: game && game.testId ? game.testId : null, module: game || null };
     }
     const testId = this.getTestId ? this.getTestId() : null;
     const module = this.getModule ? this.getModule(testId) : null;
     return { workspace, testId, module };
   }
 
-  _executeCommand(cmd) {
-    const result = this._executeCommandNow(cmd) || { ok: false, message: 'Không thực hiện được' };
-    result.wait = this._moduleRenderWait();
-    return result;
+  _hasBlockingModal() {
+    if (typeof document === 'undefined') return false;
+    const sel = '.exam-modal, .modal-optimized, .global-dialog-overlay, .cc-modal-overlay, ' +
+      '.calib-modal-overlay, .okn-warning-overlay, .vt-dialog-overlay, .custom-modal, #global-result-modal';
+    try {
+      const nodes = document.querySelectorAll(sel);
+      for (const el of nodes) {
+        if (!el || el.hidden) continue;
+        if (el.id === PANEL_ID) continue;
+        if (typeof el.closest === 'function' && el.closest('.remote-modal-overlay')) continue;
+        if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) continue;
+        const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+        return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
   }
 
-  /** Các bảng thị lực (Snellen riêng / Xa hợp nhất / Gần) có handleRemoteCommand. */
-  _isVaChartModule(mod) {
-    if (!mod || typeof mod.handleRemoteCommand !== 'function') return false;
-    return VA_CHART_TEST_IDS.includes(mod.id);
+  _getActiveAdapter(testId) {
+    try {
+      if (typeof this.getActiveAdapter === 'function') return this.getActiveAdapter(testId) || null;
+    } catch (e) { /* ignore */ }
+    return null;
   }
 
-  _executeCommandNow(cmd) {
+  _normalizeResult(res) {
+    if (res == null) return { ok: false, message: 'Không thực hiện được' };
+    if (typeof res === 'boolean') {
+      return { ok: res, message: res ? 'Đã thực hiện' : 'Không thực hiện được' };
+    }
+    return {
+      ok: !!res.ok,
+      message: res.message || (res.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
+    };
+  }
+
+  _callAdapterCommand(adapter, mod, remoteCmd, testId) {
+    if (!adapter) return null;
+    try {
+      let res;
+      if (typeof adapter.handleCommand === 'function') {
+        res = adapter.handleCommand(mod, remoteCmd);
+      } else if (typeof adapter.handleRemoteCommand === 'function') {
+        res = adapter.handleRemoteCommand(mod, remoteCmd);
+      } else if (typeof adapter.execute === 'function') {
+        res = adapter.execute(mod, remoteCmd, testId);
+      } else {
+        return null;
+      }
+      return this._normalizeResult(res);
+    } catch (e) {
+      return { ok: false, message: 'Không thực hiện được' };
+    }
+  }
+
+  _injectNav(cmd) {
     const input = this.input;
     if (!input || typeof input.inject !== 'function') {
       return { ok: false, message: 'UniversalInput chưa sẵn sàng' };
     }
+    if (input.isSuspended) {
+      return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
+    }
+    const ok = input.inject(cmd.type, { source: 'phone-remote', seq: cmd.seq });
+    return { ok, message: ok ? 'Đã chuyển bước' : 'Không thực hiện được' };
+  }
 
-    if (NAV_COMMANDS.includes(cmd.type)) {
-      if (input.isSuspended) {
-        return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
+  _executeSelectTest(cmd) {
+    const payload = (cmd && cmd.payload) || {};
+    const testId = String(payload.testId || '').trim();
+    if (!testId || !isValidRemoteTestId(testId)) {
+      return { ok: false, message: 'Bài không có trong danh mục 27 bài' };
+    }
+    if (typeof this.selectTest !== 'function') {
+      return { ok: false, message: 'Chọn bài trên màn chính chưa sẵn sàng' };
+    }
+    try {
+      const res = this.selectTest(testId);
+      if (res && typeof res.then === 'function') {
+        return res.then((r) => this._normalizeResult(r));
       }
-      const ok = input.inject(cmd.type, { source: 'phone-remote', seq: cmd.seq });
-      return { ok, message: ok ? 'Đã chuyển bước' : 'Không thực hiện được' };
+      return this._normalizeResult(res);
+    } catch (e) {
+      return { ok: false, message: 'Không mở được bài test' };
+    }
+  }
+
+  _executeCommand(cmd) {
+    let result;
+    try {
+      result = this._executeCommandNow(cmd);
+    } catch (e) {
+      result = { ok: false, message: 'Không thực hiện được' };
+    }
+    if (result && typeof result.then === 'function') {
+      return Promise.resolve(result).then((r) => {
+        const rr = this._normalizeResult(r);
+        rr.wait = this._moduleRenderWait();
+        return rr;
+      }, () => ({ ok: false, message: 'Không thực hiện được', wait: null }));
+    }
+    const rr = this._normalizeResult(result);
+    rr.wait = this._moduleRenderWait();
+    return rr;
+  }
+
+  _executeCommandNow(cmd) {
+    if (!cmd || !cmd.type) return { ok: false, message: 'Lệnh không hợp lệ' };
+    if (this._hasBlockingModal()) {
+      return { ok: false, message: 'Màn chính đang mở hộp thoại — hãy đóng trên màn chính' };
+    }
+    if (cmd.type === REMOTE_COMMANDS.SELECT_TEST) {
+      return this._executeSelectTest(cmd);
     }
 
     const active = this._resolveActiveModule();
     const testId = active.testId;
     const mod = active.module;
-    if (!mod || typeof mod.handleRemoteCommand !== 'function') {
-      return { ok: false, message: 'Module hiện tại chưa hỗ trợ Remote' };
-    }
+    const adapter = this._getActiveAdapter(testId);
     const remoteCmd = { type: cmd.type, payload: cmd.payload || {}, seq: cmd.seq };
 
-    // Bảng thị lực hợp nhất ở workspace Khám: gọi thẳng đúng module đang mở
-    // (không rơi về ETDRS/event app:remote_command chỉ so state.currentTest).
-    // Vẫn tôn trọng isSuspended như đường inject().
-    if (active.workspace !== 'therapeutic' && this._isVaChartModule(mod)) {
-      if (input.isSuspended) {
-        return { ok: false, message: 'Màn chính đang tạm dừng nhận lệnh' };
-      }
-      let res;
-      try {
-        res = mod.handleRemoteCommand(remoteCmd);
-      } catch (e) {
-        return { ok: false, message: 'Không thực hiện được' };
-      }
-      res = res || { ok: false, message: 'Không thực hiện được' };
-      return {
-        ok: !!res.ok,
-        message: res.message || (res.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
-      };
-    }
-
-    // Game trong workspace Huấn luyện tự xử lý input riêng và suspend
-    // UniversalInput; app:remote_command của main.js chỉ nhận state.currentTest
-    // nên với M1 phải gọi thẳng module (đúng testId đang chạy).
-    // Chỉ gọi thẳng module khi đang ở workspace Huấn luyện. Ở workspace Khám
-    // phải đi qua inject() để cơ chế chặn isSuspended vẫn có hiệu lực.
     if (active.workspace === 'therapeutic') {
-      let res;
-      try {
-        res = mod.handleRemoteCommand(remoteCmd);
-      } catch (e) {
-        return { ok: false, message: 'Không thực hiện được' };
+      if (NAV_COMMANDS.includes(cmd.type)) return this._injectNav(cmd);
+      if (mod && typeof mod.handleRemoteCommand === 'function') {
+        let res = null;
+        try { res = mod.handleRemoteCommand(remoteCmd); }
+        catch (e) { res = { ok: false, message: 'Không thực hiện được' }; }
+        return this._normalizeResult(res);
       }
-      res = res || { ok: false, message: 'Không thực hiện được' };
-      return {
-        ok: !!res.ok,
-        message: res.message || (res.ok ? 'Đã thực hiện' : 'Không thực hiện được'),
-      };
+      if (adapter) {
+        const ares = this._callAdapterCommand(adapter, mod, remoteCmd, testId);
+        if (ares) return ares;
+      }
+      return { ok: false, message: 'Module hiện tại chưa hỗ trợ Remote' };
     }
 
-    const ok = input.inject('REMOTE_COMMAND', {
-      source: 'phone-remote',
-      testId,
-      cmd: remoteCmd,
-    });
-    if (!ok) return { ok: false, message: 'Không thực hiện được' };
-
-    const payload = cmd.payload || {};
-    switch (cmd.type) {
-      case REMOTE_COMMANDS.SCORE_SET:
-        return { ok: true, message: `Đã chấm ${payload.correct ?? '?'} chữ đúng` };
-      case REMOTE_COMMANDS.LETTER_TOGGLE:
-        return { ok: true, message: `Đã chấm chữ #${Number(payload.index) + 1}` };
-      case REMOTE_COMMANDS.SET_EYE:
-        return { ok: true, message: `Đã đổi mắt ${payload.eye || ''}`.trim() };
-      case REMOTE_COMMANDS.SET_LENS:
-        return { ok: true, message: `Đã đổi kính ${payload.lens || ''}`.trim() };
-      case REMOTE_COMMANDS.SAVE: {
-        let saved = false;
-        try {
-          const st = mod.getMirrorState ? mod.getMirrorState() : null;
-          saved = !!(st && st.saved);
-        } catch (e) { /* ignore */ }
-        return saved
-          ? { ok: true, message: 'Đã lưu kết quả' }
-          : { ok: false, message: this.hasExamSession() ? 'Chưa chấm điểm để lưu' : 'Chưa mở phiên khám' };
-      }
-      default:
-        return { ok: true, message: 'Đã thực hiện' };
+    // Workspace Khám (diagnostic): gọi thẳng handler/adapter, KHÔNG bị chặn bởi
+    // universalInput.isSuspended (các bài customControls: true).
+    let res = null;
+    if (mod && typeof mod.handleRemoteCommand === 'function') {
+      try { res = this._normalizeResult(mod.handleRemoteCommand(remoteCmd)); }
+      catch (e) { res = { ok: false, message: 'Không thực hiện được' }; }
+      if (res.ok) return res;
     }
-  }
-
-  _deleteCommand(cmdId) {
-    if (!this.room) return;
-    try { this.transport.deleteCommand(this.room.id, cmdId).catch(() => {}); } catch (e) { /* ignore */ }
+    if (adapter) {
+      const ares = this._callAdapterCommand(adapter, mod, remoteCmd, testId);
+      if (ares && (ares.ok || !res || (ares.message && ares.message !== 'Lệnh không hỗ trợ'))) {
+        res = ares;
+      }
+      if (res && res.ok) return res;
+    }
+    if (NAV_COMMANDS.includes(cmd.type)) {
+      const inj = this._injectNav(cmd);
+      if (inj.ok) return inj;
+      if (res && res.message && res.message !== 'Lệnh không hỗ trợ') return res;
+      return inj;
+    }
+    if (res) return res;
+    return { ok: false, message: 'Module hiện tại chưa hỗ trợ Remote' };
   }
 
   // ================================================================
@@ -843,8 +1493,6 @@ export class RemoteHost {
     const active = this._resolveActiveModule();
     const testId = active.testId;
     const mod = active.module;
-    // Dùng workspace đã phân giải (khớp bài đang thực sự mở) thay vì cờ
-    // toggle thô — tránh mirror Xa/Gần mang workspace='therapeutic' sai.
     const workspace = active.workspace;
     let base = {};
     if (cleared) {
@@ -856,8 +1504,18 @@ export class RemoteHost {
       });
     } else {
       if (state === undefined) {
-        try { base = (mod && typeof mod.getMirrorState === 'function') ? mod.getMirrorState() : {}; }
-        catch (e) { base = {}; }
+        try {
+          if (mod && typeof mod.getMirrorState === 'function') {
+            base = mod.getMirrorState() || {};
+          } else {
+            const adapter = this._getActiveAdapter(testId);
+            if (adapter && typeof adapter.getMirrorState === 'function') {
+              base = adapter.getMirrorState(mod) || {};
+            } else {
+              base = {};
+            }
+          }
+        } catch (e) { base = {}; }
       } else {
         base = state || {};
       }
@@ -873,17 +1531,14 @@ export class RemoteHost {
     return sanitizeMirror(base);
   }
 
-  /**
-   * Gọi từ module (notifyMirror) hoặc main (loadTest/renderStep/workspace).
-   * state = undefined → lấy getMirrorState() của module hiện tại.
-   */
   publishMirror(state, opts = {}) {
-    if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
     this._pendingState = state;
     this._pendingCleared = !!opts.cleared;
     if (opts.force) {
-      clearTimeout(this._publishTimer);
-      this._publishTimer = null;
+      if (this._publishTimer) {
+        clearTimeout(this._publishTimer);
+        this._publishTimer = null;
+      }
       this._flushMirror();
       return;
     }
@@ -895,148 +1550,106 @@ export class RemoteHost {
   }
 
   _flushMirror() {
-    if (!this.room || this.room.status !== ROOM_STATUS.PAIRED) return;
     const mirror = this._composeMirror(this._pendingState, this._pendingCleared);
     this._pendingState = undefined;
     this._pendingCleared = false;
     this._lastMirror = mirror;
-    const patch = {
+    if (!this.kiosk || this.kiosk.revoked) return;
+    const now = Date.now();
+    const targets = this._writeTargets();
+    const tasks = targets.map(({ kind, tr }) => this._updateChannelOn(kind, tr, this.channelId, {
       mirror,
       lastAckSeq: this._lastProcessedSeq,
       lastResult: this._lastResult,
-      hostUpdatedAt: nowTs(this.transport),
-      hostHeartbeatAt: nowTs(this.transport),
-    };
-    this.transport.updateRoom(this.room.id, patch).catch(() => {});
+      hostUpdatedAt: nowTs(tr, now),
+      hostHeartbeatAt: nowTs(tr, now),
+    }));
+    Promise.allSettled(tasks).catch(() => {});
   }
 
   // ================================================================
-  //  Badge / trạng thái
+  //  Heartbeat
   // ================================================================
+  _startHeartbeat() {
+    if (this._heartbeatTimer) return;
+    this._heartbeatTimer = setInterval(() => this._heartbeat(), HOST_HEARTBEAT_MS);
+  }
+
+  _heartbeat() {
+    if (!this._started || !this.kiosk || this.kiosk.enabled === false || this.kiosk.revoked) return;
+    const now = Date.now();
+    const targets = this._writeTargets();
+    const tasks = targets.map(({ kind, tr }) => this._updateChannelOn(kind, tr, this.channelId, {
+      hostHeartbeatAt: nowTs(tr, now),
+      hostUpdatedAt: nowTs(tr, now),
+      lastAckSeq: this._lastProcessedSeq,
+      lastResult: this._lastResult,
+    }));
+    Promise.allSettled(tasks).catch(() => {});
+  }
+
+  // ================================================================
+  //  Badge / UI
+  // ================================================================
+  _anyOnline() {
+    return !!(this._lanState.online || this._fsState.online);
+  }
+
   _updateBadge() {
     if (typeof document === 'undefined') return;
     const badge = document.getElementById('remote-status-badge');
     const btn = document.getElementById('remote-qr-btn');
     if (!badge) return;
-    const status = this.room ? this.room.status : null;
-    const online = isWanOnline();
-    const isLan = this.mode === 'lan';
-    const lanOk = isLan && this._lanLinkOpen;
+    const k = this.kiosk;
+    const revoked = !!(k && k.revoked);
+    const lan = !!this._lanState.online;
+    const fs = !!this._fsState.online;
     let text = '';
     let color = '#94a3b8';
-    if (status === ROOM_STATUS.PAIRED) {
-      // LAN: mất WAN KHÔNG phải "Remote mất mạng" — chỉ báo link LAN thật.
-      text = isLan ? (lanOk ? 'Remote LAN đã kết nối' : 'Remote LAN mất kết nối')
-        : (online ? 'Remote đã kết nối' : 'Remote mất mạng');
-      color = (isLan ? lanOk : online) ? '#4ade80' : '#fbbf24';
-    } else if (status === ROOM_STATUS.WAITING) {
-      text = isLan ? 'Chờ quét QR LAN' : 'Chờ quét QR'; color = '#fbbf24';
+    let state = 'off';
+    if (!k) {
+      text = '';
+    } else if (k.enabled === false) {
+      text = 'Remote tắt';
+      color = '#94a3b8';
+      state = 'disabled';
+    } else if (revoked) {
+      text = 'Remote đã thu hồi';
+      color = '#f87171';
+      state = 'revoked';
+    } else if (lan && fs) {
+      text = 'Remote LAN + Internet sẵn sàng';
+      color = '#4ade80';
+      state = 'online';
+    } else if (lan) {
+      text = 'Remote LAN sẵn sàng';
+      color = '#4ade80';
+      state = 'online';
+    } else if (fs) {
+      text = 'Remote Internet sẵn sàng';
+      color = '#4ade80';
+      state = 'online';
+    } else if (this._lanState.connecting || this._fsState.connecting || this._started) {
+      text = 'Remote đang dò kết nối';
+      color = '#fbbf24';
+      state = 'connecting';
     }
     badge.textContent = text;
     badge.style.display = text ? 'inline-block' : 'none';
     badge.style.color = color;
     badge.style.borderColor = color;
-    badge.dataset.state = status || 'off';
-    badge.dataset.mode = this.mode;
-    badge.dataset.lan = isLan ? (lanOk ? 'online' : 'offline') : 'off';
-    if (btn) btn.classList.toggle('remote-active', status === ROOM_STATUS.PAIRED);
+    badge.dataset.state = state;
+    badge.dataset.mode = 'dual';
+    badge.dataset.lan = lan ? 'online' : 'off';
+    badge.dataset.wan = fs ? 'online' : 'off';
+    if (btn) btn.classList.toggle('remote-active', state === 'online');
   }
 
-  // ================================================================
-  //  Timer / dọn dẹp
-  // ================================================================
-  _startQrTimer() {
-    if (this._qrTimer) return;
-    this._qrTimer = setInterval(() => {
-      if (!this.room) return;
-      // Paired nhưng 2 giờ không có lệnh nào → tự đóng (SPEC §3).
-      if (this.room.status === ROOM_STATUS.PAIRED &&
-          Date.now() - this._lastCommandAt > ROOM_IDLE_MS) {
-        this.disconnect('Remote tự ngắt sau 2 giờ không có lệnh.');
-        return;
-      }
-      if (this.room.status === ROOM_STATUS.WAITING &&
-          Date.now() - this.room.createdAt > QR_WAITING_TTL_MS) {
-        // QR hết hiệu lực: đóng room chờ, dọn joinRequests/commands rồi tạo
-        // mã mới nếu panel còn mở.
-        const oldId = this.room.id;
-        this._closeRoom(oldId).catch(() => {});
-        this._clearRemoteData(oldId).catch(() => {});
-        this.room = null;
-        this._updateBadge();
-        if (document.getElementById(PANEL_ID)) {
-          this._createRoom().then((ok) => {
-            if (!ok) return;
-            this._renderPanel();
-            this._watchJoinRequests();
-          });
-        }
-      }
-    }, 15000);
-  }
-
-  _teardownLoops() {
-    if (this._unsubJoin) { this._unsubJoin(); this._unsubJoin = null; }
-    if (this._unsubCommands) { this._unsubCommands(); this._unsubCommands = null; }
-    this._subscribed = false;
-    if (this._heartbeatTimer) { clearInterval(this._heartbeatTimer); this._heartbeatTimer = null; }
-    if (this._publishTimer) { clearTimeout(this._publishTimer); this._publishTimer = null; }
-  }
-
-  /**
-   * Đóng room khi đóng tab Host (best-effort: request có thể không kịp gửi).
-   * Không phụ thuộc cảnh báo hostHeartbeatAt > 65s / TTL 2 giờ.
-   */
-  _closeOnUnload() {
-    if (this._unloading) return;
-    this._unloading = true;
-    if (!this.room || this.room.status === ROOM_STATUS.CLOSED) return;
-    try {
-      this.transport.updateRoom(this.room.id, {
-        status: ROOM_STATUS.CLOSED,
-        remoteUid: null,
-        hostUpdatedAt: nowTs(this.transport),
-      }).catch(() => {});
-    } catch (e) { /* ignore */ }
-    this._teardownLoops();
-    if (this._qrTimer) { clearInterval(this._qrTimer); this._qrTimer = null; }
-  }
-
-  destroy() {
-    this._teardownLoops();
-    if (this._qrTimer) { clearInterval(this._qrTimer); this._qrTimer = null; }
-    if (this._unsubLanState) {
-      try { this._unsubLanState(); } catch (e) { /* ignore */ }
-      this._unsubLanState = null;
+  _updateUi() {
+    this._updateBadge();
+    if (typeof document !== 'undefined' && document.getElementById(PANEL_ID)) {
+      this._renderPanel();
     }
-    if (this._lanTransport) {
-      try { this._lanTransport.dispose(); } catch (e) { /* ignore */ }
-      this._lanTransport = null;
-    }
-    this.closePanel();
-  }
-
-  /** Debug cho smoke test (không render ra UI). */
-  getDebugInfo() {
-    if (!this.room) return null;
-    const url = this.mode === 'lan'
-      ? buildLanRemoteUrl(this._lanBaseUrl, this.room.id, this.room.secret)
-      : buildRemoteUrl(this.origin, this.room.id, this.room.secret);
-    return {
-      roomId: this.room.id,
-      secret: this.room.secret,
-      status: this.room.status,
-      remoteUid: this.room.remoteUid,
-      mode: this.mode,
-      transportKind: this.transport && this.transport.kind,
-      lanBaseUrl: this._lanBaseUrl || null,
-      lanUrls: this._lanTransport && this._lanTransport.getLanUrls
-        ? this._lanTransport.getLanUrls() : [],
-      lanLinkOpen: !!this._lanLinkOpen,
-      url,
-      lastAckSeq: this._lastProcessedSeq,
-      lastMirror: this._lastMirror,
-    };
   }
 
   _toast(message, type) {
@@ -1044,6 +1657,131 @@ export class RemoteHost {
       try { window.showGlobalToast(message, type); return; } catch (e) { /* ignore */ }
     }
   }
+
+  // ================================================================
+  //  Dọn dẹp
+  // ================================================================
+  destroy() {
+    if (this._lanRetryTimer) { clearTimeout(this._lanRetryTimer); this._lanRetryTimer = null; }
+    if (this._fsRetryTimer) { clearTimeout(this._fsRetryTimer); this._fsRetryTimer = null; }
+    if (this._heartbeatTimer) { clearInterval(this._heartbeatTimer); this._heartbeatTimer = null; }
+    if (this._publishTimer) { clearTimeout(this._publishTimer); this._publishTimer = null; }
+    for (const key of Object.keys(this._unsubs)) {
+      if (this._unsubs[key]) {
+        try { this._unsubs[key](); } catch (e) { /* ignore */ }
+        this._unsubs[key] = null;
+      }
+    }
+    for (const [target, type, fn, options] of this._eventBindings) {
+      try { target.removeEventListener(type, fn, options); } catch (e) { /* ignore */ }
+    }
+    this._eventBindings = [];
+    if (this._ownsLanTransport && this.lanTransport && typeof this.lanTransport.dispose === 'function') {
+      try { this.lanTransport.dispose(); } catch (e) { /* ignore */ }
+    }
+    this.lanTransport = null;
+    this._started = false;
+    this.closePanel();
+  }
+
+  /** Debug cho kiểm thử (không render ra UI). */
+  getDebugInfo() {
+    const k = this.kiosk || (() => { try { return this.kioskStore.ensure(); } catch (e) { return null; } })();
+    if (!k) return null;
+    const channelId = this.channelId || deriveChannelId(k.kioskId, k.pairSecret);
+    const hostProof = this.hostProof || deriveHostProof(k.kioskId, k.hostMasterKey);
+    const { lanUrl, firestoreUrl } = this._links();
+    const anyOnline = this._anyOnline();
+    const status = k.revoked ? 'revoked'
+      : (anyOnline ? 'online' : (this._started ? 'connecting' : 'offline'));
+    const seqBySender = {};
+    this._processedBySender.forEach((v, key) => { seqBySender[key] = v; });
+    return {
+      kioskId: k.kioskId,
+      channelId,
+      activeChannelId: channelId,
+      hostProof,
+      secret: k.pairSecret,
+      pairSecret: k.pairSecret,
+      keyVersion: k.keyVersion,
+      revoked: !!k.revoked,
+      enabled: k.enabled !== false,
+      status,
+      online: anyOnline && !k.revoked,
+      mode: 'dual',
+      transportKind: 'dual',
+      lanUrl: lanUrl || null,
+      firestoreUrl: firestoreUrl || null,
+      wanUrl: firestoreUrl || null,
+      url: lanUrl || firestoreUrl || null,
+      links: { lan: lanUrl || null, firestore: firestoreUrl || null },
+      lanBaseUrl: this._lanState.lanBaseUrl || null,
+      lanUrls: this._lanState.lanUrls.slice(),
+      lanLinkOpen: !!this._lanState.linkOpen,
+      lanOnline: !!this._lanState.online,
+      firestoreOnline: !!this._fsState.online,
+      wanOnline: !!this._fsState.online,
+      lanStatus: this._lanState.status,
+      firestoreStatus: this._fsState.status,
+      channels: {
+        lan: {
+          online: !!this._lanState.online,
+          status: this._lanState.status,
+          url: lanUrl || null,
+          lastError: this._lanState.lastError,
+        },
+        firestore: {
+          online: !!this._fsState.online,
+          status: this._fsState.status,
+          url: firestoreUrl || null,
+          lastError: this._fsState.lastError,
+        },
+      },
+      lastAckSeq: this._lastProcessedSeq,
+      lastResult: this._lastResult,
+      lastSeqBySender: seqBySender,
+      lastMirror: this._lastMirror,
+      mirror: this._lastMirror,
+      // tương thích trường cũ (không còn room tạm)
+      roomId: k.kioskId,
+      remoteUid: null,
+    };
+  }
+
 }
 
+/**
+ * Chọn transport kiosk v3 hay đường RemoteRooms cũ.
+ * - Mock/test có API kiosk v3 (registerKiosk/setChannel/...) → dual-transport v3.
+ * - Transport legacy (chỉ có setRoom/onJoinRequests) → RemoteRooms cũ.
+ * - Firestore compat thật giữ RemoteRooms cũ trong giai đoạn chuyển đợt để
+ *   không đứt client v2.1 đang chạy; bật v3 bằng opts.kioskV3/forceV3.
+ */
+function supportsKioskV3(tr) {
+  return !!(tr && typeof tr.registerKiosk === 'function' &&
+    typeof tr.updateKiosk === 'function' && typeof tr.setChannel === 'function' &&
+    typeof tr.updateChannel === 'function' && typeof tr.onChannel === 'function');
+}
+
+function shouldUseKioskV3(opts = {}) {
+  if (opts.forceV3 || opts.kioskV3) return true;
+  if (opts.legacy === true) return false;
+  const tr = opts.firestoreTransport || opts.transport || null;
+  if (!supportsKioskV3(tr)) return false;
+  // Firestore compat thật giữ RemoteRooms cũ trong giai đoạn chuyển đợt để
+  // không đứt client v2.1 đang chạy; transport mock v3 dùng đường kiosk v3.
+  if (tr.__firestoreCompat === true) return false;
+  return true;
+}
+
+export class RemoteHost {
+  constructor(opts = {}) {
+    const hasTransport = !!(opts.transport || opts.firestoreTransport);
+    const resolved = hasTransport ? opts : { ...opts, transport: createTransport() };
+    if (shouldUseKioskV3(resolved)) return new RemoteHostV3(resolved);
+    return new LegacyRemoteHost(resolved);
+  }
+}
+
+export { RemoteHostV3 };
 export default RemoteHost;
