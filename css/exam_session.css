@@ -388,6 +388,12 @@
     font-family: var(--vt-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
 }
 
+/* Dialog/confirm mở từ modal tầng --z-modal-top (vd #start-exam-modal):
+   nâng lên trên modal cha nhưng vẫn dưới toast (--z-toast 300). */
+.vt-dialog-overlay.vt-dialog-overlay--top {
+    z-index: calc(var(--z-modal-top) + 1);
+}
+
 .vt-dialog {
     width: calc(100vw - 48px);
     max-width: 460px;

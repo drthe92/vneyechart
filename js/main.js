@@ -49,7 +49,7 @@ import { loadAnaglyphColors } from '../modules/crosstalk.js';
 import { generateTherapyReportHTML } from './therapy_report.js';
 // B8 phần 7: sidebar menu + D-pad/focus trap Modal (tách từ main.js)
 import { setupSidebar, highlightMenuItem } from './sidebar_nav.js';
-import { isEditableKeyboardTarget, hasOpenModalOrMenu, findVisibleSaveButton } from './ui_helpers.js';
+import { isEditableKeyboardTarget, hasOpenModalOrMenu, findVisibleSaveButton, applyDialogStacking } from './ui_helpers.js';
 
 // ================================================================
 //  State Management
@@ -578,6 +578,7 @@ function showGlobalDialog(message, options = {}) {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   document.addEventListener('keydown', escHandler);
 
+  applyDialogStacking(overlay, document, window);
   document.body.appendChild(overlay);
   const okBtn = box.querySelector('.global-dialog-ok');
   setTimeout(() => okBtn && okBtn.focus(), 10);
@@ -635,6 +636,7 @@ function showGlobalConfirm(message, options = {}) {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(false); });
   document.addEventListener('keydown', escHandler);
 
+  applyDialogStacking(overlay, document, window);
   document.body.appendChild(overlay);
   const okBtn = box.querySelector('.global-dialog-confirm');
   setTimeout(() => okBtn && okBtn.focus(), 10);

@@ -157,6 +157,63 @@ export function confirmDestructiveAction(options = {}) {
 }
 
 /**
+ * true khi có modal đang mở ở tầng --z-modal-top trở lên → dialog/confirm toàn
+ * cục phải được nâng lên trên modal đó (tránh bị che như #start-exam-modal).
+ * Hàm thuần, không chạm DOM.
+ *
+ * @param {number} topZIndex
+ * @param {Array<number|string>} openModalZIndexes
+ * @returns {boolean}
+ */
+export function shouldStackDialogOverTopLayer(topZIndex, openModalZIndexes) {
+  const top = Number(topZIndex);
+  if (!Number.isFinite(top) || top <= 0 || !Array.isArray(openModalZIndexes)) return false;
+  return openModalZIndexes.some((value) => {
+    const z = Number(value);
+    return Number.isFinite(z) && z >= top;
+  });
+}
+
+/**
+ * Gắn class nâng dialog/confirm lên trên modal đang mở nếu modal đó ở tầng
+ * --z-modal-top (vd #start-exam-modal, #day-detail-modal, .cc-modal-overlay).
+ * Base .vt-dialog-overlay vẫn giữ --z-modal 200 để không đổi thứ tự thông thường.
+ *
+ * @param {HTMLElement|null} overlay
+ * @param {Document} [doc]
+ * @param {Window} [win]
+ * @returns {HTMLElement|null}
+ */
+export function applyDialogStacking(overlay, doc, win) {
+  if (!overlay || !overlay.classList) return overlay || null;
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  const w = win || (typeof window !== 'undefined' ? window : null);
+  if (!d || !w || typeof w.getComputedStyle !== 'function') return overlay;
+  const root = d.documentElement;
+  if (!root) return overlay;
+  const rootStyle = w.getComputedStyle(root);
+  const topZ = rootStyle && typeof rootStyle.getPropertyValue === 'function'
+    ? parseFloat(rootStyle.getPropertyValue('--z-modal-top'))
+    : NaN;
+  if (!Number.isFinite(topZ) || topZ <= 0) return overlay;
+
+  const nodes = typeof d.querySelectorAll === 'function'
+    ? Array.from(d.querySelectorAll('.exam-modal, .vt-dialog-overlay, .cc-modal-overlay'))
+    : [];
+  const openZ = [];
+  for (const el of nodes) {
+    const st = w.getComputedStyle(el);
+    if (!st || st.display === 'none' || st.visibility === 'hidden') continue;
+    const z = parseFloat(st.zIndex);
+    if (Number.isFinite(z)) openZ.push(z);
+  }
+  if (shouldStackDialogOverTopLayer(topZ, openZ)) {
+    overlay.classList.add('vt-dialog-overlay--top');
+  }
+  return overlay;
+}
+
+/**
  * Cập nhật trạng thái 1 nút Lưu theo chuẩn chung.
  * Trạng thái: 'idle' | 'saving' | 'saved' | 'blocked'.
  *
@@ -834,6 +891,8 @@ if (typeof window !== 'undefined') {
   window.VTUI = {
     renderNoSessionBanner,
     confirmDestructiveAction,
+    shouldStackDialogOverTopLayer,
+    applyDialogStacking,
     setSaveButtonState,
     renderVaIntro,
     renderVaPrep,

@@ -333,6 +333,10 @@
             protocol: protocolInput
         };
 
+        // Đã xác nhận tạo hồ sơ: đóng modal Bắt đầu khám ngay để không nằm đè
+        // dialog lỗi/tiến trình và tránh bấm submit lặp trong lúc chờ mạng.
+        hideModal(getStartExamModal());
+
         // [B4] Offline: không chờ mạng, đưa hồ sơ vào Outbox rồi mở phiên ngay.
         if (!isWanOnline()) {
             enqueuePatientForSync(patientId, dataToSave);
@@ -354,7 +358,17 @@
                 return;
             }
             console.error("Lỗi tạo hồ sơ:", error);
-            showGlobalDialogSafe(firebaseErrorMessage(error), { title: 'Lỗi kết nối', type: 'error' });
+            const reopenStartModal = () => {
+                const modal = getStartExamModal();
+                if (modal) showModal(modal);
+            };
+            const hasGlobalDialog = typeof window.showGlobalDialog === 'function';
+            showGlobalDialogSafe(firebaseErrorMessage(error), {
+                title: 'Lỗi kết nối',
+                type: 'error',
+                onClose: reopenStartModal
+            });
+            if (!hasGlobalDialog) reopenStartModal();
         }
     }
 
