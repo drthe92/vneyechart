@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-34010883';
+self.APP_CACHE = 'vision-emr-app-f6c1b648';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -88,6 +88,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/remote_host_legacy.js',
   '/js/remote_kiosk_store.js',
   '/js/remote_protocol.js',
+  '/js/remote_ui.js',
   '/js/settings.js',
   '/js/settings_store.js',
   '/js/sidebar_nav.js',
