@@ -312,6 +312,7 @@ const worth4dot = {
         status.textContent = `Đã chọn: ${selected} — bấm “Lưu kết quả” để ghi vào hồ sơ.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _clearSelection() {

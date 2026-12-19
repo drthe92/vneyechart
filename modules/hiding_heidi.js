@@ -414,6 +414,7 @@ const hidingHeidi = {
     document.addEventListener('keydown', this._boundKeydown);
     document.addEventListener('contextmenu', this._boundContextMenu);
     document.body.addEventListener('click', this._boundClick);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -459,6 +460,7 @@ const hidingHeidi = {
 
     // Randomize position to a DIFFERENT quadrant
     this._randomizePosition();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -490,6 +492,7 @@ const hidingHeidi = {
 
     // Randomize position to a DIFFERENT quadrant
     this._randomizePosition();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -648,6 +651,7 @@ const hidingHeidi = {
     // Add Enter key listener for result screen
     this._boundKeydown = this._onResultKeydown.bind(this);
     document.addEventListener('keydown', this._boundKeydown);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -747,6 +751,7 @@ const hidingHeidi = {
 
     this._saved = true;
     this._updateResultUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /** Đo lại từ trang kết quả, vào thẳng vùng đo. */

@@ -438,6 +438,7 @@ const redDesatModule = {
         status.textContent = `OD ${this._result.od}% · OS ${this._result.os}% · Chênh lệch ${this._result.delta}% — bấm “Lưu kết quả vào bệnh án” để ghi vào hồ sơ.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   async _resetValues() {

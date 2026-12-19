@@ -433,6 +433,7 @@ const accommodationModule = {
     this._saved = false;
     this._changeTarget(1);
     this._updateTimerUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _updateTimerUI(finished = false) {
@@ -493,6 +494,7 @@ const accommodationModule = {
         status.textContent = 'Chưa lưu — bấm “Lưu & gửi kết quả” để ghi vào hồ sơ.';
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _save() {

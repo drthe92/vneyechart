@@ -228,6 +228,7 @@ const autoStereoRandomDotModule = {
 
     // Đọc hướng dẫn đeo kính bằng giọng nói tiếng Việt
     speak('Vui lòng đeo kính đỏ cho mắt phải, kính xanh cho mắt trái. Sau đó nhấn bắt đầu.');
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _startTest() {
@@ -334,6 +335,7 @@ const autoStereoRandomDotModule = {
       this._drawTimer = null;
       if (this._state === 'test') this._renderRDS(canvas);
     }, 15);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _randomizeTarget(stage) {
@@ -625,6 +627,7 @@ const autoStereoRandomDotModule = {
         if (btn) btn.click();
       });
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
@@ -660,6 +663,7 @@ const autoStereoRandomDotModule = {
 
     const restartBtn = document.getElementById('auto-stereo-restart-btn');
     if (restartBtn) restartBtn.focus();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 };
 

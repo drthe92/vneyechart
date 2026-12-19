@@ -346,6 +346,7 @@ const schoberTest = {
     ctx.globalCompositeOperation = 'source-over';
 
     if (!this._testActive) this._updateHUD();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /** Đổi vai trò mắt định thị (không vẽ; caller quyết định vẽ lại). */
@@ -460,6 +461,7 @@ const schoberTest = {
       status.removeAttribute('data-tone');
       status.textContent = 'Đã dịch chữ thập — bấm “Lưu & gửi kết quả” để chốt.';
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _lockResult() {

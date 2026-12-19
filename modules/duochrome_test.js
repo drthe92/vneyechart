@@ -255,6 +255,7 @@ const duochromeModule = {
         status.textContent = `Đã chọn mắt ${this._selectedEye}: ${labels[selected] || selected} — bấm “Lưu kết quả” để ghi vào hồ sơ.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _saveResult() {

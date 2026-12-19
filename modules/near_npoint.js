@@ -268,6 +268,7 @@ const nearNpointModule = {
     this._wireToolbar();
     this._bindSessionWatcher();
     this._updateSaveUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _applyDynamicFont(pxSize) {

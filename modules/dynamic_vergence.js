@@ -526,6 +526,7 @@ const dynamicVergence = {
       if (tone) status.setAttribute('data-tone', tone);
       else status.removeAttribute('data-tone');
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _toast(message, type = 'info') {

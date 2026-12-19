@@ -674,6 +674,7 @@ const dynamicFixation = {
     this._bindPhase2Events();
     this._startAnimation();
     this._startAutoCycle();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -835,6 +836,7 @@ const dynamicFixation = {
     // Bind grading events
     this._bindPhase3Events();
     this._updateSessionUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -907,6 +909,7 @@ const dynamicFixation = {
       item.setAttribute('aria-pressed', String(on));
       if (status) status.textContent = on ? '✓' : '✗';
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -1093,6 +1096,7 @@ const dynamicFixation = {
     }));
     this._saved = true;
     this._updateSessionUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -1151,6 +1155,7 @@ const dynamicFixation = {
       badge.classList.toggle('vt-result-page__badge--normal', this._saved);
       badge.classList.toggle('vt-result-page__badge--invalid', !this._saved);
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   // ================================================================
@@ -1255,6 +1260,7 @@ const dynamicFixation = {
   _setMuted(muted) {
     this._muted = !!muted;
     this._syncMuteButton();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**
@@ -1368,6 +1374,7 @@ const dynamicFixation = {
       this._applyTargetIcon();
     }
     this._changeColor();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /**

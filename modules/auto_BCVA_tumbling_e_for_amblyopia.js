@@ -146,6 +146,7 @@ const autoBcvaCrowdingModule = {
     const btn = board.querySelector('#bcva-start-btn');
     // Giống phím Enter: luôn qua màn hình nhắc che mắt OD trước khi đo.
     if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _renderPrepScreen(eye) {
@@ -167,6 +168,7 @@ const autoBcvaCrowdingModule = {
     });
     const btn = board.querySelector('#bcva-prep-start-btn');
     if (btn) btn.addEventListener('click', () => this._startTest());
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _resetStaircase() {
@@ -326,6 +328,7 @@ const autoBcvaCrowdingModule = {
     });
 
     focusVtAction(board, this._saved ? '#auto-va-bcva-restart-btn' : '#auto-va-bcva-save-btn');
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
@@ -357,11 +360,13 @@ const autoBcvaCrowdingModule = {
     if (wrap) wrap.hidden = true;
     const restartBtn = document.getElementById('auto-va-bcva-restart-btn');
     if (restartBtn) restartBtn.focus();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _nextTrial() {
     this._orientation = shuffle(Object.keys(ORIENTATIONS))[0];
     this._renderTrial();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _renderTrial() {

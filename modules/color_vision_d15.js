@@ -278,6 +278,7 @@ const colorVisionD15 = {
     if (board) board.innerHTML = this._buildPretestHTML();
     this._wirePretest();
     this._renderFilterBadge();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   cleanup() {
@@ -994,6 +995,7 @@ const colorVisionD15 = {
     if (board) board.innerHTML = this._buildTestHTML();
     this._wireTest();
     this._renderFilterBadge();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   // ============================================================
@@ -1235,6 +1237,7 @@ const colorVisionD15 = {
 
     this._wireResult();
     this._renderFilterBadge();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _axesVisible() {
@@ -1456,6 +1459,7 @@ const colorVisionD15 = {
     const banner = document.querySelector('.d15-session-banner .vt-no-session-banner');
     if (banner) banner.hidden = true;
     if (status) status.innerHTML = '<span class="d15-save-ok">Đã lưu kết quả D-15 vào hồ sơ.</span>';
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 };
 

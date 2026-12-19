@@ -556,6 +556,7 @@ const astigmatism = {
         status.textContent = `Đã chọn mắt ${this._selectedEye} — bấm “Lưu vào bệnh án” để ghi vào hồ sơ.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   cleanup() {

@@ -1156,6 +1156,12 @@ function createVaChart(config) {
         optotypeLabel: spec.label,
         layout: this._layout,
         layoutLabel: this._layoutLabel(this._layout),
+        layouts: this._layoutsFor(this._optotype).slice(),
+        layoutOptions: this._layoutsFor(this._optotype).map((key) => ({
+          id: key,
+          label: this._layoutLabel(key),
+          active: key === this._layout,
+        })),
         rowIndex: step,
         rowTotal: this.steps.length,
         rowLogmar: logmar === undefined ? null : logmar,
@@ -1211,6 +1217,21 @@ function createVaChart(config) {
           this._lens = lens;
           this._notifyMirror();
           return { ok: true, message: `Đã đổi kính ${lens}` };
+        }
+        case 'ACTION': {
+          const name = String(payload.name || '').toLowerCase();
+          if (name !== 'toggle_layout') return { ok: false, message: 'Lệnh không hỗ trợ' };
+          const list = this._layoutsFor(this._optotype);
+          if (!list.length) return { ok: false, message: 'Không có kiểu hiển thị khả dụng' };
+          const idx = list.indexOf(this._layout);
+          const next = list[(idx + 1) % list.length];
+          if (next !== this._layout) {
+            this._layout = next;
+            this._syncLayoutSteps();
+            this._generateRows();
+            this.render(this._currentStep());
+          }
+          return { ok: true, message: `Kiểu hiển thị: ${this._layoutLabel(next)}` };
         }
         default:
           return { ok: false, message: 'Lệnh không hỗ trợ' };

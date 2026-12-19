@@ -986,6 +986,7 @@ const neuroOknModule = {
       }
     }
     this._refreshDirectionButtons();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _refreshDirectionButtons() {
@@ -1083,6 +1084,7 @@ const neuroOknModule = {
       pauseBtn.textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
       pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _updateSessionUI() {
@@ -1116,6 +1118,7 @@ const neuroOknModule = {
         status.textContent = `Sẵn sàng lưu OKN — chế độ ${this._modeConfig().short}, mắt ${this._eye}.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _currentParams() {

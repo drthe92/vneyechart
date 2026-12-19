@@ -259,12 +259,13 @@ export class RemoteUI {
     }
   }
 
-  _emitAction(action) {
+  _emitAction(action, extra) {
     if (!action || !action.name) return;
     const payload = { name: String(action.name) };
     if (action.value !== undefined && action.value !== null && action.value !== '') {
       payload.value = action.value;
     }
+    if (extra && typeof extra === 'object') Object.assign(payload, extra);
     this._emit(REMOTE_COMMANDS.ACTION, payload);
   }
 
@@ -292,7 +293,9 @@ export class RemoteUI {
     if (!check || !check.checked) return;
     const action = this._pendingOknAction;
     this._closeOknConfirm();
-    if (action) this._emitAction(action);
+    // Chỉ sau khi bác sĩ tích xác nhận cảnh báo động kinh nhạy sáng mới gửi
+    // cờ confirmed=true; Host từ chối start nếu thiếu cờ này.
+    if (action) this._emitAction(action, { confirmed: true });
   }
 
   // ================================================================

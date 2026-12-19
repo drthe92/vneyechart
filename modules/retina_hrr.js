@@ -394,6 +394,7 @@ const hrrColorTest = {
       this._wiz.correction = this._correction;
     }
     this._wiz.render();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _startSession(ctx) {
@@ -748,6 +749,7 @@ const hrrColorTest = {
     if (!panel) return;
     panel.innerHTML = this._answersHTML();
     this._wirePlate();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _moveQuadrant(key) {
@@ -827,6 +829,7 @@ const hrrColorTest = {
     this._flowIndex += 1;
     if (this._flowIndex >= this._flow.length) { this._finishEye(); return; }
     this._renderPlate();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _finishEye(preScore = null) {
@@ -984,6 +987,7 @@ const hrrColorTest = {
       </div>`;
 
     this._wireSummary(needOther);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _wireSummary(needOther) {
@@ -1107,6 +1111,7 @@ const hrrColorTest = {
       setSaveButtonState(btn, 'saved', { savedLabel: 'Đã lưu ✓' });
     }
     if (status) status.innerHTML = '<span>Đã lưu kết quả HRR Color Vision (Screening) vào hồ sơ.</span>';
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   // ============================================================

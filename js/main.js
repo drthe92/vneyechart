@@ -51,6 +51,8 @@ import { generateTherapyReportHTML } from './therapy_report.js';
 import { setupSidebar, highlightMenuItem } from './sidebar_nav.js';
 import { isEditableKeyboardTarget, hasOpenModalOrMenu, findVisibleSaveButton, applyDialogStacking } from './ui_helpers.js';
 import { isValidRemoteTestId, getRemoteTest } from './remote_catalog.js';
+// Đợt 4: adapter Remote cho 23 bài Khám còn lại (tự đăng ký window.__remoteAdapters).
+import './remote_adapters.js';
 
 // ================================================================
 //  State Management

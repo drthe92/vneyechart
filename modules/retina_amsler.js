@@ -366,6 +366,7 @@ const amslerGrid = {
         status.textContent = `Mắt ${this._selectedEye}: ${this._getMarks().length} ô được đánh dấu — bấm “Lưu vùng” để ghi vào hồ sơ.`;
       }
     }
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   async _clearMarks() {

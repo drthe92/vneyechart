@@ -180,6 +180,7 @@ const autoDistanceVaModule = {
     });
     const btn = board.querySelector('#bcva-start-btn');
     if (btn) btn.addEventListener('click', () => this._renderPrepScreen('OD'));
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _renderPrepScreen(eye) {
@@ -206,6 +207,7 @@ const autoDistanceVaModule = {
 
     // Đọc hướng dẫn bằng giọng nói tiếng Việt ngay khi màn hình xuất hiện
     speak(message);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _resetStaircase() {
@@ -293,6 +295,7 @@ const autoDistanceVaModule = {
 
     // C4: focus vào hành động chính của màn kết quả, không bỏ mặc body.
     focusVtAction(board, this._saved ? '#auto-va-distance-restart-btn' : '#auto-va-distance-save-btn');
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   /** Lưu kết quả từ màn kết quả (chỉ khi đã có phiên khám). */
@@ -324,11 +327,13 @@ const autoDistanceVaModule = {
     if (wrap) wrap.hidden = true;
     const restartBtn = document.getElementById('auto-va-distance-restart-btn');
     if (restartBtn) restartBtn.focus();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _nextTrial() {
     this._orientation = shuffle(Object.keys(ORIENTATIONS))[0];
     this._renderTrial();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _renderTrial() {

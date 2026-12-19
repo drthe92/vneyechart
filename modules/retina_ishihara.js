@@ -170,6 +170,7 @@ const ishiharaTest = {
     this._wire(token);
     this._wireImageErrors(token);
     if (this._viewMode === VIEW_SLIDER) this._startPlateTimer(token);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   cleanup() {
@@ -722,6 +723,7 @@ const ishiharaTest = {
     this._wireScorePanel();
     const timer = document.getElementById('ishihara-timer');
     if (timer && this._viewMode === VIEW_SLIDER) this._updateTimerLabel();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _updateGridStatus() {
