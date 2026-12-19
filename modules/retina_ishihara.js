@@ -287,12 +287,6 @@ const ishiharaTest = {
         <button type="button" class="ishihara-tool-btn" id="ishihara-hints-toggle"
           data-test="ishihara-hints-toggle" data-hints="${this._hints ? 'shown' : 'hidden'}"
           aria-pressed="${this._hints ? 'true' : 'false'}">👁 ${this._hints ? 'Ẩn gợi ý' : 'Hiện gợi ý'}</button>
-        ${renderVtDocsLink({
-          href: VT_DOCS_HREF.ishihara || DOC_URL,
-          label: '📖 Tài liệu',
-          testId: 'ishihara-doc-link',
-          className: 'ishihara-tool-btn',
-        })}
       `;
   },
 
@@ -431,6 +425,11 @@ const ishiharaTest = {
       <div class="ishihara-score-meta">
         <button type="button" class="vt-btn vt-btn--save ishihara-save-btn" id="ishihara-save-btn"
           data-test="ishihara-save-btn" ${saved ? 'disabled' : ''}><span data-vt-save-label>${saved ? 'Đã lưu ✓' : '💾 Lưu kết quả'}</span></button>
+        ${renderVtDocsLink({
+          href: VT_DOCS_HREF.ishihara || DOC_URL,
+          testId: 'ishihara-doc-link',
+          className: 'ishihara-tool-btn',
+        })}
       </div>
       ${noExam ? `
         <div class="ishihara-no-session" id="ishihara-no-session" data-test="ishihara-no-session">

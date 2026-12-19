@@ -13160,7 +13160,7 @@ function readSwExpectations() {
       r.top && r.bottom && /vt-hud--top/.test(r.topClass) &&
       r.topInteractive === 0 && r.bottomActions > 0 && r.hintLen > 0 &&
       r.topBg === 'rgb(248, 250, 252)' && r.topColor === 'rgb(71, 85, 105)' &&
-      r.docsHref && /Tài liệu/.test(r.docsText));
+      r.docsHref && /Hướng dẫn/.test(r.docsText));
     check('Pre-B9 B1 #1: 4 bài Khuôn A đại diện (ETDRS/Snellen/Ishihara/Auto VA) — HUD trên 1 hàng nhạt 0 control, HUD dưới thao tác + hint + link docs',
       b1HudOk,
       b1Hud.map((r) => `${r.id}:top=${r.top}/ctl=${r.topInteractive}/bg=${r.topBg}/bottom=${r.bottom}/act=${r.bottomActions}/hint=${r.hintLen}/docs=${r.docsHref}`).join(' | '));
@@ -13527,6 +13527,11 @@ function readSwExpectations() {
     // Pre-B9 Đợt D1 — #11 Maddox Grid: sidebar ẩn mặc định + nút góc dưới phải
     // ================================================================
     await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => {
+      if (typeof window.getCalibrationScreenFingerprint === 'function') {
+        localStorage.setItem('vision-therapy-cc-fingerprint', window.getCalibrationScreenFingerprint());
+      }
+    });
     await page.waitForTimeout(150);
     const maddoxErrStart = consoleErrors.length;
     await openTest('maddox-grid');
@@ -13646,6 +13651,142 @@ function readSwExpectations() {
       /Gần 30cm/.test(mdxBlockedButton.hud) && mdxBlockedButton.panelHidden &&
       mdxSpaceErrs.length === 0,
       `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
+
+    // ================================================================
+    // Docs 27/27 — Đủ 27 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
+    // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm
+    // ================================================================
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      // Đổi viewport làm screen fingerprint lệch → cổng hiệu chuẩn cứng sẽ
+      // chặn Amsler/Pelli, khiến #display-board giữ link docs của bài trước.
+      if (typeof window.getCalibrationScreenFingerprint === 'function') {
+        localStorage.setItem('vision-therapy-cc-fingerprint', window.getCalibrationScreenFingerprint());
+      }
+    });
+    await page.waitForTimeout(150);
+    const all27Ids = [
+      'far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified',
+      'near-vision-logmar', 'near-vision-npoint',
+      'astigmatism', 'jcc-simulation', 'accommodation', 'binocular', 'dynamic-vergence',
+      'retina-amsler', 'retina-pelli-robson', 'retina-ishihara', 'retina-hrr',
+      'color-vision-d15', 'neuro-red-desat', 'neuro-okn', 'neuro-duochrome',
+      'schober-heterophoria', 'maddox-grid',
+      'dynamic-fixation', 'hiding-heidi',
+      'far-vision-auto-distance-va', 'near-vision-auto-near-va',
+      'far-vision-auto-bcva-crowding', 'retina-auto-contrast-e',
+      'binocular-auto-stereo-random-dot',
+    ];
+    const docsAuditRows = [];
+    for (const tid of all27Ids) {
+      await openTest(tid);
+      if (tid === 'dynamic-fixation') {
+        await page.evaluate(() => {
+          document.getElementById('start-test-btn')?.click();
+        });
+      } else if (tid === 'maddox-grid') {
+        await page.evaluate(() => {
+          document.querySelector('[data-test="maddox-panel-toggle"]')?.click();
+        });
+      } else if (tid.startsWith('far-vision-auto-') || tid.startsWith('near-vision-auto-') ||
+                 tid === 'retina-auto-contrast-e' || tid === 'binocular-auto-stereo-random-dot') {
+        await page.evaluate((id) => {
+          const m = window.__getTestModule(id);
+          if (m && typeof m._startTest === 'function') m._startTest();
+        }, tid);
+      }
+      await page.waitForTimeout(250);
+      docsAuditRows.push(await page.evaluate((id) => {
+        const board = document.getElementById('display-board');
+        const link = board ? board.querySelector('a[href*="/docs/"]') : null;
+        const rect = link ? link.getBoundingClientRect() : null;
+        return {
+          id,
+          found: !!link,
+          href: link ? link.getAttribute('href') : '',
+          text: link ? (link.textContent || '').trim() : '',
+          targetBlank: link ? link.getAttribute('target') === '_blank' : false,
+          visible: !!(rect && rect.width > 0 && rect.height > 0),
+        };
+      }, tid));
+      if (tid === 'maddox-grid') {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(150);
+      }
+    }
+    const doc27Hrefs = Array.from(new Set(docsAuditRows.map((r) => r.href).filter(Boolean)));
+    const docsFetchCheck = await page.evaluate(async (hrefs) => {
+      const statuses = {};
+      for (const h of hrefs) {
+        try { statuses[h] = (await fetch(h, { cache: 'no-store' })).status; } catch (_) { statuses[h] = 0; }
+      }
+      let precache = '';
+      try { precache = await (await fetch('/sw-precache.js', { cache: 'no-store' })).text(); } catch (_) { precache = ''; }
+      return {
+        statuses,
+        all200: hrefs.every((h) => statuses[h] === 200),
+        inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
+      };
+    }, doc27Hrefs);
+    const docs27Ok = docsAuditRows.length === 27 &&
+      docsAuditRows.every((r) =>
+        r.found && r.visible && r.targetBlank && /Hướng dẫn/.test(r.text) &&
+        /^\/docs\/.+\.html$/.test(r.href) && r.href !== '/docs/overview.html') &&
+      doc27Hrefs.length === 27 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
+    check('Docs 27/27: tất cả 27 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
+      docs27Ok,
+      `unique=${doc27Hrefs.length}/27, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
+      `missing=${docsAuditRows.filter((r) => !r.found || !r.visible || r.href === '/docs/overview.html').map((r) => `${r.id}:${r.href}`).join(',')}`);
+
+    // 390×844 mobile: Pelli-Robson vẫn hiện nút Hướng dẫn + Heidi/Fixation không kích hoạt nhầm
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      if (typeof window.getCalibrationScreenFingerprint === 'function') {
+        localStorage.setItem('vision-therapy-cc-fingerprint', window.getCalibrationScreenFingerprint());
+      }
+    });
+    await page.waitForTimeout(200);
+    await openTest('retina-pelli-robson');
+    await page.waitForTimeout(300);
+    const pelli390Doc = await page.evaluate(() => {
+      const link = document.querySelector('[data-test="pelli-doc-link"]');
+      const r = link ? link.getBoundingClientRect() : null;
+      return {
+        visible: !!(r && r.width > 0 && r.height >= 40),
+        overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    await openTest('hiding-heidi');
+    await page.waitForTimeout(250);
+    const hhdStageDocSafe = await page.evaluate(() => {
+      const m = window.__getTestModule('hiding-heidi');
+      const link = document.querySelector('[data-test="hhd-stage-doc-link"]');
+      const r = link ? link.getBoundingClientRect() : null;
+      const beforeIdx = m._contrastIndex;
+      if (link) {
+        link.addEventListener('click', (e) => e.preventDefault(), { once: true });
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      }
+      return {
+        visible: !!(r && r.width > 0 && r.height >= 44),
+        afterIdx: m._contrastIndex,
+        beforeIdx,
+        overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    check('Docs 390×844: Pelli-Robson hiện nút Hướng dẫn; Hiding Heidi bấm Hướng dẫn không chấm Đúng nhầm',
+      pelli390Doc.visible && pelli390Doc.overflowX <= 2 &&
+      hhdStageDocSafe.visible && hhdStageDocSafe.afterIdx === hhdStageDocSafe.beforeIdx &&
+      hhdStageDocSafe.overflowX <= 2,
+      `pelli=${JSON.stringify(pelli390Doc)}, heidi=${JSON.stringify(hhdStageDocSafe)}`);
+
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => {
+      if (typeof window.getCalibrationScreenFingerprint === 'function') {
+        localStorage.setItem('vision-therapy-cc-fingerprint', window.getCalibrationScreenFingerprint());
+      }
+    });
+    await page.waitForTimeout(150);
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
 

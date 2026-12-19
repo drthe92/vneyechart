@@ -323,14 +323,86 @@ export function renderVaPrep(options = {}) {
 
 /** Đường dẫn tài liệu nội bộ đã có trong sw-precache (offline không 404). */
 export const VT_DOCS_HREF = {
+  // Nhóm 1 — Thị lực nhìn xa
   etdrs: '/docs/etdrs_va.html',
+  snellen: '/docs/snellen_va.html',
+  farVaUnified: '/docs/far_va_unified.html',
+  // Nhóm 2 — Thị lực nhìn gần
+  nearVaLogmar: '/docs/near_va_logmar.html',
+  nearNpoint: '/docs/near_npoint.html',
+  // Nhóm 3 — Khúc xạ, điều tiết & hai mắt
+  astigmatism: '/docs/astigmatism_dial.html',
+  jcc: '/docs/jcc_simulation.html',
+  accommodation: '/docs/accommodation_test.html',
+  worth4dot: '/docs/worth4dot.html',
+  dynamicVergence: '/docs/dynamic_vergence.html',
+  // Nhóm 4 — Võng mạc, sắc giác & thần kinh
+  amsler: '/docs/amsler_grid.html',
+  pelliRobson: '/docs/pelli_robson.html',
   ishihara: '/docs/ishihara_clinical_guide.html',
-  overview: '/docs/overview.html',
-  d15: '/docs/d15_clinical_guide.html',
   hrr: '/docs/hrr_color_vision.html',
+  d15: '/docs/d15_clinical_guide.html',
+  redDesat: '/docs/red_desat.html',
   okn: '/docs/okn_clinical_guide.html',
+  duochrome: '/docs/duochrome_test.html',
+  schober: '/docs/schober_test.html',
+  maddox: '/docs/maddox_grid.html',
+  // Nhóm 5 — Nhi khoa
+  dynamicFixation: '/docs/dynamic_fixation.html',
+  hidingHeidi: '/docs/hiding_heidi.html',
+  // Nhóm 6 — Đo tự động (Auto)
+  autoDistanceVa: '/docs/auto_distance_va.html',
+  autoNearVa: '/docs/auto_near_va.html',
+  autoBcvaCrowding: '/docs/auto_bcva_crowding.html',
+  autoContrastE: '/docs/auto_contrast_e.html',
+  autoStereoRds: '/docs/auto_stereo_rds.html',
+  // Tài liệu chung & phác đồ
+  overview: '/docs/overview.html',
+  calibration: '/docs/calibration.html',
+  shortcuts: '/docs/shortcuts.html',
   amblyopia: '/docs/amblyopia_protocol.html',
+  postOpStrabismus: '/docs/post_op_strabismus_protocol.html',
 };
+
+const VT_TEST_DOCS_MAP = {
+  'far-vision-etdrs': VT_DOCS_HREF.etdrs,
+  'far-vision-snellen': VT_DOCS_HREF.snellen,
+  'far-vision-unified': VT_DOCS_HREF.farVaUnified,
+  'near-vision-logmar': VT_DOCS_HREF.nearVaLogmar,
+  'near-vision-npoint': VT_DOCS_HREF.nearNpoint,
+  'astigmatism': VT_DOCS_HREF.astigmatism,
+  'jcc-simulation': VT_DOCS_HREF.jcc,
+  'accommodation': VT_DOCS_HREF.accommodation,
+  'binocular': VT_DOCS_HREF.worth4dot,
+  'dynamic-vergence': VT_DOCS_HREF.dynamicVergence,
+  'retina-amsler': VT_DOCS_HREF.amsler,
+  'retina-pelli-robson': VT_DOCS_HREF.pelliRobson,
+  'retina-ishihara': VT_DOCS_HREF.ishihara,
+  'retina-hrr': VT_DOCS_HREF.hrr,
+  'color-vision-d15': VT_DOCS_HREF.d15,
+  'neuro-red-desat': VT_DOCS_HREF.redDesat,
+  'neuro-okn': VT_DOCS_HREF.okn,
+  'neuro-duochrome': VT_DOCS_HREF.duochrome,
+  'schober-heterophoria': VT_DOCS_HREF.schober,
+  'maddox-grid': VT_DOCS_HREF.maddox,
+  'dynamic-fixation': VT_DOCS_HREF.dynamicFixation,
+  'hiding-heidi': VT_DOCS_HREF.hidingHeidi,
+  'far-vision-auto-distance-va': VT_DOCS_HREF.autoDistanceVa,
+  'near-vision-auto-near-va': VT_DOCS_HREF.autoNearVa,
+  'far-vision-auto-bcva-crowding': VT_DOCS_HREF.autoBcvaCrowding,
+  'retina-auto-contrast-e': VT_DOCS_HREF.autoContrastE,
+  'binocular-auto-stereo-random-dot': VT_DOCS_HREF.autoStereoRds,
+  'binocular-stereo': VT_DOCS_HREF.autoStereoRds,
+};
+
+/**
+ * Tra cứu đường dẫn tài liệu hướng dẫn theo data-test ID của bài đo.
+ * @param {string} testId
+ * @returns {string}
+ */
+export function getDocsHrefForTest(testId) {
+  return VT_TEST_DOCS_MAP[testId] || VT_DOCS_HREF.overview;
+}
 
 /**
  * Link tài liệu chuẩn đặt trong HUD dưới (nút ≥44px, tab mới).
@@ -346,11 +418,11 @@ export const VT_DOCS_HREF = {
 export function renderVtDocsLink(options = {}) {
   const {
     href = '',
-    label = '📖 Tài liệu',
+    label = '📖 Hướng dẫn',
     testId = '',
     id = '',
     className = '',
-    title = 'Mở tài liệu hướng dẫn (tab mới)',
+    title = 'Mở hướng dẫn sử dụng (tab mới)',
   } = options;
   if (!href) return '';
   const classes = ['vt-btn', 'vt-btn--ghost', 'vt-hud-bottom__docs'];
@@ -454,7 +526,7 @@ export function renderVtHudBottom(options = {}) {
     hint = '',
     hintHtml = '',
     docsHref = '',
-    docsLabel = '📖 Tài liệu',
+    docsLabel = '📖 Hướng dẫn',
     docsId = '',
     docsTestId = '',
     docsTitle = '',
@@ -538,7 +610,7 @@ export function renderVaHudBottom(options = {}) {
     actionsHtml = '',
     hint = '',
     docsHref = VT_DOCS_HREF.overview,
-    docsLabel = '📖 Tài liệu',
+    docsLabel = '📖 Hướng dẫn',
     docsTestId = '',
   } = options;
   return renderVtHudBottom({
@@ -680,6 +752,9 @@ export function bindTouchPad(root, onDirection) {
  * @param {string} [options.sessionStartButtonId]
  * @param {string} [options.restartId]
  * @param {string} [options.saveId]
+ * @param {string} [options.docsHref]
+ * @param {string} [options.docsLabel]
+ * @param {string} [options.docsTestId]
  * @param {string} [options.disclaimer]
  * @returns {string}
  */
@@ -693,6 +768,9 @@ export function renderAutoVaResultPage(options = {}) {
     sessionStartButtonId = '',
     restartId = '',
     saveId = '',
+    docsHref = '',
+    docsLabel = '📖 Hướng dẫn',
+    docsTestId = '',
     disclaimer = '',
   } = options;
 
@@ -725,6 +803,11 @@ export function renderAutoVaResultPage(options = {}) {
     `<button type="button" class="vt-btn vt-btn--secondary"${restartAttr} data-test="${escapeHtml(testId)}-restart">↻ Làm lại</button>` +
     `<button type="button" class="vt-btn vt-btn--save"${saveAttr} data-test="${escapeHtml(testId)}-save">` +
     '<span data-vt-save-label>Lưu kết quả</span></button>' +
+    (docsHref ? renderVtDocsLink({
+      href: docsHref,
+      label: docsLabel,
+      testId: docsTestId || `${testId}-result-doc-link`,
+    }) : '') +
     '</div>' +
     (disclaimer ? `<p class="vt-result-page__disclaimer">${escapeHtml(disclaimer)}</p>` : '') +
     '</section>'
@@ -755,6 +838,7 @@ if (typeof window !== 'undefined') {
     renderVaIntro,
     renderVaPrep,
     VT_DOCS_HREF,
+    getDocsHrefForTest,
     renderVtDocsLink,
     renderVtHudTop,
     renderVtHudBottom,

@@ -14,7 +14,7 @@
  */
 
 import { getActiveNearDistanceM } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState } from '../js/ui_helpers.js';
+import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
 
 // ================================================================
 //  Constants
@@ -609,7 +609,7 @@ const neuroOknModule = {
               <h1>OKN Test — Rung giật nhãn cầu quang động</h1>
               <p>Chuẩn hóa cpd · f_t · khoảng cách 50 cm · 5 chế độ khám lâm sàng</p>
             </div>
-            <button type="button" class="oknx-btn oknx-btn-doc" id="oknx-docs-btn">📖 Tài liệu Y khoa &amp; Phác đồ OKN</button>
+            <button type="button" class="oknx-btn oknx-btn-doc" id="oknx-docs-btn">📖 Hướng dẫn OKN</button>
           </div>
 
           <div class="oknx-grid">
@@ -680,9 +680,10 @@ const neuroOknModule = {
                   <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-save-btn">
                     <span data-vt-save-label>Lưu kết quả OKN vào bệnh án</span>
                   </button>
+                  ${renderVtDocsLink({ href: VT_DOCS_HREF.okn, testId: 'oknx-doc-link' })}
                 </div>
                 <div class="vt-hud-bottom__foot">
-                  <p class="vt-hud-bottom__hint">S lưu kết quả · tài liệu y khoa và phác đồ có ở trên</p>
+                  <p class="vt-hud-bottom__hint">S lưu kết quả · hướng dẫn chi tiết mở ở tab mới</p>
                 </div>
               </div>
               <p id="oknx-status" class="oknx-status" role="status"></p>
@@ -699,11 +700,11 @@ const neuroOknModule = {
             <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-dir">⇄ Đổi hướng</button>
             <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-cpd-minus">− cpd</button>
             <button type="button" class="oknx-btn oknx-live-btn" id="oknx-live-cpd-plus">+ cpd</button>
+            <button type="button" class="oknx-btn" id="oknx-live-stop">■ Dừng</button>
             <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-live-save">
               <span data-vt-save-label>Lưu kết quả</span>
             </button>
-            <button type="button" class="oknx-btn" id="oknx-live-stop">■ Dừng</button>
-            <button type="button" class="oknx-btn" id="oknx-live-docs">📖 Tài liệu</button>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.okn, id: 'oknx-live-docs', testId: 'oknx-live-doc-link', className: 'oknx-btn' })}
           </div>
         </div>
       </div>
@@ -843,8 +844,6 @@ const neuroOknModule = {
     if (liveSave) liveSave.addEventListener('click', () => this._saveResult());
     const liveStop = document.getElementById('oknx-live-stop');
     if (liveStop) liveStop.addEventListener('click', () => this._stopOKN());
-    const liveDocs = document.getElementById('oknx-live-docs');
-    if (liveDocs) liveDocs.addEventListener('click', () => this._openDocsModal());
     const livePause = document.getElementById('oknx-live-pause');
     if (livePause) livePause.addEventListener('click', () => {
       if (!this._renderer) return;

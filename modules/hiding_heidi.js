@@ -51,10 +51,13 @@ const SAVE_LABEL = 'Lưu kết quả';
 const CLICK_IGNORE_SELECTOR = [
   '#menu-toggle-btn',
   '#sidebar',
+  'a',
   'button',
   '.vt-btn',
+  '.vt-hud-bottom__docs',
   '.hhd-controls',
   '.hhd-keyhint',
+  '.hhd-stage-docs',
   '.global-dialog-overlay',
   '.exam-modal',
   '.cc-modal-overlay',
@@ -390,6 +393,19 @@ const hidingHeidi = {
       });
     }
 
+    // Link hướng dẫn dịu mắt ở góc dưới phải (không kích hoạt chấm Đúng).
+    const docsWrap = document.createElement('div');
+    docsWrap.innerHTML = renderVtDocsLink({
+      href: VT_DOCS_HREF.hidingHeidi,
+      testId: 'hhd-stage-doc-link',
+      className: 'hhd-stage-docs',
+    });
+    const stageDocLink = docsWrap.firstElementChild;
+    if (stageDocLink) {
+      stageDocLink.addEventListener('click', (e) => e.stopPropagation());
+      this._board.appendChild(stageDocLink);
+    }
+
     // Bind event handlers
     this._boundKeydown = this._onKeydown.bind(this);
     this._boundContextMenu = this._onContextMenu.bind(this);
@@ -601,7 +617,7 @@ const hidingHeidi = {
             data-test="hhd-save">
             <span data-vt-save-label>${SAVE_LABEL}</span>
           </button>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'hhd-doc-link' })}
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.hidingHeidi, testId: 'hhd-doc-link' })}
         </div>
         <p class="vt-hud-bottom__hint">S lưu kết quả · Enter lưu nhanh ở màn kết quả</p>
         <p class="vt-result-page__disclaimer">Ngưỡng do thuật toán bậc thang tự tính — bác sĩ đối chiếu hợp tác của trẻ trước khi kết luận.</p>

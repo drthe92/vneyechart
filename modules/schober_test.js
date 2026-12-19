@@ -160,16 +160,16 @@ const schoberTest = {
               data-test="schober-start-btn">👁️ Bắt đầu test (ẩn giao diện)</button>
             <button type="button" id="btn-toggle-inv" class="vt-btn vt-btn--secondary"
               data-test="schober-toggle-inv" aria-pressed="false">Đảo mắt định thị (Space)</button>
+            <button type="button" id="schober-reset-btn" class="vt-btn vt-btn--secondary"
+              data-test="schober-reset-btn" hidden>Đặt lại tọa độ</button>
             <button type="button" id="btn-lock-res" class="vt-btn vt-btn--save"
               data-test="schober-save-btn">
               <span data-vt-save-label>${SAVE_LABEL}</span>
             </button>
-            <button type="button" id="schober-reset-btn" class="vt-btn vt-btn--secondary"
-              data-test="schober-reset-btn" hidden>Đặt lại tọa độ</button>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.schober, testId: 'schober-doc-link' })}
           </div>
           <div class="vt-hud-bottom__foot">
             <p class="vt-hud-bottom__hint">Enter chốt · S lưu kết quả</p>
-            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'schober-doc-link' })}
           </div>
         </div>
 

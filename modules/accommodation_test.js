@@ -191,10 +191,10 @@ const accommodationModule = {
               <button id="acc-save-btn" class="vt-btn vt-btn--save" type="button">
                 <span data-vt-save-label>Lưu &amp; gửi kết quả</span>
               </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.accommodation, testId: 'acc-doc-link' })}
             </div>
             <div class="vt-hud-bottom__foot">
               <p class="vt-hud-bottom__hint">S lưu kết quả · Phím Space lật kính ở tab Flipper</p>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'acc-doc-link' })}
             </div>
           </div>
         </div>

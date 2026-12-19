@@ -281,12 +281,12 @@ class MaddoxGridModule {
             <div class="mdx-actions vt-hud-bottom">
                 <div class="vt-hud-bottom__actions">
                     <button type="button" id="btn-submit-maddox" class="vt-btn vt-btn--save" tabindex="6">LƯU KẾT QUẢ</button>
+                    <a class="vt-btn vt-btn--ghost vt-hud-bottom__docs mdx-doc-link" href="/docs/maddox_grid.html"
+                       target="_blank" rel="noopener" data-test="maddox-doc-link">📖 Hướng dẫn</a>
                 </div>
                 <p class="mdx-status" id="maddox-status" role="status" aria-live="polite"></p>
                 <div class="vt-hud-bottom__foot">
                     <p class="vt-hud-bottom__hint">S lưu kết quả · ESC đóng bài</p>
-                    <a class="vt-btn vt-btn--ghost vt-hud-bottom__docs mdx-doc-link" href="/docs/overview.html"
-                       target="_blank" rel="noopener" data-test="maddox-doc-link">📖 Tài liệu</a>
                 </div>
                 <p class="mdx-kbd">ESC: đóng bài</p>
             </div>

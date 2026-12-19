@@ -150,6 +150,11 @@ function loadTest(testId, steps) {
     prevMod.cleanup();
   }
 
+  // Xóa DOM bài cũ trước khi render bài mới: tránh test/người dùng thấy link
+  // docs hoặc nội dung của bài trước trong lúc module async đang tải.
+  const boardBeforeRender = document.getElementById('display-board');
+  if (boardBeforeRender) boardBeforeRender.innerHTML = '';
+
   // Ensure UniversalInput is always resumed when loading a test.
   // Đồng thời tắt module-switching: menu đã đóng sau khi chọn bài; nếu cờ này
   // còn bật, UniversalInput sẽ bỏ qua toàn bộ phím mũi tên (lỗi "liệt phím"

@@ -286,7 +286,7 @@ const autoStereoRandomDotModule = {
               Chạm / click đúng hình nổi trong <strong>15 giây</strong>
               · Mắt phải kính <strong>ĐỎ</strong> · Mắt trái kính <strong>XANH</strong> · S lưu ở màn kết quả
             </p>
-            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'auto-stereo-doc-link' })}
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.autoStereoRds, testId: 'auto-stereo-doc-link' })}
           </div>
         </div>
       </div>
@@ -604,6 +604,8 @@ const autoStereoRandomDotModule = {
       sessionStartButtonId: 'auto-stereo-start-exam-btn',
       restartId: 'auto-stereo-restart-btn',
       saveId: 'auto-stereo-save-btn',
+      docsHref: VT_DOCS_HREF.autoStereoRds,
+      docsTestId: 'auto-stereo-result-doc-link',
       disclaimer: 'Ngưỡng càng nhỏ càng tốt; kết quả chỉ có giá trị khi đã hiệu chuẩn màn hình và đeo đúng kính Đỏ/Xanh.',
     });
 

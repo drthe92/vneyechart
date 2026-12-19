@@ -3,132 +3,236 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ETDRS · Đo thị lực nhìn xa (LogMAR)</title>
+    <title>ETDRS · Đo thị lực nhìn xa (LogMAR) — Hướng dẫn</title>
     <link rel="stylesheet" href="css/docs.css">
 </head>
 <body>
-    <div class="docs-container">
-        <nav class="docs-sidebar">
-        </nav>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
 
-        <main class="docs-content">
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Thị lực nhìn xa · Tiêu chuẩn LogMAR</span>
+            <h1>ETDRS — Đo thị lực nhìn xa chuẩn nghiên cứu</h1>
+            <p class="doc-lead">Đo thị lực chính xác từng chữ cái (0,02 LogMAR/chữ) bằng 5 chữ Sloan đều nhau trên mỗi dòng, giúp phát hiện thay đổi thị lực nhỏ nhất.</p>
 
-            <h1>ETDRS: Đo thị lực nhìn xa theo LogMAR</h1>
-<p class="alert"><strong>Bắt buộc hiệu chuẩn màn hình</strong> (thẻ tín dụng 85,6 mm) và khoảng cách đo trước khi chấm điểm. Kết quả chỉ có giá trị lâm sàng khi hiệu chuẩn đúng; nếu chưa hiệu chuẩn, phần mềm hiển thị nhãn <em>“Chưa hiệu chuẩn — chế độ ước lượng/demo”</em>.</p>
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">Trẻ ≥ 5–6 tuổi biết chữ Latin &amp; người lớn</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Khoảng cách</span>
+                    <span class="doc-fact__value">Xa 4 m (hỗ trợ 2–6 m theo cấu hình)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ / Kính</span>
+                    <span class="doc-fact__value">Miếng che mắt (đo OD → OS → OU; UCVA / BCVA / Kính lỗ)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn thẻ</span>
+                    <span class="doc-fact__value"><strong>Khuyến nghị mạnh</strong> (bắt buộc để chấm điểm lâm sàng)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~2–3 phút cho cả hai mắt</span>
+                </div>
+            </div>
+        </header>
 
-<h2>1. Vì sao dùng LogMAR / MAR thay vì Snellen?</h2>
-<p><strong>MAR (Minimum Angle of Resolution)</strong> là góc thị giác nhỏ nhất mà mắt còn phân biệt được. LogMAR = log<sub>10</sub>(MAR tính bằng phút cung). Một dòng ETDRS có 5 chữ Sloan, mỗi bước dòng thay đổi <strong>0,1 log đơn vị</strong> (tương đương hệ số 1,258 lần kích thước), tạo <strong>tiến triển logarit đều</strong> và cùng một “độ khó nhiệm vụ” ở mọi cỡ chữ.</p>
-<ul>
-    <li><strong>Ưu điểm so với Snellen:</strong> mỗi dòng đúng 5 chữ, khoảng cách chữ và khoảng cách dòng đồng nhất; có thể chấm từng chữ (0,02 log/chữ) nên đo được thay đổi nhỏ; cho phép đổi khoảng cách đo mà vẫn quy đổi được; giảm sai số do học thuộc bảng.</li>
-    <li><strong>Nhược điểm:</strong> cần bệnh nhân biết 10 chữ Sloan; cần kiểm soát ánh sáng, tương phản và khoảng cách chặt hơn Snellen; không dùng cho trẻ chưa biết chữ Latin.</li>
-</ul>
+        <section class="doc-section">
+            <h2>1. Test này kiểm tra gì? Khi nào nên dùng?</h2>
+            <p>Nếu bảng Snellen đo theo từng dòng lớn–nhỏ không đều, thì bảng <strong>ETDRS</strong> luôn có đúng <strong>5 chữ cái trên mỗi hàng</strong> với khoảng cách đều tăm tắp. Nhờ chấm điểm chính xác từng chữ đọc đúng (mỗi chữ 0,02 LogMAR), bác sĩ biết chính xác mắt có tiến bộ thêm vài chữ sau khi tập nhược thị hay điều trị bệnh đáy mắt hay không.</p>
+            <ul>
+                <li><strong>KTV / Cử nhân khúc xạ:</strong> dùng đo thị lực không kính (UCVA), thị lực có kính tối ưu (BCVA) hoặc thử kính lỗ để phân biệt mờ do độ cận/loạn với mờ do bệnh đáy mắt.</li>
+                <li><strong>Theo dõi nhược thị &amp; võng mạc:</strong> ghi nhận chính xác cả hai mắt (OD và OS) vào biểu đồ xu hướng trên Dashboard EMR.</li>
+            </ul>
+            <div class="doc-callout doc-callout--warn">
+                <strong>Lưu ý hiệu chuẩn:</strong> Kết quả chỉ có giá trị lâm sàng khi đã <a href="calibration.html#ppi">hiệu chuẩn thẻ tín dụng (85,6 mm)</a> và nhập đúng khoảng cách đo. Nếu chưa hiệu chuẩn, phần mềm sẽ hiện nhãn <em>“Chưa hiệu chuẩn”</em> ở thanh trên.
+            </div>
+        </section>
 
-<h2>2. Nền tảng và tiêu chuẩn</h2>
-<ul>
-    <li><strong>Bailey IL, Lovie JE (1976)</strong> — <em>New design principles for visual acuity letter charts.</em> Am J Optom Physiol Opt. <a href="https://pubmed.ncbi.nlm.nih.gov/998716/" target="_blank" rel="noopener">PubMed 998716</a>. Đề xuất 5 chữ/dòng, khoảng cách đều, tiến triển logarit.</li>
-    <li><strong>Ferris FL 3rd, Kassoff A, Bresnick GH, Bailey I (1982)</strong> — <em>New visual acuity charts for clinical research.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/7091289/" target="_blank" rel="noopener">PubMed 7091289</a>. Chuẩn hóa bảng ETDRS cho nghiên cứu lâm sàng.</li>
-    <li><strong>Beck RW và cộng sự (2003)</strong> — <em>A computerized method of visual acuity testing: adaptation of the ETDRS testing protocol.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/12566024/" target="_blank" rel="noopener">PubMed 12566024</a>. Cơ sở cho chấm điểm điện tử từng chữ.</li>
-    <li><strong>ISO 8596:2017</strong> — <em>Ophthalmic optics — Visual acuity testing — Standard and clinical optotypes and their presentation</em> (tiêu chuẩn quốc tế; không phải bài báo PubMed).</li>
-    <li><strong>ANSI Z80.21</strong> — tiêu chuẩn dụng cụ đo thị lực của Mỹ (American National Standards Institute).</li>
-    <li><strong>AAO Preferred Practice Pattern — Amblyopia</strong>: <a href="https://www.aao.org/preferred-practice-pattern/amblyopia-ppp" target="_blank" rel="noopener">AAO PPP</a>. Khuyến cáo đo thị lực chuẩn hóa, ghi nhận từng mắt và theo dõi thay đổi có ý nghĩa.</li>
-</ul>
+        <section class="doc-section">
+            <h2>2. Chuẩn bị trước khi đo (30 giây)</h2>
+            <ol>
+                <li><strong>Kiểm tra hiệu chuẩn &amp; khoảng cách:</strong> mặc định <strong>4 m</strong> (có thể chỉnh 2–6 m trong Cài đặt, app tự quy đổi cỡ chữ).</li>
+                <li><strong>Đo theo thứ tự OD → OS → OU:</strong> che kín mắt không đo bằng miếng che không trong suốt; không để bệnh nhân nheo mắt.</li>
+                <li><strong>Mở phiên khám:</strong> bấm <strong>Bắt đầu khám</strong> ở thanh trên cùng nếu muốn lưu điểm vào hồ sơ bệnh án (xem <a href="overview.html">Tổng quan &amp; Lưu hồ sơ</a>).</li>
+            </ol>
+        </section>
 
-<h2>3. Chỉ định và giới hạn</h2>
-<ul>
-    <li><strong>UCVA (không kính):</strong> sàng lọc ban đầu, đánh giá thị lực chức năng khi không đeo kính.</li>
-    <li><strong>BCVA (kính tối ưu):</strong> đánh giá thị lực tốt nhất sau chỉnh khúc xạ — dùng để chẩn đoán nhược thị và theo dõi điều trị.</li>
-    <li><strong>Kính lỗ (pinhole):</strong> phân biệt giảm thị lực do tật khúc xạ với nguyên nhân thực thể/ nhược thị.</li>
-    <li><strong>Trẻ biết chữ Latin:</strong> khoảng 5–6 tuổi trở lên; trẻ nhỏ hơn nên dùng LEA symbols, HOTV hoặc Tumbling E.</li>
-    <li><strong>Hạn chế:</strong> không dùng khi bệnh nhân không hợp tác, không biết chữ, hoặc môi trường quá tối/chói; không thay thế đánh giá khúc xạ, sinh hiển vi và đáy mắt.</li>
-</ul>
+        <section class="doc-section">
+            <h2>3. Cách làm trên app</h2>
+            <ol>
+                <li>Mở <strong>ETDRS</strong>. Ở thanh dưới, chọn mắt đo (<strong>OD</strong> / <strong>OS</strong> / <strong>OU</strong>) và tình trạng kính (<code>UCVA</code>, <code>BCVA</code>, <code>Kính lỗ</code>). Khi đổi mắt, app tự sinh bộ 5 chữ mới.</li>
+                <li>Nhờ người đo đọc 5 chữ từ trái sang phải. Bấm nút <kbd>▶</kbd> (hoặc mũi tên <kbd>→</kbd> / nhấp vào vùng nền bảng) để xuống dòng chữ nhỏ hơn cho tới dòng mà người đo đọc sai từ 2 chữ trở lên.</li>
+                <li>Chọn số chữ đọc đúng trên dòng cuối (<code>0/5</code> đến <code>5/5</code> hoặc bấm phím số <kbd>0</kbd>–<kbd>5</kbd>; nếu dùng Remote điện thoại có thể đánh dấu từng chữ sai).</li>
+                <li>Bấm <strong>Lưu kết quả</strong> (hoặc phím <kbd>S</kbd>) ngay cạnh nút <strong>📖 Hướng dẫn</strong> ở góc dưới phải.</li>
+            </ol>
 
-<h2>4. Quy trình trên phần mềm</h2>
-<ol>
-    <li><strong>Hiệu chuẩn:</strong> đặt thẻ tín dụng (85,6 mm) lên màn hình và kéo cho khớp; nhập khoảng cách đo. Chuẩn là <strong>4 m</strong>, phần mềm hỗ trợ <strong>2–6 m</strong> và tự quy đổi kích thước theo khoảng cách.</li>
-    <li><strong>Thứ tự mắt:</strong> đo <strong>OD → OS → OU</strong>. Che mắt không đo bằng miếng che không trong suốt; không để bệnh nhân nheo mắt qua khe tay.</li>
-    <li><strong>Chọn mắt và tình trạng kính</strong> trên panel chấm điểm: OD (Mắt phải) / OS (Mắt trái) / OU (Hai mắt); UCVA / BCVA / Kính lỗ.</li>
-    <li><strong>Đổi mắt:</strong> đổi lựa chọn Mắt sẽ tự <strong>Shuffle</strong> lại chữ của dòng hiện tại để tránh học thuộc. Có thể bấm nút Shuffle/đổi chữ bất cứ lúc nào (giữ nguyên LogMAR).</li>
-    <li><strong>Chấm chữ sai:</strong> bấm trực tiếp vào chữ bệnh nhân đọc sai (chữ mờ đi, không kích hoạt chuyển dòng), hoặc chọn số chữ đúng 0–5. Phím <strong>0–5</strong> chọn nhanh số chữ đúng; phím <strong>S</strong> lưu; mũi tên/remote đổi dòng; nút ◀ ▶ và “Tài liệu” dành cho cảm ứng.</li>
-    <li><strong>Lưu:</strong> chỉ lưu được khi đã chấm; nếu chưa mở phiên khám, phần mềm cảnh báo và hiện nút <strong>“Bắt đầu khám”</strong>, không báo lưu thành công giả. Sau khi lưu, nút chuyển “Đã lưu ✓” và khóa lưu lặp.</li>
-</ol>
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu nói với người bệnh</span>
+                “Bạn che kín mắt trái và đọc to từng hàng 5 chữ từ trái sang phải; tới hàng mờ vẫn cố nhìn và đoán xem đó là chữ gì nhé.”
+            </div>
 
-<h2>5. Quy đổi và cách chấm điểm</h2>
-<p><strong>Công thức chấm từng chữ:</strong> LogMAR = <strong>1,10 − 0,02 × tổng số chữ đọc đúng</strong>, kể cả các chữ đúng trên dòng dừng. Mỗi chữ đúng = <strong>0,02 LogMAR</strong>; mỗi dòng 5 chữ = <strong>0,10 LogMAR</strong>. Thay đổi có ý nghĩa lâm sàng thường được chấp nhận là <strong>≥ 0,10 LogMAR</strong> (tương đương ≥ 5 chữ hoặc 1 dòng).</p>
-<div style="overflow-x:auto;">
-<table style="width:100%;border-collapse:collapse;font-size:13.5px;">
-    <thead>
-        <tr style="background:#f1f5f9;">
-            <th style="border:1px solid #cbd5e1;padding:7px;">LogMAR</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Thập phân</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Snellen (20 ft)</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Letter Score*</th>
-        </tr>
-    </thead>
-    <tbody>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">20/200</td><td style="border:1px solid #cbd5e1;padding:7px;">5</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,90</td><td style="border:1px solid #cbd5e1;padding:7px;">0,13</td><td style="border:1px solid #cbd5e1;padding:7px;">20/160</td><td style="border:1px solid #cbd5e1;padding:7px;">10</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,80</td><td style="border:1px solid #cbd5e1;padding:7px;">0,16</td><td style="border:1px solid #cbd5e1;padding:7px;">20/125</td><td style="border:1px solid #cbd5e1;padding:7px;">15</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,70</td><td style="border:1px solid #cbd5e1;padding:7px;">0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">20/100</td><td style="border:1px solid #cbd5e1;padding:7px;">20</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,60</td><td style="border:1px solid #cbd5e1;padding:7px;">0,25</td><td style="border:1px solid #cbd5e1;padding:7px;">20/80</td><td style="border:1px solid #cbd5e1;padding:7px;">25</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,50</td><td style="border:1px solid #cbd5e1;padding:7px;">0,32</td><td style="border:1px solid #cbd5e1;padding:7px;">20/63</td><td style="border:1px solid #cbd5e1;padding:7px;">30</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,40</td><td style="border:1px solid #cbd5e1;padding:7px;">0,40</td><td style="border:1px solid #cbd5e1;padding:7px;">20/50</td><td style="border:1px solid #cbd5e1;padding:7px;">35</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,30</td><td style="border:1px solid #cbd5e1;padding:7px;">0,50</td><td style="border:1px solid #cbd5e1;padding:7px;">20/40</td><td style="border:1px solid #cbd5e1;padding:7px;">40</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">0,63</td><td style="border:1px solid #cbd5e1;padding:7px;">20/32</td><td style="border:1px solid #cbd5e1;padding:7px;">45</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">0,80</td><td style="border:1px solid #cbd5e1;padding:7px;">20/25</td><td style="border:1px solid #cbd5e1;padding:7px;">50</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">0,00</td><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">20/20</td><td style="border:1px solid #cbd5e1;padding:7px;">55</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,10</td><td style="border:1px solid #cbd5e1;padding:7px;">1,26</td><td style="border:1px solid #cbd5e1;padding:7px;">20/16</td><td style="border:1px solid #cbd5e1;padding:7px;">60</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,20</td><td style="border:1px solid #cbd5e1;padding:7px;">1,58</td><td style="border:1px solid #cbd5e1;padding:7px;">20/12,5</td><td style="border:1px solid #cbd5e1;padding:7px;">65</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">−0,30</td><td style="border:1px solid #cbd5e1;padding:7px;">2,00</td><td style="border:1px solid #cbd5e1;padding:7px;">20/10</td><td style="border:1px solid #cbd5e1;padding:7px;">70</td></tr>
-    </tbody>
-</table>
-</div>
-<p style="font-size:13px;color:#6b7280;">*Letter Score = tổng số chữ đúng tương ứng khi đọc đủ 5 chữ của dòng đó (tính từ mốc 1,10).</p>
-<p><strong>Bẫy thường gặp:</strong> chấm theo “dòng cuối đọc được” thay vì từng chữ; bỏ sót chữ đúng trên dòng dừng; đổi khoảng cách nhưng không quy đổi; ánh sáng phòng thay đổi giữa hai lần đo; để bệnh nhân học thuộc thứ tự chữ; dùng bảng in lệch tỷ lệ trên màn hình chưa hiệu chuẩn.</p>
+            <figure class="doc-figure">
+                <img src="img/etdrs_va/01-chart.webp" alt="Màn hình ETDRS với 5 chữ Sloan, thanh LogMAR phía trên và thanh chấm điểm phía dưới" width="1100" height="619" loading="lazy">
+                <figcaption>Hình 1: Giao diện đo ETDRS — thanh trên báo LogMAR &amp; Hệ thập phân; thanh dưới có chọn mắt OD/OS/OU, loại kính, nút 0–5, nút <strong>Lưu kết quả</strong> và <strong>📖 Hướng dẫn</strong>.</figcaption>
+            </figure>
 
-<p><strong>Vì sao hình Auckland to hơn chữ Sloan ở cùng một dòng?</strong> Cùng một mức LogMAR nhưng hình Auckland được vẽ lớn hơn chữ Sloan khoảng <strong>52%</strong> là <strong>có chủ ý</strong>, không phải lỗi hiển thị. Thang LogMAR chuẩn hóa theo <strong>chi tiết tới hạn</strong> (bề dày nét = 1 MAR ở mức 0,00), không theo chiều cao khung: chữ Sloan có khung 5′ và nét 1′ (tỉ lệ nét/khung 1:5), còn hình Auckland vẽ bằng một nét liền mảnh với tỉ lệ nét/khung <strong>1:8,2</strong>. Vì vậy phải phóng khung Auckland lên <strong>7,6′</strong> thì bề dày nét mới đạt ~1 MAR, tương đương nét chữ Sloan. Nếu khớp chiều cao khung cho bằng nhau (hệ số 1,00) thì nét Auckland chỉ còn 0,61 MAR, khiến bài đo khó hơn Sloan gần 2 dòng — vì thế hệ số này <strong>không</strong> được dùng.</p>
-<div style="overflow-x:auto;">
-<table style="width:100%;border-collapse:collapse;font-size:13.5px;">
-    <thead>
-        <tr style="background:#f1f5f9;">
-            <th style="border:1px solid #cbd5e1;padding:7px;">Hệ số K</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Góc khung ở 0,00 LogMAR</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Bề dày nét</th>
-            <th style="border:1px solid #cbd5e1;padding:7px;">Ý nghĩa</th>
-        </tr>
-    </thead>
-    <tbody>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,00</td><td style="border:1px solid #cbd5e1;padding:7px;">5,00′</td><td style="border:1px solid #cbd5e1;padding:7px;">0,61 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Khó hơn Sloan ~0,18 logMAR (~2 dòng) — không dùng</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,52 (đang dùng)</td><td style="border:1px solid #cbd5e1;padding:7px;">7,60′</td><td style="border:1px solid #cbd5e1;padding:7px;">0,92 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Hiệu chuẩn của tác giả bộ hình (OpenOptotypes), gần nét Sloan</td></tr>
-        <tr><td style="border:1px solid #cbd5e1;padding:7px;">1,646 (lý thuyết)</td><td style="border:1px solid #cbd5e1;padding:7px;">8,23′</td><td style="border:1px solid #cbd5e1;padding:7px;">1,00 MAR</td><td style="border:1px solid #cbd5e1;padding:7px;">Khớp nét đúng chuẩn, chỉ chênh 0,035 logMAR — không ý nghĩa lâm sàng</td></tr>
-    </tbody>
-</table>
-</div>
-<p style="font-size:13px;color:#6b7280;">Kiểm chứng trên 121 trẻ 5–12 tuổi: thị lực đo bằng Auckland tương đương bảng điện tử EVA/Sloan, độ lệch ±0,14 logMAR — trong sai số lặp lại của chính EVA (Hamm et al. 2018b — <a href="https://pubmed.ncbi.nlm.nih.gov/30575072/" target="_blank" rel="noopener">PubMed 30575072</a>). Thiết kế bộ hình: Hamm et al. 2018a, J Vis 18(3):13 — <a href="https://pubmed.ncbi.nlm.nih.gov/29677328/" target="_blank" rel="noopener">PubMed 29677328</a>. Khi so sánh Auckland với các bộ ký tự khác, đọc theo <strong>giá trị LogMAR</strong>, không so trực tiếp chiều cao hình.</p>
+            <figure class="doc-figure">
+                <img src="img/etdrs_va/02-saved.webp" alt="Màn hình ETDRS sau khi lưu kết quả với nút Đã lưu ✓" width="1100" height="619" loading="lazy">
+                <figcaption>Hình 2: Sau khi bấm Lưu kết quả (hoặc phím S), nút chuyển xanh <strong>Đã lưu ✓</strong> và khóa bấm lặp.</figcaption>
+            </figure>
+        </section>
 
-<h2>6. Quy tắc dừng, forced-choice và độ tin cậy</h2>
-<ul>
-    <li><strong>Forced-choice:</strong> bệnh nhân buộc phải chọn một chữ trong bộ 10 chữ Sloan ở mỗi lần trình bày; không cho “không biết” nếu vẫn còn khả năng phân biệt. Không gợi ý, không đọc mẫu chữ sắp hỏi.</li>
-    <li><strong>Quy tắc dừng:</strong> dừng khi bệnh nhân đọc <strong>sai 2 chữ trên một dòng 5 chữ</strong>; dòng đó là <strong>dòng dừng cuối cùng</strong> và vẫn tính các chữ đúng trên dòng này vào tổng.</li>
-    <li><strong>Test–retest:</strong> lặp lại cùng điều kiện (khoảng cách, ánh sáng, loại kính) để đánh giá biến thiên. Chênh lệch ≥ 0,10 LogMAR giữa hai lần đo mới được coi là thay đổi có ý nghĩa; dưới ngưỡng này có thể chỉ là dao động đo.</li>
-    <li><strong>Kiểm soát chất lượng:</strong> ghi rõ OD/OS/OU, UCVA/BCVA/kính lỗ, khoảng cách, người đo và thời điểm; nếu dùng chế độ demo/ước lượng, phải ghi chú rõ trong hồ sơ.</li>
-</ul>
+        <section class="doc-section">
+            <h2>4. Cách đọc kết quả nhanh</h2>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>LogMAR trên app</th>
+                            <th>Thập phân / Snellen</th>
+                            <th>Ý nghĩa dễ hiểu</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>0.00</strong> (hoặc âm <code>−0.10 → −0.30</code>)</td>
+                            <td><strong>1.00 (10/10 · 20/20)</strong> trở lên</td>
+                            <td>Thị lực chuẩn tốt (số LogMAR càng nhỏ hoặc âm là mắt càng tinh).</td>
+                        </tr>
+                        <tr>
+                            <td><strong>0.10 – 0.20</strong></td>
+                            <td><strong>0.80 – 0.63 (20/25 – 20/32)</strong></td>
+                            <td>Giảm nhẹ; nên kiểm tra khúc xạ hoặc so sánh với mắt còn lại.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>&ge; 0.30</strong> (hoặc chênh 2 mắt ≥ 0.20)</td>
+                            <td><strong>&le; 0.50 (&le; 5/10 · 20/40)</strong></td>
+                            <td>Giảm thị lực rõ — kiểm tra kính lỗ, khúc xạ, nhược thị hoặc đáy mắt.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
-<h2>7. Thiết lập phòng khám / tại nhà và ghi hồ sơ</h2>
-<ul>
-    <li><strong>Phòng khám:</strong> đèn phòng không chiếu trực tiếp vào màn hình; tránh cửa sổ ngược sáng; giữ khoảng cách 4 m (hoặc 2–6 m đã khai báo); che mắt đúng cách; kiểm tra hiệu chuẩn mỗi khi đổi màn hình/độ phân giải.</li>
-    <li><strong>Tại nhà (tele-health):</strong> dùng cùng một thiết bị, cùng khoảng cách và cùng điều kiện ánh sáng cho các lần đo; người phụ huynh giữ thẻ hiệu chuẩn và che mắt hộ; ghi lại thiết bị/độ phân giải để phát hiện lệch chuẩn.</li>
-    <li><strong>Ghi EMR:</strong> lưu <strong>đủ OD + OS</strong> (kèm OU nếu đo hai mắt), loại thị lực (UCVA/BCVA/PH), LogMAR và thập phân, số chữ đúng và dòng dừng; không chỉ ghi một mắt. Kết quả ETDRS được đồng bộ vào phiên khám, Firestore và Dashboard để vẽ xu hướng.</li>
-    <li><strong>Cảnh báo:</strong> nếu màn hình không đủ chỗ cho 5 chữ/dòng, phần mềm hiển thị cảnh báo lâm sàng và ghi chú “không đủ 5 chữ/dòng” vào kết quả — không dùng kết quả đó để so sánh với lần đo chuẩn.</li>
-</ul>
+        <section class="doc-section">
+            <h2>5. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Quên chấm số chữ đúng ở dòng dừng:</strong> chỉ dừng khi sai ≥ 2 chữ, nhưng vẫn phải chấm đủ số chữ đúng ở dòng dừng đó (hoặc dùng nút <code>0/5</code>–<code>5/5</code>).</li>
+                <li><strong>Đo mắt sau mà không đổi chữ:</strong> trên app, chỉ cần bấm đổi OD → OS là chữ tự xáo; nếu cần đổi thêm, bấm nút <strong>Đổi chữ</strong>.</li>
+                <li><strong>Cảnh báo màn hình không đủ chỗ cho 5 chữ/dòng:</strong> khi đặt khoảng cách quá gần trên màn hình hẹp ở hàng chữ rất to (<code>1.00 LogMAR</code>), app sẽ báo cảnh báo vàng và ghi chú vào EMR.</li>
+            </ul>
+        </section>
 
-    <div style="text-align: center; margin: 40px 0 20px 0; padding-top: 20px; border-top: 1px dashed #444;">
-        <a href="../index.html"
-           style="display: inline-block; background: #3b82f6; color: white; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);">
-           🎮 Mở phần mềm đo thị lực
-        </a>
-    </div>
+        <section class="doc-section">
+            <h2>6. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="astigmatism_dial.html">
+                    <span class="doc-related-card__title">Trục loạn thị →</span>
+                    <span class="doc-related-card__desc">Kiểm tra trục loạn thị khi thị lực không kính chưa đạt 0.00 LogMAR.</span>
+                </a>
+                <a class="doc-related-card" href="duochrome_test.html">
+                    <span class="doc-related-card__title">Duochrome Test →</span>
+                    <span class="doc-related-card__desc">Cân bằng cầu ±0,25 D sau khi đo xong thị lực với kính tối ưu.</span>
+                </a>
+                <a class="doc-related-card" href="auto_bcva_crowding.html">
+                    <span class="doc-related-card__title">Auto BCVA (Nhược thị) →</span>
+                    <span class="doc-related-card__desc">Kiểm tra hiệu ứng đám đông ở trẻ đang theo dõi nhược thị.</span>
+                </a>
+                <a class="doc-related-card" href="snellen_va.html">
+                    <span class="doc-related-card__title">Snellen (3 phần) →</span>
+                    <span class="doc-related-card__desc">Sàng lọc nhanh nhiều hàng cùng lúc theo thang 20/200 → 20/10.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>1. Vì sao dùng LogMAR / MAR thay vì Snellen?</h3>
+                <p><strong>MAR (Minimum Angle of Resolution)</strong> là góc thị giác nhỏ nhất mà mắt còn phân biệt được. LogMAR = log<sub>10</sub>(MAR tính bằng phút cung). Một dòng ETDRS có 5 chữ Sloan, mỗi bước dòng thay đổi <strong>0,1 log đơn vị</strong> (tương đương hệ số 1,258 lần kích thước), tạo <strong>tiến triển logarit đều</strong> và cùng một “độ khó nhiệm vụ” ở mọi cỡ chữ.</p>
+                <ul>
+                    <li><strong>Ưu điểm so với Snellen:</strong> mỗi dòng đúng 5 chữ, khoảng cách chữ và khoảng cách dòng đồng nhất; có thể chấm từng chữ (0,02 log/chữ) nên đo được thay đổi nhỏ; cho phép đổi khoảng cách đo mà vẫn quy đổi được; giảm sai số do học thuộc bảng.</li>
+                    <li><strong>Nhược điểm:</strong> cần bệnh nhân biết 10 chữ Sloan; cần kiểm soát ánh sáng, tương phản và khoảng cách chặt hơn Snellen; không dùng cho trẻ chưa biết chữ Latin.</li>
+                </ul>
+
+                <h3>2. Nền tảng và tiêu chuẩn</h3>
+                <ul>
+                    <li><strong>Bailey IL, Lovie JE (1976)</strong> — <em>New design principles for visual acuity letter charts.</em> Am J Optom Physiol Opt. <a href="https://pubmed.ncbi.nlm.nih.gov/998716/" target="_blank" rel="noopener">PubMed 998716</a>. Đề xuất 5 chữ/dòng, khoảng cách đều, tiến triển logarit.</li>
+                    <li><strong>Ferris FL 3rd, Kassoff A, Bresnick GH, Bailey I (1982)</strong> — <em>New visual acuity charts for clinical research.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/7091289/" target="_blank" rel="noopener">PubMed 7091289</a>. Chuẩn hóa bảng ETDRS cho nghiên cứu lâm sàng.</li>
+                    <li><strong>Beck RW và cộng sự (2003)</strong> — <em>A computerized method of visual acuity testing: adaptation of the ETDRS testing protocol.</em> Am J Ophthalmol. <a href="https://pubmed.ncbi.nlm.nih.gov/12566024/" target="_blank" rel="noopener">PubMed 12566024</a>. Cơ sở cho chấm điểm điện tử từng chữ.</li>
+                    <li><strong>ISO 8596:2017</strong> — <em>Ophthalmic optics — Visual acuity testing — Standard and clinical optotypes and their presentation</em>.</li>
+                    <li><strong>ANSI Z80.21</strong> — tiêu chuẩn dụng cụ đo thị lực của Mỹ (American National Standards Institute).</li>
+                    <li><strong>AAO Preferred Practice Pattern — Amblyopia</strong>: <a href="https://www.aao.org/preferred-practice-pattern/amblyopia-ppp" target="_blank" rel="noopener">AAO PPP</a>.</li>
+                </ul>
+
+                <h3>3. Chỉ định và giới hạn</h3>
+                <ul>
+                    <li><strong>UCVA (không kính):</strong> sàng lọc ban đầu, đánh giá thị lực chức năng khi không đeo kính.</li>
+                    <li><strong>BCVA (kính tối ưu):</strong> đánh giá thị lực tốt nhất sau chỉnh khúc xạ — dùng để chẩn đoán nhược thị và theo dõi điều trị.</li>
+                    <li><strong>Kính lỗ (pinhole):</strong> phân biệt giảm thị lực do tật khúc xạ với nguyên nhân thực thể/nhược thị.</li>
+                    <li><strong>Trẻ biết chữ Latin:</strong> khoảng 5–6 tuổi trở lên; trẻ nhỏ hơn nên dùng LEA symbols, HOTV hoặc Tumbling E.</li>
+                    <li><strong>Hạn chế:</strong> không dùng khi bệnh nhân không hợp tác, không biết chữ, hoặc môi trường quá tối/chói; không thay thế đánh giá khúc xạ, sinh hiển vi và đáy mắt.</li>
+                </ul>
+
+                <h3>4. Quy đổi đầy đủ &amp; cách chấm điểm</h3>
+                <p><strong>Công thức chấm từng chữ:</strong> LogMAR = <strong>1,10 − 0,02 × tổng số chữ đọc đúng</strong>, kể cả các chữ đúng trên dòng dừng. Mỗi chữ đúng = <strong>0,02 LogMAR</strong>; mỗi dòng 5 chữ = <strong>0,10 LogMAR</strong>. Thay đổi có ý nghĩa lâm sàng thường được chấp nhận là <strong>≥ 0,10 LogMAR</strong> (tương đương ≥ 5 chữ hoặc 1 dòng).</p>
+                <div class="doc-table-wrap">
+                    <table class="doc-table">
+                        <thead>
+                            <tr><th>LogMAR</th><th>Thập phân</th><th>Snellen (20 ft)</th><th>Letter Score*</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1,00</td><td>0,10</td><td>20/200</td><td>5</td></tr>
+                            <tr><td>0,90</td><td>0,13</td><td>20/160</td><td>10</td></tr>
+                            <tr><td>0,80</td><td>0,16</td><td>20/125</td><td>15</td></tr>
+                            <tr><td>0,70</td><td>0,20</td><td>20/100</td><td>20</td></tr>
+                            <tr><td>0,60</td><td>0,25</td><td>20/80</td><td>25</td></tr>
+                            <tr><td>0,50</td><td>0,32</td><td>20/63</td><td>30</td></tr>
+                            <tr><td>0,40</td><td>0,40</td><td>20/50</td><td>35</td></tr>
+                            <tr><td>0,30</td><td>0,50</td><td>20/40</td><td>40</td></tr>
+                            <tr><td>0,20</td><td>0,63</td><td>20/32</td><td>45</td></tr>
+                            <tr><td>0,10</td><td>0,80</td><td>20/25</td><td>50</td></tr>
+                            <tr><td>0,00</td><td>1,00</td><td>20/20</td><td>55</td></tr>
+                            <tr><td>−0,10</td><td>1,26</td><td>20/16</td><td>60</td></tr>
+                            <tr><td>−0,20</td><td>1,58</td><td>20/12,5</td><td>65</td></tr>
+                            <tr><td>−0,30</td><td>2,00</td><td>20/10</td><td>70</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><small>*Letter Score = tổng số chữ đúng tương ứng khi đọc đủ 5 chữ của dòng đó (tính từ mốc 1,10).</small></p>
+
+                <h3>5. Vì sao hình Auckland to hơn chữ Sloan ở cùng một dòng?</h3>
+                <p>Cùng một mức LogMAR nhưng hình Auckland được vẽ lớn hơn chữ Sloan khoảng <strong>52%</strong> là <strong>có chủ ý</strong>, không phải lỗi hiển thị. Thang LogMAR chuẩn hóa theo <strong>chi tiết tới hạn</strong> (bề dày nét = 1 MAR ở mức 0,00), không theo chiều cao khung: chữ Sloan có khung 5′ và nét 1′ (tỉ lệ nét/khung 1:5), còn hình Auckland vẽ bằng một nét liền mảnh với tỉ lệ nét/khung <strong>1:8,2</strong>. Vì vậy phải phóng khung Auckland lên <strong>7,6′</strong> thì bề dày nét mới đạt ~1 MAR, tương đương nét chữ Sloan.</p>
+                <div class="doc-table-wrap">
+                    <table class="doc-table">
+                        <thead>
+                            <tr><th>Hệ số K</th><th>Góc khung ở 0,00 LogMAR</th><th>Bề dày nét</th><th>Ý nghĩa</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1,00</td><td>5,00′</td><td>0,61 MAR</td><td>Khó hơn Sloan ~0,18 logMAR (~2 dòng) — không dùng</td></tr>
+                            <tr><td>1,52 (đang dùng)</td><td>7,60′</td><td>0,92 MAR</td><td>Hiệu chuẩn của tác giả bộ hình (OpenOptotypes), gần nét Sloan</td></tr>
+                            <tr><td>1,646 (lý thuyết)</td><td>8,23′</td><td>1,00 MAR</td><td>Khớp nét đúng chuẩn, chỉ chênh 0,035 logMAR — không ý nghĩa lâm sàng</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><small>Kiểm chứng trên 121 trẻ 5–12 tuổi: thị lực đo bằng Auckland tương đương bảng điện tử EVA/Sloan, độ lệch ±0,14 logMAR — trong sai số lặp lại của chính EVA (Hamm et al. 2018b — <a href="https://pubmed.ncbi.nlm.nih.gov/30575072/" target="_blank" rel="noopener">PubMed 30575072</a>). Thiết kế bộ hình: Hamm et al. 2018a, J Vis 18(3):13 — <a href="https://pubmed.ncbi.nlm.nih.gov/29677328/" target="_blank" rel="noopener">PubMed 29677328</a>.</small></p>
+
+                <h3>6. Quy tắc dừng, forced-choice và thiết lập EMR</h3>
+                <ul>
+                    <li><strong>Forced-choice:</strong> bệnh nhân buộc phải chọn một chữ trong bộ 10 chữ Sloan ở mỗi lần trình bày; không gợi ý.</li>
+                    <li><strong>Quy tắc dừng:</strong> dừng khi bệnh nhân đọc <strong>sai 2 chữ trên một dòng 5 chữ</strong>; vẫn tính các chữ đúng trên dòng dừng vào tổng.</li>
+                    <li><strong>Test–retest:</strong> chênh lệch ≥ 0,10 LogMAR giữa hai lần đo mới được coi là thay đổi có ý nghĩa lâm sàng.</li>
+                    <li><strong>Ghi EMR:</strong> lưu đủ OD + OS (kèm OU nếu đo hai mắt), loại thị lực (UCVA/BCVA/PH), LogMAR, thập phân, số chữ đúng và dòng dừng.</li>
+                </ul>
+            </div>
+        </details>
     </main>
-    </div>
+</div>
 <script src="js/sidebar.js"></script>
 </body>
 </html>

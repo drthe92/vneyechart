@@ -22,6 +22,7 @@ import {
   setSaveButtonState,
   renderVtHudTop,
   renderVtHudBottom,
+  renderVtDocsLink,
   VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
@@ -375,6 +376,7 @@ const etdrsChart = {
             <button type="button" id="etdrs-save-btn" class="vt-btn vt-btn--save" disabled>
               <span data-vt-save-label>Lưu kết quả</span>
             </button>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.etdrs, id: 'etdrs-doc-link', testId: 'etdrs-doc-link' })}
           </div>`;
     const hintHtml = '<p id="etdrs-score-note" class="etdrs-panel__note">Chọn số chữ đúng 0–5 · phím 0–5 · S lưu</p>';
     const bannerHtml = renderNoSessionBanner({
@@ -389,9 +391,6 @@ const etdrsChart = {
       actionsClassName: 'etdrs-panel__bar',
       actionsHtml,
       hintHtml,
-      docsHref: VT_DOCS_HREF.etdrs,
-      docsId: 'etdrs-doc-link',
-      docsTestId: 'etdrs-doc-link',
       bannerHtml,
       ariaLabel: 'Chấm điểm và lưu ETDRS',
     });

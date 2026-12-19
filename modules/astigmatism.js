@@ -423,14 +423,14 @@ const astigmatism = {
       <p id="astig-status" class="astig-status" role="status"></p>
       <div class="astig-actions vt-hud-bottom">
         <div class="vt-hud-bottom__actions">
+          <button id="astig-reset-btn" type="button" class="vt-btn vt-btn--secondary" title="Đặt lại đồng hồ về trạng thái ban đầu (phím R)">↺ Đặt lại</button>
           <button id="astig-save-btn" type="button" class="vt-btn vt-btn--save" ${hasSelection ? '' : 'disabled'}>
             <span data-vt-save-label>Lưu vào bệnh án</span>
           </button>
-          <button id="astig-reset-btn" type="button" class="vt-btn vt-btn--secondary" title="Đặt lại đồng hồ về trạng thái ban đầu (phím R)">↺ Đặt lại</button>
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.astigmatism, testId: 'astig-doc-link' })}
         </div>
         <div class="vt-hud-bottom__foot">
           <p class="vt-hud-bottom__hint">Nhấp vạch đậm nhất · ← → tinh chỉnh · S lưu kết quả</p>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'astig-doc-link' })}
         </div>
       </div>
     `;
@@ -591,6 +591,9 @@ const astigmatism = {
       document.removeEventListener('keydown', this._keyHandler, true);
       this._keyHandler = null;
     }
+    // Không để DOM/link docs của bài cũ sót lại khi chuyển sang bài khác.
+    const board = document.getElementById('display-board');
+    if (board) board.innerHTML = '';
     try { window.universalInput?.resume(); } catch (e) { /* ignore */ }
   },
 

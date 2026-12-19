@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 235" width="760" height="235" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="235" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">Hai phần của bài đo Điều tiết: Biên độ (NPA) &amp; Linh hoạt (Flipper ±2.00 D)</text>
+
+  <g transform="translate(24,52)">
+    <rect width="346" height="162" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="16" y="28" font-size="14" font-weight="700" fill="#1d4ed8">1. Biên độ điều tiết (NPA — Đẩy gần)</text>
+    <text x="16" y="54" font-size="12.5" fill="#334155">• Di chuyển dòng chữ lại gần mắt cho đến khi</text>
+    <text x="26" y="72" font-size="12.5" fill="#334155">bắt đầu mờ liên tục → đo khoảng cách (cm).</text>
+    <text x="16" y="98" font-size="12.5" fill="#334155">• Nhập tuổi &amp; NPA → app tự đối chiếu công thức</text>
+    <text x="26" y="116" font-size="12.5" fill="#334155">Hofstetter (tối thiểu 15 − 0.25 × tuổi).</text>
+    <text x="16" y="142" font-size="12" font-weight="700" fill="#15803d">Giúp phát hiện: Suy yếu điều tiết ở học sinh.</text>
+  </g>
+
+  <g transform="translate(390,52)">
+    <rect width="346" height="162" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="16" y="28" font-size="14" font-weight="700" fill="#0891b2">2. Linh hoạt điều tiết (Flipper ±2.00 D)</text>
+    <text x="16" y="54" font-size="12.5" fill="#334155">• Nhìn tiêu bản ở 40 cm, luân phiên lật mặt</text>
+    <text x="26" y="72" font-size="12.5" fill="#334155">+2.00 D và −2.00 D mỗi khi chữ rõ nét.</text>
+    <text x="16" y="98" font-size="12.5" fill="#334155">• Bấm Space/nút lật kính trong 60 giây:</text>
+    <text x="26" y="116" font-size="12.5" fill="#334155">2 lần lật (+ và −) = 1 chu kỳ (cpm).</text>
+    <text x="16" y="142" font-size="12" font-weight="700" fill="#b45309">Ngưỡng đạt: Đơn thị ≥ 11 cpm · Hai mắt ≥ 8 cpm.</text>
+  </g>
+</svg>

@@ -98,7 +98,7 @@ const amslerGrid = {
           </button>
           <button type="button" class="vt-btn vt-btn--danger-ghost amsler-toggle-btn" id="amslerClearBtn" title="Xoá tất cả đánh dấu">↺ Xoá</button>
           <span class="amsler-hint">(Phím cách / Con lăn: đổi nền · S lưu)</span>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'amsler-doc-link' })}
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.amsler, testId: 'amsler-doc-link' })}
         </div>
 
         <div class="amsler-banner">

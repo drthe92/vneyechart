@@ -382,7 +382,7 @@ const snellenChart = {
         <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
         <button type="button" class="va-toolbar-btn" data-action="next" title="Phần sau (▶)">Phần sau ▶</button>
         <span class="va-hud-hint">Trái/phải chuyển phần · cách đảo chữ</span>
-        ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'va-chart-doc-link' })}
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.snellen, testId: 'va-chart-doc-link' })}
       </div>
     `;
   },

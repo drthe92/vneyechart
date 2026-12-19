@@ -234,7 +234,6 @@ const nearNpointModule = {
                 <span class="npt-meta__value" id="npt-level-index">${safeIndex + 1}/${NPOINT_LEVELS.length}</span>
               </span>
               <span class="npt-meta__hint">S lưu</span>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'npt-doc-link', className: 'npt-doc-link' })}
             </div>
             <p id="npt-status" class="npt-status" role="status"></p>
             <div class="npt-toolbar">
@@ -248,6 +247,7 @@ const nearNpointModule = {
                 data-test="near-npoint-save-btn">
                 <span data-vt-save-label>Lưu EMR</span>
               </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.nearNpoint, testId: 'npt-doc-link', className: 'npt-doc-link' })}
             </div>
           </div>
           <div class="npt-banner">

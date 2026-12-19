@@ -656,6 +656,19 @@ const dynamicFixation = {
     board.appendChild(muteBtn);
     this._syncMuteButton();
 
+    // Link hướng dẫn dịu mắt ở góc dưới phải (không kích hoạt đổi vật tiêu).
+    const docsWrap = document.createElement('div');
+    docsWrap.innerHTML = renderVtDocsLink({
+      href: VT_DOCS_HREF.dynamicFixation,
+      testId: 'dfx-stage-doc-link',
+      className: 'dfx-stage-docs',
+    });
+    const stageDocLink = docsWrap.firstElementChild;
+    if (stageDocLink) {
+      stageDocLink.addEventListener('click', (e) => e.stopPropagation());
+      board.appendChild(stageDocLink);
+    }
+
     this._updateDimensions();
     this._createSVGTarget();
     this._bindPhase2Events();
@@ -1034,7 +1047,7 @@ const dynamicFixation = {
             data-test="dfx-save">
             <span data-vt-save-label>${SAVE_LABEL}</span>
           </button>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'dfx-doc-link' })}
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.dynamicFixation, testId: 'dfx-doc-link' })}
         </div>
         <p class="vt-hud-bottom__hint">S lưu kết quả (Phase 2/3 giữ S = Steady)</p>
         <p class="vt-result-page__disclaimer">CSM là mốc tham chiếu tự động — bác sĩ đối chiếu cover test và lâm sàng trước khi kết luận.</p>

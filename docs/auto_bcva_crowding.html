@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auto BCVA (Nhược thị · Crowding) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Đo tự động · Chuyên biệt Nhược thị</span>
+            <h1>Auto BCVA (Nhược thị) — Phát hiện Hiệu ứng đám đông</h1>
+            <p class="doc-lead">So sánh khả năng đọc chữ E có thanh vây xung quanh với chữ E đứng riêng một mình để phát hiện dấu hiệu nhược thị đặc trưng.</p>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">Trẻ nghi nhược thị hoặc đang điều trị nhược thị (≥ 3 tuổi)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Khoảng cách</span>
+                    <span class="doc-fact__value">Xa 4 m (theo cấu hình nhìn xa)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ / Kính</span>
+                    <span class="doc-fact__value">Đeo kính tối ưu (BCVA) + Miếng che mắt</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn thẻ</span>
+                    <span class="doc-fact__value">Khuyến nghị trước khi đo</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~3–4 phút (2 pha cho mỗi mắt)</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Test này kiểm tra gì? Khi nào nên dùng?</h2>
+            <p>Mắt bị nhược thị có một đặc điểm rất lạ gọi là <strong>Hiệu ứng đám đông (Crowding)</strong>: khi đứng một mình, trẻ đọc được chữ khá nhỏ; nhưng hễ có chữ hoặc thanh gạch vây xung quanh, trẻ bị rối và đọc tụt đi vài dòng.</p>
+            <p>Nếu chỉ đo bằng chữ đứng riêng lẻ, phòng khám rất dễ bỏ sót nhược thị nhẹ hoặc tưởng bé đã khỏi bệnh sớm. Bài test này đo tự động 2 pha liên tiếp (Pha 1 có thanh vây, Pha 2 đứng một mình) để tự kết luận <strong>Crowding Dương tính</strong> hay <strong>Âm tính</strong>.</p>
+            <ul>
+                <li><strong>Phụ huynh / KTV:</strong> dùng khi trẻ đã được chỉnh kính đúng độ (BCVA) nhưng vẫn nghi một mắt nhìn kém hơn hoặc muốn đánh giá mức độ phục hồi trước khi ngừng bịt mắt / tập luyện.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Chuẩn bị trước khi đo (30 giây)</h2>
+            <ol>
+                <li><strong>Đeo đúng kính cận/viễn/loạn tối ưu (BCVA):</strong> bài test này đánh giá thị lực chỉnh tối ưu chứ không dùng để đo không kính.</li>
+                <li><strong>Đảm bảo khoảng cách nhìn xa 4 m</strong> và hiệu chuẩn thẻ tại <a href="calibration.html#ppi">Hiệu chuẩn</a>.</li>
+                <li><strong>Che kín từng mắt:</strong> đo Mắt phải (OD) qua đủ 2 pha rồi mới đổi sang Mắt trái (OS).</li>
+            </ol>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Cách làm trên app</h2>
+            <ol>
+                <li>Mở <strong>Auto BCVA (Nhược thị)</strong> → bấm <strong>▶ Bắt đầu</strong>, rồi làm theo màn hình nhắc che mắt trái để đo <strong>Mắt phải (OD)</strong>.</li>
+                <li><strong>Pha 1 (Có thanh vây):</strong> chữ E có 4 thanh đen vây quanh, bắt đầu từ <code>0.60 LogMAR</code>. Trẻ chỉ hướng chữ E bằng phím mũi tên hoặc pad cảm ứng.</li>
+                <li><strong>Pha 2 (Đứng riêng):</strong> nếu Pha 1 cho thấy thị lực chưa đạt 10/10 (&gt; 0.00 LogMAR), app tự bỏ 4 thanh vây và kiểm tra xem mắt có đọc được chữ nhỏ hơn ≥ 2 dòng (≥ 0.20 LogMAR) hay không.</li>
+                <li>Sau khi xong cả OD và OS, app hiện kết quả từng pha và kết luận <strong>Crowding: DƯƠNG TÍNH / ÂM TÍNH</strong>.</li>
+            </ol>
+
+            <figure class="doc-figure">
+                <img src="img/auto_bcva_crowding/01-crowded.webp" alt="Pha 1 Auto BCVA với chữ E có 4 thanh vây crowding bars" width="1100" height="619" loading="lazy">
+                <figcaption>Hình 1: Pha 1 — chữ E có 4 thanh vây xung quanh nhằm bộc lộ hiện tượng chen chúc (Crowding).</figcaption>
+            </figure>
+
+            <figure class="doc-figure">
+                <img src="img/auto_bcva_crowding/04-crowding-diagram.svg" alt="So sánh chữ E có thanh vây Pha 1 và chữ E đứng riêng Pha 2" width="760" height="250" loading="lazy">
+                <figcaption>Hình 2: Cơ chế phát hiện Crowding — chênh lệch từ 0,20 LogMAR trở lên giữa Pha 1 và Pha 2 gợi ý nhược thị.</figcaption>
+            </figure>
+
+            <figure class="doc-figure">
+                <img src="img/auto_bcva_crowding/03-result.webp" alt="Trang kết quả Auto BCVA Crowding với chỉ số Phase 1, Phase 2 và kết luận" width="1100" height="619" loading="lazy">
+                <figcaption>Hình 3: Màn hình kết quả hiển thị ngưỡng Pha 1, Pha 2 và kết luận Crowding kèm nút <strong>Lưu kết quả</strong> và <strong>📖 Hướng dẫn</strong>.</figcaption>
+            </figure>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Cách đọc kết quả nhanh</h2>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Kết quả trên app</th>
+                            <th>Ý nghĩa dễ hiểu</th>
+                            <th>Nên làm gì tiếp</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Pha 1 đạt 0.00 LogMAR</strong> (Crowding Âm tính)</td>
+                            <td>Thị lực chỉnh kính tối ưu bình thường, không bị hiệu ứng đám đông.</td>
+                            <td>Lưu kết quả vào hồ sơ theo dõi.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Crowding DƯƠNG TÍNH</strong> (Pha 2 tốt hơn Pha 1 ≥ 0.20 LogMAR)</td>
+                            <td>Mắt đọc chữ đứng riêng dễ hơn chữ có vây từ 2 dòng trở lên — dấu hiệu đặc trưng của nhược thị.</td>
+                            <td>Khám bác sĩ để xây dựng/duy trì <a href="amblyopia_protocol.html">Phác đồ Nhược thị</a> và luyện bài tập <a href="m08_anticrowding.html">M8 Anti-Crowding</a>.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Cả Pha 1 và Pha 2 đều kém</strong> (Crowding Âm tính)</td>
+                            <td>Giảm thị lực thật sự không cải thiện khi bỏ thanh vây.</td>
+                            <td>Kiểm tra lại độ kính, đáy mắt hoặc nguyên nhân thực thể khác.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Bấm <strong>Lưu kết quả</strong> (hoặc phím <kbd>S</kbd>) ở màn Kết quả nếu chưa mở phiên khám trước đó.</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Đo khi không đeo kính (UCVA):</strong> người cận/loạn nhẹ không đeo kính cũng có thể bị nhòe khác nhau giữa có vây và không vây — phải đeo đúng kính tối ưu mới kết luận nhược thị.</li>
+                <li><strong>Cho trẻ nheo mắt khi thử:</strong> nheo mắt tạo hiệu ứng kính lỗ làm tăng giả thị lực ở Pha 2.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="amblyopia_protocol.html">
+                    <span class="doc-related-card__title">Phác đồ Điều trị Nhược thị →</span>
+                    <span class="doc-related-card__desc">Lộ trình điều trị nhược thị chuẩn 4 giai đoạn trên phần mềm.</span>
+                </a>
+                <a class="doc-related-card" href="m08_anticrowding.html">
+                    <span class="doc-related-card__title">Bài tập M8: Phá ức chế vùng cận →</span>
+                    <span class="doc-related-card__desc">Bài tập chuyên biệt giúp giảm hiệu ứng đám đông cho mắt nhược thị.</span>
+                </a>
+                <a class="doc-related-card" href="etdrs_va.html">
+                    <span class="doc-related-card__title">ETDRS (5 chữ/dòng) →</span>
+                    <span class="doc-related-card__desc">Bảng chuẩn phòng khám luôn có khoảng cách chữ đều đặn để theo dõi BCVA.</span>
+                </a>
+                <a class="doc-related-card" href="far_va_unified.html">
+                    <span class="doc-related-card__title">Bảng thị lực xa (Crowding bars) →</span>
+                    <span class="doc-related-card__desc">Chế độ 1 chữ có thanh vây cho trẻ nhỏ dùng LEA hoặc Auckland.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>Chi tiết thuật toán 2 pha</h3>
+                <ul>
+                    <li><strong>Pha 1 (Crowded Tumbling E):</strong> bắt đầu tại <code>0.60 LogMAR</code> với 4 thanh vây PEDIG ATS; giảm bậc 0.10 (chuyển 0.05 sau lỗi đầu). Nếu đạt <code>0.00 LogMAR</code>, bỏ qua Pha 2 và kết luận Âm tính.</li>
+                    <li><strong>Pha 2 (Isolated Tumbling E):</strong> khởi đầu tại <code>min(1.0, Pha 1)</code>, mục tiêu kiểm chứng là <code>max(0.0, Pha 1 − 0.20 LogMAR)</code>. Nếu đạt được ngưỡng mục tiêu → <strong>Crowding DƯƠNG TÍNH</strong>; nếu gặp bức tường 3 lỗi trước khi đạt → <strong>Crowding ÂM TÍNH</strong>.</li>
+                </ul>
+            </div>
+        </details>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

@@ -23,6 +23,7 @@ import {
   renderAutoVaResultPage,
   focusVtAction,
   setSaveButtonState,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -272,6 +273,8 @@ const autoDistanceVaModule = {
       sessionStartButtonId: 'auto-va-distance-start-exam-btn',
       restartId: 'auto-va-distance-restart-btn',
       saveId: 'auto-va-distance-save-btn',
+      docsHref: VT_DOCS_HREF.autoDistanceVa,
+      docsTestId: 'auto-va-distance-result-doc-link',
       disclaimer: 'Kết quả do thuật toán staircase tự động tính — bác sĩ đối chiếu lâm sàng trước khi kết luận.',
     });
 
@@ -369,7 +372,7 @@ const autoDistanceVaModule = {
       testId: 'auto-va-distance-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-distance-pad-toggle" aria-controls="auto-va-distance-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
       hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
-      docsHref: '/docs/overview.html',
+      docsHref: VT_DOCS_HREF.autoDistanceVa,
       docsTestId: 'auto-va-distance-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-distance-pad', padId: 'auto-va-distance-pad' });

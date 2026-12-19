@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="250" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">3 hình thái thường gặp trên Lưới Amsler (đo từng mắt riêng ở 33 cm)</text>
+
+  <!-- Normal -->
+  <g transform="translate(24,52)">
+    <rect width="228" height="176" rx="10" fill="#ffffff" stroke="#86efac" stroke-width="1.5"/>
+    <g transform="translate(54,18)" stroke="#cbd5e1" stroke-width="1">
+      <rect width="120" height="100" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <line x1="20" y1="0" x2="20" y2="100"/><line x1="40" y1="0" x2="40" y2="100"/><line x1="60" y1="0" x2="60" y2="100"/><line x1="80" y1="0" x2="80" y2="100"/><line x1="100" y1="0" x2="100" y2="100"/>
+      <line x1="0" y1="20" x2="120" y2="20"/><line x1="0" y1="40" x2="120" y2="40"/><line x1="0" y1="60" x2="120" y2="60"/><line x1="0" y1="80" x2="120" y2="80"/>
+      <circle cx="60" cy="50" r="3" fill="#0f172a" stroke="none"/>
+    </g>
+    <text x="114" y="142" text-anchor="middle" font-size="13.5" font-weight="700" fill="#15803d">Bình thường</text>
+    <text x="114" y="160" text-anchor="middle" font-size="12" fill="#475569">Mọi đường đều thẳng và rõ nét</text>
+  </g>
+
+  <!-- Distortion -->
+  <g transform="translate(266,52)">
+    <rect width="228" height="176" rx="10" fill="#ffffff" stroke="#fcd34d" stroke-width="1.5"/>
+    <g transform="translate(54,18)">
+      <rect width="120" height="100" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <rect x="35" y="25" width="50" height="50" fill="#fef08a" opacity="0.7"/>
+      <path d="M20 0 Q20 50 20 100 M40 0 Q34 50 40 100 M60 0 Q66 50 60 100 M80 0 Q74 50 80 100 M100 0 V100" fill="none" stroke="#64748b" stroke-width="1.2"/>
+      <path d="M0 20 H120 M0 40 Q60 47 120 40 M0 60 Q60 53 120 60 M0 80 H120" fill="none" stroke="#64748b" stroke-width="1.2"/>
+      <circle cx="60" cy="50" r="3" fill="#0f172a"/>
+    </g>
+    <text x="114" y="142" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b45309">🟨 Méo hình (Sóng lượn)</text>
+    <text x="114" y="160" text-anchor="middle" font-size="12" fill="#475569">Đường kẻ cong, lượn sóng → tô vàng</text>
+  </g>
+
+  <!-- Scotoma -->
+  <g transform="translate(508,52)">
+    <rect width="228" height="176" rx="10" fill="#ffffff" stroke="#fca5a5" stroke-width="1.5"/>
+    <g transform="translate(54,18)">
+      <rect width="120" height="100" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <g stroke="#94a3b8" stroke-width="1">
+        <line x1="20" y1="0" x2="20" y2="100"/><line x1="40" y1="0" x2="40" y2="100"/><line x1="60" y1="0" x2="60" y2="100"/><line x1="80" y1="0" x2="80" y2="100"/><line x1="100" y1="0" x2="100" y2="100"/>
+        <line x1="0" y1="20" x2="120" y2="20"/><line x1="0" y1="40" x2="120" y2="40"/><line x1="0" y1="60" x2="120" y2="60"/><line x1="0" y1="80" x2="120" y2="80"/>
+      </g>
+      <circle cx="66" cy="52" r="22" fill="#fecaca" stroke="#dc2626" stroke-width="1.5"/>
+      <circle cx="60" cy="50" r="3" fill="#0f172a"/>
+    </g>
+    <text x="114" y="142" text-anchor="middle" font-size="13.5" font-weight="700" fill="#dc2626">🟥 Ám điểm (Khuyết hình)</text>
+    <text x="114" y="160" text-anchor="middle" font-size="12" fill="#475569">Vùng mờ/đen/mất lưới → tô đỏ &amp; khám sớm</text>
+  </g>
+</svg>

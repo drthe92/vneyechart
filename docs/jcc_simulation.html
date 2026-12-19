@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JCC Simulation (Trụ chéo Jackson) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Khúc xạ · Tinh chỉnh trục &amp; độ loạn</span>
+            <h1>JCC Simulation — Mô phỏng Trụ chéo Jackson</h1>
+            <p class="doc-lead">Mô phỏng thao tác lật kính Mặt 1 / Mặt 2 để đào tạo và thực hành tinh chỉnh chính xác trục và công suất độ loạn thị.</p>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">KTV, Cử nhân khúc xạ, BS thực hành &amp; bệnh nhân thử kính</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Khoảng cách</span>
+                    <span class="doc-fact__value">Xa (4 m hoặc khoảng cách nhìn màn hình trực quan)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ / Kính</span>
+                    <span class="doc-fact__value">Không cần kính (mô phỏng trực tiếp hình nhòe trên màn hình)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn thẻ</span>
+                    <span class="doc-fact__value">Không bắt buộc</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~2–3 phút</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Test này kiểm tra gì? Khi nào nên dùng?</h2>
+            <p>Khi cắt kính loạn thị, chỉ lệch vài độ trục hoặc dư/thiếu 0,25 D độ trụ cũng có thể làm người đeo thấy nghiêng sàn nhà, nhức đầu hoặc chữ không thật sắc nét. <strong>Trụ chéo Jackson (JCC)</strong> là kỹ thuật “so sánh hai lựa chọn 1 hay 2” kinh điển để chốt trục và công suất kính loạn chính xác nhất.</p>
+            <ul>
+                <li><strong>Bệnh nhân / Phụ huynh:</strong> hiểu trước cách trả lời “Mặt 1 hay Mặt 2 rõ hơn, hay mờ giống nhau” để khi ngồi vào máy đo kính không bị bối rối.</li>
+                <li><strong>KTV / Cử nhân khúc xạ / BS junior:</strong> thực hành trực quan sự thay đổi nhòe theo hướng (khoảng Sturm) khi lật kính 1/2, xoay trục ±5° và tăng/giảm công suất.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Chuẩn bị trước khi đo (30 giây)</h2>
+            <ol>
+                <li><strong>Đặt độ cầu tương đối đúng (tương đương cầu trên võng mạc):</strong> giúp hai mặt lật cho độ tương phản cân xứng.</li>
+                <li><strong>Giải thích quy tắc trả lời trước cho người bệnh:</strong> chỉ cần nói <em>“Số 1 rõ hơn”</em>, <em>“Số 2 rõ hơn”</em>, hoặc <em>“Hai mặt giống nhau”</em> (không cần cố đoán nếu thấy mờ gần bằng nhau).</li>
+                <li><strong>Mở phiên khám</strong> nếu muốn lưu thông số trục/công suất thực hành vào bệnh án.</li>
+            </ol>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Cách làm trên app</h2>
+            <ol>
+                <li>Mở <strong>JCC Simulation</strong>. Bên trái là vòng tròn chấm đen (hoặc chữ thử) chịu hiệu ứng nhòe loạn thị mô phỏng theo thời gian thực; bên phải là bảng điều khiển.</li>
+                <li>Bấm <strong>Lật kính (1 / 2)</strong> (hoặc nhấp vào canvas, hoặc phím <kbd>1</kbd> / <kbd>2</kbd>) để so sánh trạng thái <strong>1</strong> và <strong>2</strong>.</li>
+                <li>Nếu người bệnh chọn 1 rõ hơn → bấm <strong>+5° ↺ (Chọn 1)</strong> (hoặc phím <kbd>←</kbd>); nếu chọn 2 rõ hơn → bấm <strong>−5° ↻ (Chọn 2)</strong> (<kbd>→</kbd>) cho tới khi 1 và 2 mờ/rõ ngang nhau.</li>
+                <li>Dùng nút <strong>− / +</strong> ở mục <em>Công suất mô phỏng</em> (hoặc <kbd>↑</kbd> / <kbd>↓</kbd>) để quan sát sự thay đổi độ nhòe khi chỉnh công suất. Bấm <strong>Lưu kết quả</strong> (hoặc phím <kbd>S</kbd>) để lưu.</li>
+            </ol>
+
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu nói với người bệnh</span>
+                “Bạn nhìn vào vòng chấm tròn này nhé: đây là số 1… (lật) và đây là số 2. Số 1 hay số 2 tròn rõ hơn, hay cả hai mờ giống nhau?”
+            </div>
+
+            <figure class="doc-figure">
+                <img src="img/jcc_simulation/01-choice1.webp" alt="Màn hình JCC Simulation ở Mặt 1 với bảng tinh chỉnh trục và công suất bên phải" width="1100" height="619" loading="lazy">
+                <figcaption>Hình 1: Màn hình JCC Simulation ở Lựa chọn 1 — bên phải có nút chỉnh công suất, nút xoay trục ±5°, nút <strong>Lật kính (1 / 2)</strong>, <strong>Lưu kết quả</strong> và <strong>📖 Hướng dẫn</strong>.</figcaption>
+            </figure>
+
+            <figure class="doc-figure">
+                <img src="img/jcc_simulation/03-jcc-principle.svg" alt="Sơ đồ 2 bước tinh chỉnh Trục và Công suất bằng JCC" width="760" height="250" loading="lazy">
+                <figcaption>Hình 2: Quy trình 2 bước JCC ngoài lâm sàng — tinh chỉnh trục trước (tay cầm thẳng hàng trục), rồi mới tinh chỉnh công suất (trục P trùng trục kính trụ).</figcaption>
+            </figure>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Cách đọc kết quả nhanh</h2>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Phản hồi khi lật kính</th>
+                            <th>Ý nghĩa lâm sàng</th>
+                            <th>Thao tác xử lý</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Mặt 1 rõ hơn</strong> hoặc <strong>Mặt 2 rõ hơn</strong></td>
+                            <td>Trục hoặc công suất trụ hiện tại chưa đúng hẳn.</td>
+                            <td>Xoay trục về phía chấm đỏ của mặt rõ hơn (bước lớn 5–10°, rồi thu nhỏ 1–2°); hoặc tăng/giảm trụ ở bước công suất.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Hai mặt rõ/mờ bằng nhau</strong></td>
+                            <td>Đã đạt điểm cân bằng của Trục / Công suất loạn thị.</td>
+                            <td>Chốt số đo, bấm <strong>Lưu kết quả</strong> rồi kiểm tra cân bằng cầu cuối bằng <strong>Duochrome Test</strong>.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Quên bù cầu khi đổi công suất trụ:</strong> theo quy tắc tương đương cầu (Spherical Equivalent), mỗi khi tăng thêm <code>−0.50 D</code> trụ âm phải bù thêm <code>+0.25 D</code> cầu để giữ vòng tròn ít nhòe nhất nằm đúng trên võng mạc.</li>
+                <li><strong>Lật kính quá nhanh hoặc quá chậm:</strong> mỗi mặt nên giữ ~1 giây để người bệnh kịp so sánh trong trí nhớ ngắn hạn.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="astigmatism_dial.html">
+                    <span class="doc-related-card__title">Trục loạn thị (Đồng hồ) →</span>
+                    <span class="doc-related-card__desc">Xác định nhanh trục loạn thị sơ bộ trước khi tinh chỉnh bằng JCC.</span>
+                </a>
+                <a class="doc-related-card" href="duochrome_test.html">
+                    <span class="doc-related-card__title">Duochrome Test →</span>
+                    <span class="doc-related-card__desc">Cân bằng độ cầu ±0,25 D sau khi chốt xong trụ loạn thị.</span>
+                </a>
+                <a class="doc-related-card" href="etdrs_va.html">
+                    <span class="doc-related-card__title">ETDRS (Đo BCVA) →</span>
+                    <span class="doc-related-card__desc">Kiểm tra thị lực tối ưu đạt được sau khi hoàn tất kính cầu và kính trụ.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>Nguyên lý mô phỏng trên app</h3>
+                <ul>
+                    <li>App sử dụng WebGL Directional Convolution Shader (tự fallback sang Canvas 2D nếu thiết bị tắt WebGL) để mô phỏng sự kéo giãn bất đẳng hướng của khoảng Sturm theo hai kinh tuyến vuông góc.</li>
+                    <li>Phím tắt nhanh: <kbd>1</kbd> / <kbd>2</kbd> chọn mặt kính, <kbd>←</kbd> / <kbd>→</kbd> xoay trục cơ sở, <kbd>↑</kbd> / <kbd>↓</kbd> thay đổi công suất mô phỏng, <kbd>S</kbd> lưu kết quả vào EMR.</li>
+                </ul>
+            </div>
+        </details>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

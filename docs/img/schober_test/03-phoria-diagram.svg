@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="250" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">Diễn giải Schober Test (Kính Đỏ mắt phải OD · Kính Xanh mắt trái OS)</text>
+
+  <!-- Ortho -->
+  <g transform="translate(24,52)">
+    <rect width="170" height="176" rx="10" fill="#0f172a" stroke="#16a34a" stroke-width="2"/>
+    <circle cx="85" cy="70" r="36" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <circle cx="85" cy="70" r="16" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <line x1="65" y1="70" x2="105" y2="70" stroke="#ef4444" stroke-width="3"/>
+    <line x1="85" y1="50" x2="85" y2="90" stroke="#ef4444" stroke-width="3"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#4ade80">Chính thị</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Chữ thập đúng tâm</text>
+  </g>
+
+  <!-- Eso -->
+  <g transform="translate(206,52)">
+    <rect width="170" height="176" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="72" cy="70" r="34" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <circle cx="72" cy="70" r="15" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <line x1="92" y1="70" x2="128" y2="70" stroke="#ef4444" stroke-width="3"/>
+    <line x1="110" y1="52" x2="110" y2="88" stroke="#ef4444" stroke-width="3"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#fbbf24">Lác ẩn trong (Eso)</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Chữ thập lệch cùng bên</text>
+  </g>
+
+  <!-- Exo -->
+  <g transform="translate(388,52)">
+    <rect width="170" height="176" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="98" cy="70" r="34" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <circle cx="98" cy="70" r="15" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <line x1="42" y1="70" x2="78" y2="70" stroke="#ef4444" stroke-width="3"/>
+    <line x1="60" y1="52" x2="60" y2="88" stroke="#ef4444" stroke-width="3"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#fbbf24">Lác ẩn ngoài (Exo)</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Chữ thập lệch đối bên</text>
+  </g>
+
+  <!-- Hyper -->
+  <g transform="translate(570,52)">
+    <rect width="166" height="176" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+    <circle cx="83" cy="64" r="34" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <circle cx="83" cy="64" r="15" fill="none" stroke="#22c55e" stroke-width="3"/>
+    <line x1="65" y1="88" x2="101" y2="88" stroke="#ef4444" stroke-width="3"/>
+    <line x1="83" y1="70" x2="83" y2="106" stroke="#ef4444" stroke-width="3"/>
+    <text x="83" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#7dd3fc">Lệch đứng (Hyper/Hypo)</text>
+    <text x="83" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Chữ thập lệch lên/xuống</text>
+  </g>
+</svg>

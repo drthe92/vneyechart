@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="760" height="280" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="280" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">Diễn giải nhanh Worth 4 Dot (Đeo kính Đỏ mắt phải OD · Xanh mắt trái OS)</text>
+  <text x="24" y="50" font-size="12.5" fill="#475569">Chú ý: chấm trên chỉ mắt phải thấy; 2 chấm ngang chỉ mắt trái thấy; chấm dưới cả 2 mắt cùng thấy.</text>
+
+  <!-- 1: Fusion -->
+  <g transform="translate(24,68)">
+    <rect width="170" height="190" rx="10" fill="#0f172a" stroke="#16a34a" stroke-width="2"/>
+    <circle cx="85" cy="36" r="11" fill="#ef4444"/>
+    <circle cx="48" cy="70" r="11" fill="#22c55e"/>
+    <circle cx="122" cy="70" r="11" fill="#22c55e"/>
+    <circle cx="85" cy="104" r="11" fill="#f8fafc"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4ade80">4 hình (Bình thường)</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Hợp thị hai mắt tốt</text>
+    <text x="85" y="174" text-anchor="middle" font-size="11" fill="#94a3b8">(chấm dưới trắng/đỏ-xanh)</text>
+  </g>
+
+  <!-- 2: OS Suppression -->
+  <g transform="translate(206,68)">
+    <rect width="170" height="190" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="85" cy="36" r="11" fill="#ef4444"/>
+    <circle cx="85" cy="104" r="11" fill="#ef4444"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fbbf24">2 chấm Đỏ</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Ức chế mắt trái (OS)</text>
+    <text x="85" y="174" text-anchor="middle" font-size="11" fill="#94a3b8">Não đang tắt ảnh OS</text>
+  </g>
+
+  <!-- 3: OD Suppression -->
+  <g transform="translate(388,68)">
+    <rect width="170" height="190" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="48" cy="70" r="11" fill="#22c55e"/>
+    <circle cx="122" cy="70" r="11" fill="#22c55e"/>
+    <circle cx="85" cy="104" r="11" fill="#22c55e"/>
+    <text x="85" y="138" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fbbf24">3 chấm Xanh</text>
+    <text x="85" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Ức chế mắt phải (OD)</text>
+    <text x="85" y="174" text-anchor="middle" font-size="11" fill="#94a3b8">Não đang tắt ảnh OD</text>
+  </g>
+
+  <!-- 4: Diplopia -->
+  <g transform="translate(570,68)">
+    <rect width="166" height="190" rx="10" fill="#0f172a" stroke="#ef4444" stroke-width="2"/>
+    <circle cx="52" cy="36" r="10" fill="#ef4444"/>
+    <circle cx="52" cy="100" r="10" fill="#ef4444"/>
+    <circle cx="90" cy="70" r="10" fill="#22c55e"/>
+    <circle cx="136" cy="70" r="10" fill="#22c55e"/>
+    <circle cx="113" cy="100" r="10" fill="#22c55e"/>
+    <text x="83" y="138" text-anchor="middle" font-size="13.5" font-weight="700" fill="#f87171">5 hình (2 Đỏ + 3 Xanh)</text>
+    <text x="83" y="158" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Song thị (nhìn đôi)</text>
+    <text x="83" y="174" text-anchor="middle" font-size="11" fill="#94a3b8">Hai mắt không gộp hình</text>
+  </g>
+</svg>

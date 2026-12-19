@@ -380,7 +380,7 @@ const pelliRobson = {
           </div>
         </div>
         <span class="pelli-hint">S lưu kết quả</span>
-        ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'pelli-doc-link', className: 'pelli-doc-link' })}
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.pelliRobson, testId: 'pelli-doc-link', className: 'pelli-doc-link' })}
         <div class="pelli-banner">
           ${renderNoSessionBanner({
             bannerId: 'pelli-no-session',

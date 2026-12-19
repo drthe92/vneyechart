@@ -23,6 +23,7 @@ import {
   renderAutoVaResultPage,
   focusVtAction,
   setSaveButtonState,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -272,6 +273,8 @@ const autoNearVaModule = {
       sessionStartButtonId: 'auto-va-near-start-exam-btn',
       restartId: 'auto-va-near-restart-btn',
       saveId: 'auto-va-near-save-btn',
+      docsHref: VT_DOCS_HREF.autoNearVa,
+      docsTestId: 'auto-va-near-result-doc-link',
       disclaimer: 'Kết quả do thuật toán staircase tự động tính — bác sĩ đối chiếu lâm sàng trước khi kết luận.',
     });
 
@@ -368,7 +371,7 @@ const autoNearVaModule = {
       testId: 'auto-va-near-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-near-pad-toggle" aria-controls="auto-va-near-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
       hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
-      docsHref: '/docs/overview.html',
+      docsHref: VT_DOCS_HREF.autoNearVa,
       docsTestId: 'auto-va-near-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-near-pad', padId: 'auto-va-near-pad' });

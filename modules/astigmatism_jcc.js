@@ -529,10 +529,10 @@ const jccModule = {
               <button id="jcc-save-btn" type="button" class="vt-btn vt-btn--save" data-test="jcc-save-btn">
                 <span data-vt-save-label>Lưu kết quả</span>
               </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.jcc, testId: 'jcc-doc-link' })}
             </div>
             <div class="vt-hud-bottom__foot">
               <p class="vt-hud-bottom__hint">Click/[1]/[2] lật kính · S lưu kết quả</p>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'jcc-doc-link' })}
             </div>
           </div>
         </aside>

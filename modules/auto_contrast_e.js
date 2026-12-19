@@ -24,6 +24,7 @@ import {
   renderAutoVaResultPage,
   focusVtAction,
   setSaveButtonState,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -259,6 +260,8 @@ const autoContrastEModule = {
       sessionStartButtonId: 'auto-va-contrast-start-exam-btn',
       restartId: 'auto-va-contrast-restart-btn',
       saveId: 'auto-va-contrast-save-btn',
+      docsHref: VT_DOCS_HREF.autoContrastE,
+      docsTestId: 'auto-va-contrast-result-doc-link',
       disclaimer: 'LogCS càng cao càng tốt; kích thước chữ E cố định, chỉ đổi độ tương phản — bác sĩ đối chiếu lâm sàng.',
     });
 
@@ -357,7 +360,7 @@ const autoContrastEModule = {
       testId: 'auto-va-contrast-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-contrast-pad-toggle" aria-controls="ac-e-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
       hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
-      docsHref: '/docs/overview.html',
+      docsHref: VT_DOCS_HREF.autoContrastE,
       docsTestId: 'auto-va-contrast-doc-link',
     });
     const padHtml = renderTouchPad({

@@ -183,7 +183,7 @@ const redDesatModule = {
               <button type="button" class="vt-btn vt-btn--save rds-btn rds-btn-save" id="rds-save">
                 <span data-vt-save-label>Lưu kết quả vào bệnh án</span>
               </button>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'rds-doc-link' })}
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.redDesat, testId: 'rds-doc-link' })}
             </div>
           </div>
           <div class="rds-hint">← → chọn ngăn · ↑ ↓ giảm/tăng 5% (Shift: 1%) · R đặt lại · Enter/S lưu</div>

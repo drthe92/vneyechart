@@ -110,10 +110,10 @@ const duochromeModule = {
               <button type="button" id="duo-save-btn" class="vt-btn vt-btn--save" data-test="duo-save-btn" disabled>
                 <span data-vt-save-label>Lưu kết quả</span>
               </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.duochrome, testId: 'duo-doc-link' })}
             </div>
             <div class="vt-hud-bottom__foot">
               <p class="vt-hud-bottom__hint">Chọn 1 trong 3 kết quả · S lưu kết quả</p>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'duo-doc-link' })}
             </div>
           </div>
         </div>

@@ -868,7 +868,10 @@ function createVaChart(config) {
           <button type="button" class="va-toolbar-btn" data-action="shuffle" title="Đảo ký tự (Phím cách)">🔀 Đảo ký tự</button>
           <button type="button" class="va-toolbar-btn" data-action="next" title="Mức sau (▶)">▶</button>
           <span class="va-hud-hint">Trái/phải chuyển · cách đảo chữ</span>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'va-chart-doc-link' })}
+          ${renderVtDocsLink({
+            href: this.id === 'near-vision-logmar' ? VT_DOCS_HREF.nearVaLogmar : VT_DOCS_HREF.farVaUnified,
+            testId: 'va-chart-doc-link',
+          })}
         </div>
       `;
     },

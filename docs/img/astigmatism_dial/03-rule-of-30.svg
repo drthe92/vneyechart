@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="250" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">Quy tắc nhân 30 (Rule of 30) tìm trục loạn thị trên mặt đồng hồ</text>
+
+  <g transform="translate(150,138)">
+    <circle cx="0" cy="0" r="82" fill="#ffffff" stroke="#334155" stroke-width="2"/>
+    <line x1="-68" y1="0" x2="68" y2="0" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="0" y1="-68" x2="0" y2="68" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="-58" y1="34" x2="58" y2="-34" stroke="#2563eb" stroke-width="4.5" stroke-linecap="round"/>
+    <line x1="-34" y1="-58" x2="34" y2="58" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="0" y="-88" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">12 (90°)</text>
+    <text x="95" y="4" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">3 (0°)</text>
+    <text x="68" y="-42" font-size="12" font-weight="700" fill="#2563eb">2 giờ</text>
+    <text x="-76" y="48" font-size="12" font-weight="700" fill="#2563eb">8 giờ</text>
+  </g>
+
+  <g transform="translate(295,60)">
+    <rect width="438" height="162" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="18" y="28" font-size="14" font-weight="700" fill="#1e3a8a">Ví dụ: Bệnh nhân thấy vạch hướng 2 giờ – 8 giờ đậm nhất</text>
+    <text x="18" y="56" font-size="13.5" fill="#334155">1. Lấy số giờ nhỏ hơn: <tspan font-weight="700" fill="#2563eb">2 giờ</tspan> (trong khoảng 1 đến 6 giờ).</text>
+    <text x="18" y="82" font-size="13.5" fill="#334155">2. Nhân với 30°: <tspan font-weight="700" fill="#2563eb">2 × 30° = 60°</tspan> → đây là trục kính trụ âm (−).</text>
+    <text x="18" y="108" font-size="13.5" fill="#334155">3. Trên app: nhấp thẳng vào vạch đậm nhất và dùng phím <tspan font-weight="700">← / →</tspan></text>
+    <text x="34" y="128" font-size="13.5" fill="#334155">tinh chỉnh góc để xác định chính xác từng 1°.</text>
+    <text x="18" y="150" font-size="12" fill="#64748b">Ghi chú: vạch 12–6 giờ (6×30=180°) tương ứng trục 180°; vạch 3–9 giờ tương ứng trục 90°.</text>
+  </g>
+</svg>

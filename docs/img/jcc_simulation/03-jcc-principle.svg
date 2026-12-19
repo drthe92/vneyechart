@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect width="760" height="250" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">Quy trình 2 bước tinh chỉnh loạn thị bằng JCC (Trụ chéo Jackson)</text>
+
+  <!-- Step 1 -->
+  <g transform="translate(24,52)">
+    <rect width="346" height="176" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="16" y="28" font-size="14" font-weight="700" fill="#1d4ed8">Bước 1: Tinh chỉnh TRỤC (Axis)</text>
+    <circle cx="72" cy="96" r="42" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <line x1="72" y1="54" x2="72" y2="138" stroke="#2563eb" stroke-width="2" stroke-dasharray="4 3"/>
+    <line x1="42" y1="66" x2="102" y2="126" stroke="#dc2626" stroke-width="2.5"/>
+    <line x1="102" y1="66" x2="42" y2="126" stroke="#16a34a" stroke-width="2.5"/>
+    <text x="128" y="76" font-size="12.5" fill="#334155">Đặt tay cầm kính thẳng hàng trục</text>
+    <text x="128" y="96" font-size="12.5" fill="#334155">hiện tại → lật Mặt 1 vs Mặt 2.</text>
+    <text x="128" y="120" font-size="12.5" font-weight="700" fill="#0f172a">Bệnh nhân chọn mặt nào rõ hơn:</text>
+    <text x="128" y="140" font-size="12.5" fill="#2563eb">→ Xoay trục về chấm đỏ của mặt đó.</text>
+    <text x="128" y="160" font-size="12" fill="#15803d">Dừng khi 2 mặt rõ/mờ bằng nhau.</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g transform="translate(390,52)">
+    <rect width="346" height="176" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="16" y="28" font-size="14" font-weight="700" fill="#0891b2">Bước 2: Tinh chỉnh CÔNG SUẤT (Power)</text>
+    <circle cx="72" cy="96" r="42" fill="#ecfeff" stroke="#0891b2" stroke-width="2"/>
+    <line x1="72" y1="54" x2="72" y2="138" stroke="#dc2626" stroke-width="3"/>
+    <line x1="30" y1="96" x2="114" y2="96" stroke="#16a34a" stroke-width="3"/>
+    <text x="128" y="76" font-size="12.5" fill="#334155">Xoay trục P (chấm đỏ/trắng)</text>
+    <text x="128" y="96" font-size="12.5" fill="#334155">trùng đúng trục trụ vừa chốt.</text>
+    <text x="128" y="120" font-size="12.5" font-weight="700" fill="#dc2626">• Chấm đỏ rõ hơn → Tăng trụ (−)</text>
+    <text x="128" y="140" font-size="12.5" font-weight="700" fill="#15803d">• Chấm trắng/xanh rõ → Giảm trụ (−)</text>
+    <text x="128" y="160" font-size="12" fill="#475569">Đổi mỗi 0.50 D trụ cần bù ∓0.25 D cầu.</text>
+  </g>
+</svg>

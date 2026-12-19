@@ -205,18 +205,18 @@ const worth4dot = {
 
           <div class="w4d-actions vt-hud-bottom">
             <div class="vt-hud-bottom__actions">
-              <button type="button" id="worth4dot-save-btn" class="vt-btn vt-btn--save w4d-save-btn"
-                data-test="worth4dot-save-btn" disabled>
-                <span data-vt-save-label>Lưu kết quả</span>
-              </button>
               <button type="button" id="worth4dot-flicker-btn" class="vt-btn vt-btn--secondary w4d-flicker-btn"
                 data-test="worth4dot-flicker-btn" aria-pressed="${flickerOn ? 'true' : 'false'}">
                 ${flickerOn ? 'Đang nhấp nháy — Tắt' : 'Nhấp nháy luân phiên'}
               </button>
+              <button type="button" id="worth4dot-save-btn" class="vt-btn vt-btn--save w4d-save-btn"
+                data-test="worth4dot-save-btn" disabled>
+                <span data-vt-save-label>Lưu kết quả</span>
+              </button>
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.worth4dot, testId: 'w4d-doc-link' })}
             </div>
             <div class="vt-hud-bottom__foot">
               <p class="vt-hud-bottom__hint">Chọn 1 đáp án · S lưu kết quả</p>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'w4d-doc-link' })}
             </div>
           </div>
 

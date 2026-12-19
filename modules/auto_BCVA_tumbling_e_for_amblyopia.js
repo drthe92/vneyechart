@@ -26,6 +26,7 @@ import {
   renderAutoVaResultPage,
   focusVtAction,
   setSaveButtonState,
+  VT_DOCS_HREF,
 } from '../js/ui_helpers.js';
 
 // ================================================================
@@ -306,6 +307,8 @@ const autoBcvaCrowdingModule = {
       sessionStartButtonId: 'auto-va-bcva-start-exam-btn',
       restartId: 'auto-va-bcva-restart-btn',
       saveId: 'auto-va-bcva-save-btn',
+      docsHref: VT_DOCS_HREF.autoBcvaCrowding,
+      docsTestId: 'auto-va-bcva-result-doc-link',
       disclaimer: 'Crowding dương tính khi Phase 2 giảm ≥ 0.20 LogMAR so với Phase 1 — bác sĩ đối chiếu lâm sàng.',
     });
 
@@ -404,7 +407,7 @@ const autoBcvaCrowdingModule = {
       testId: 'auto-va-bcva-bottom-hud',
       actionsHtml: `<button type="button" class="vt-btn vt-btn--ghost vt-hud__btn" data-test="auto-va-bcva-pad-toggle" aria-controls="auto-va-bcva-pad" aria-expanded="${this._padVisible ? 'true' : 'false'}">${this._padVisible ? '⌨ Ẩn pad' : '⌨ Hiện pad'}</button>`,
       hint: 'Chọn hướng E bằng mũi tên/pad · S lưu ở màn kết quả',
-      docsHref: '/docs/overview.html',
+      docsHref: VT_DOCS_HREF.autoBcvaCrowding,
       docsTestId: 'auto-va-bcva-doc-link',
     });
     const padHtml = renderTouchPad({ testId: 'auto-va-bcva-pad', padId: 'auto-va-bcva-pad' });

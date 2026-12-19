@@ -308,19 +308,19 @@ const dynamicVergence = {
 
         <div class="dv-actions vt-hud-bottom">
           <div class="vt-hud-bottom__actions">
-            <button type="button" id="dv-save-btn" class="vt-btn vt-btn--save dv-save-btn"
-              data-test="dv-save-btn" style="display: none;">
-              <span data-vt-save-label>${SAVE_LABEL}</span>
-            </button>
             <button type="button" id="dv-reset-btn" class="vt-btn vt-btn--secondary"
               data-test="dv-reset-btn">↻ Làm lại</button>
             <button type="button" id="dv-toggle-sidebar" class="vt-btn vt-btn--ghost dv-btn--sidebar-toggle">
               Ẩn bảng (H)
             </button>
+            <button type="button" id="dv-save-btn" class="vt-btn vt-btn--save dv-save-btn"
+              data-test="dv-save-btn" style="display: none;">
+              <span data-vt-save-label>${SAVE_LABEL}</span>
+            </button>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.dynamicVergence, testId: 'dv-doc-link' })}
           </div>
           <div class="vt-hud-bottom__foot">
             <p class="vt-hud-bottom__hint">Enter ghi · S lưu</p>
-            ${renderVtDocsLink({ href: VT_DOCS_HREF.overview, label: '📖 Tài liệu', testId: 'dv-doc-link' })}
           </div>
         </div>
 

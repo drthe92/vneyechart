@@ -597,7 +597,7 @@ const colorVisionD15 = {
             <span>Đang ẩn checklist môi trường 15 ngày (bỏ chọn để hiện lại)</span>
           </label>` : ''}
           <button type="button" class="d15-btn d15-btn-primary" id="d15-start-btn" data-test="d15-start-btn" disabled>Bắt đầu làm bài</button>
-          ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-pretest-doc-link' })}
+          ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, testId: 'd15-pretest-doc-link' })}
         </div>
       </div>
     </div>`;
@@ -779,7 +779,7 @@ const colorVisionD15 = {
         <button type="button" class="d15-btn" id="d15-review" data-test="d15-review">Kiểm tra lại thứ tự</button>
         <button type="button" class="d15-btn" id="d15-shuffle" data-test="d15-shuffle">Xáo trộn khay</button>
         <button type="button" class="d15-btn d15-btn-primary" id="d15-finish" data-test="d15-finish"${emptySlots < 15 ? ' disabled' : ''}>Hoàn tất bài test</button>
-        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-test-doc-link' })}
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, testId: 'd15-test-doc-link' })}
       </div>
       <div class="d15-review-panel" id="d15-review-panel" data-test="d15-review-panel"></div>
     </div>`;
@@ -1221,7 +1221,7 @@ const colorVisionD15 = {
         ${needOther ? `<button type="button" class="d15-btn d15-btn-primary" id="d15-continue-os" data-test="d15-continue-os" data-next-eye="${needOther}">Tiếp tục đo Mắt ${needOther === 'OS' ? 'trái (OS)' : 'phải (OD)'}</button>` : ''}
         ${hasBoth ? '<button type="button" class="d15-btn" id="d15-compare-btn" data-test="d15-compare-btn">So sánh OD vs OS</button>' : ''}
         <button type="button" class="vt-btn vt-btn--save d15-btn d15-btn-save" id="d15-save" data-test="d15-save"${this._saved.has(result.eye) ? ' disabled' : ''}><span data-vt-save-label>${this._saved.has(result.eye) ? 'Đã lưu vào hồ sơ' : 'Lưu vào hồ sơ'}</span></button>
-        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, label: '📖 Tài liệu', testId: 'd15-doc-link' })}
+        ${renderVtDocsLink({ href: VT_DOCS_HREF.d15, testId: 'd15-doc-link' })}
       </div>
       <p class="vt-hud-bottom__hint d15-save-hint">S lưu kết quả vào hồ sơ</p>
       <div id="d15-save-status" class="d15-save-status" data-test="d15-save-status" role="status"></div>

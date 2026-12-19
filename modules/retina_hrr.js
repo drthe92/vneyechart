@@ -369,7 +369,7 @@ const hrrColorTest = {
           <div class="hrr-meta">
             <span class="hrr-chip">HRR-Style v1</span>
             <span class="hrr-chip">S lưu ở màn kết quả</span>
-            ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, label: '📖 Tài liệu', testId: 'hrr-pretest-doc-link' })}
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, testId: 'hrr-pretest-doc-link' })}
           </div>
         </div>
         <div id="hrr-pretest-mount"></div>
@@ -485,6 +485,9 @@ const hrrColorTest = {
           </div>
           <aside class="hrr-answer-panel" id="hrr-answer-panel" data-test="hrr-answer-panel">
             ${this._answersHTML(plate)}
+            <div class="hrr-plate-docs">
+              ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, testId: 'hrr-plate-doc-link', className: 'hrr-plate-doc-link' })}
+            </div>
           </aside>
         </div>
       </div>`;
@@ -955,15 +958,15 @@ const hrrColorTest = {
           </div>
 
           <div class="hrr-actions vt-hud-bottom" data-test="hrr-summary-actions">
-            <div class="vt-hud-bottom__foot">
-              <p class="vt-hud-bottom__hint">Chọn mắt/kết quả · S lưu vào hồ sơ</p>
-              ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, label: '📖 Tài liệu', testId: 'hrr-doc-link' })}
-            </div>
             ${needOther ? `<button type="button" class="hrr-btn hrr-btn-primary" id="hrr-continue-other" data-test="hrr-continue-other">Đo ${needOther === 'OS' ? 'Mắt trái (OS)' : 'Mắt phải (OD)'}</button>` : ''}
             ${anyBad && canD15 ? '<button type="button" class="hrr-btn" id="hrr-d15-btn" data-test="hrr-d15-btn">Chuyển Farnsworth D-15 →</button>' : ''}
             ${anyBad && canRedDesat ? '<button type="button" class="hrr-btn" id="hrr-red-desat-btn" data-test="hrr-red-desat-btn">Red Desaturation</button>' : ''}
             <button type="button" class="hrr-btn" id="hrr-retry-btn" data-test="hrr-retry-btn">Làm lại mắt này</button>
             <button type="button" class="vt-btn vt-btn--save hrr-btn hrr-btn-save" id="hrr-save-btn" data-test="hrr-save-btn"${this._saved ? ' disabled' : ''}><span data-vt-save-label>${this._saved ? 'Đã lưu ✓' : 'Lưu vào hồ sơ'}</span></button>
+            ${renderVtDocsLink({ href: VT_DOCS_HREF.hrr, testId: 'hrr-doc-link' })}
+            <div class="vt-hud-bottom__foot">
+              <p class="vt-hud-bottom__hint">Chọn mắt/kết quả · S lưu vào hồ sơ</p>
+            </div>
           </div>
           <div class="hrr-save-status" id="hrr-save-status" data-test="hrr-save-status" role="status">
             ${renderNoSessionBanner({
