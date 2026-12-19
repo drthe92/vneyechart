@@ -352,12 +352,10 @@ const duochromeModule = {
         }
       }
 
-      // Tổng chiều rộng hàng
+      // Tổng chiều rộng hàng — nới viewBox đủ chứa toàn bộ glyph, không cắt
+      // hình tròn O hay ký tự cuối; giữ nguyên kích thước vật tiêu (scale 1:1).
       const rowWidth = pxSize * row.letters.length + gap * (row.letters.length - 1);
-      // Đảm bảo chiều rộng không quá lớn
-      const maxWidth = 800;
-      const finalWidth = Math.min(rowWidth, maxWidth);
-      const finalGap = gap * (finalWidth / rowWidth);
+      const finalWidth = rowWidth;
 
       this._rowGaps.push(rowGap);
       html += `<div class="duo-row duo-row-${i}">`;
