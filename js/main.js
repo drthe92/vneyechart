@@ -1010,6 +1010,71 @@ function updateDistanceIndicator() {
   } else if (chip) {
     chip.style.display = 'none';
   }
+  updateMirrorIndicator();
+}
+
+/**
+ * Mirror Mode (A1.1): badge chỉ đọc ở góc màn hình khi bật gương và sidebar đóng.
+ * Bài thuộc whitelist: "🪞 Gương: BẬT (M)"; bài ngoài whitelist: "Tạm nghỉ".
+ */
+function updateMirrorIndicator() {
+  const dm = displayManager || (typeof window !== 'undefined' ? window.__displayManager : null);
+  const enabled = !!(dm && typeof dm.isMirrorEnabled === 'function' && dm.isMirrorEnabled());
+  const sidebar = document.getElementById('sidebar');
+  const sidebarVisible = sidebar && !sidebar.classList.contains('sidebar-hidden');
+  let badge = document.getElementById('mirror-mode-indicator');
+
+  if (!enabled || sidebarVisible) {
+    if (badge) badge.style.display = 'none';
+    return;
+  }
+  if (!badge) {
+    badge = document.createElement('div');
+    badge.id = 'mirror-mode-indicator';
+    badge.setAttribute('role', 'status');
+    badge.setAttribute('aria-live', 'polite');
+    document.body.appendChild(badge);
+  }
+  const eligible = !!(dm && typeof dm.isMirrorEligibleTest === 'function' && dm.isMirrorEligibleTest(state.currentTest));
+  badge.textContent = eligible ? '🪞 Gương: BẬT (M)' : '🪞 Gương: Tạm nghỉ (bài gần)';
+  badge.dataset.mirrorEligible = eligible ? 'true' : 'false';
+  badge.style.display = 'block';
+}
+
+/** Áp trạng thái gương cho bài + workspace hiện tại và cập nhật badge. */
+function applyMirrorForCurrentTest() {
+  const dm = displayManager || (typeof window !== 'undefined' ? window.__displayManager : null);
+  if (dm && typeof dm.applyMirrorForTest === 'function') {
+    dm.applyMirrorForTest(state.currentTest, currentWorkspace);
+  }
+  updateMirrorIndicator();
+}
+
+/** Phím M (A1.1): bật/tắt Mirror Mode với đầy đủ guard giống phím S. */
+function setupMirrorShortcut() {
+  if (window.__vtMirrorShortcutBound) return;
+  window.__vtMirrorShortcutBound = true;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (String(e.key || '').toLowerCase() !== 'm') return;
+    if (isEditableKeyboardTarget(e.target)) return;
+    if (hasOpenModalOrMenu()) return;
+    if (currentWorkspace !== 'diagnostic') return;
+    const dm = displayManager || window.__displayManager;
+    if (!dm || typeof dm.toggleMirrorMode !== 'function') return;
+    dm.toggleMirrorMode();
+    e.preventDefault();
+  });
+
+  // Toggle từ bất kỳ nguồn nào (phím M, modal Cài đặt) → áp lại cho bài hiện tại.
+  // applyMirrorForTest() phát lại sự kiện kèm testId nên chỉ xử lý khi testId null.
+  document.addEventListener('display:mirror-changed', (e) => {
+    if (e.detail && e.detail.testId == null) applyMirrorForCurrentTest();
+  });
+
+  applyMirrorForCurrentTest();
 }
 
 function renderStep() {
@@ -1035,6 +1100,7 @@ function renderStep() {
   // test. Nếu game Nhìn Gần (M1–M13) đã đặt 0.4m, bài Nhìn Xa phải trả lại
   // khoảng cách Nhìn Xa trước khi tính cỡ optotype.
   applyDistanceGroup(state.currentTest);
+  applyMirrorForCurrentTest();
 
   const rendered = mod.render(state.stepIndex);
   updateDistanceIndicator();
@@ -1558,7 +1624,8 @@ function toggleWorkspace() {
     try { localStorage.setItem('currentWorkspace', currentWorkspace); } catch (e) { /* ignore */ }
   }
 
-  // Đồng bộ chỉ báo khoảng cách với workspace mới (ẩn khi sang Luyện tập)
+  // Đồng bộ chỉ báo khoảng cách + badge gương với workspace mới
+  applyMirrorForCurrentTest();
   updateDistanceIndicator();
   publishRemoteMirror();
 }
@@ -1609,6 +1676,7 @@ function init() {
   setupInput();
   setupRemoteHost();
   setupDisplay();
+  setupMirrorShortcut();
   setupCalibrator();
   setupWorkspaceToggle(); // Wire up workspace toggle button
 

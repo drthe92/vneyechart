@@ -495,6 +495,41 @@ function openClinicSettingsModal() {
 
         const presets = typeof dm.getPresets === 'function' ? dm.getPresets() : {};
         row.innerHTML = '';
+        // Mirror Mode (A1.1): công tắc nằm ngay dưới Chế độ hiển thị
+        (function ensureMirrorModeSection() {
+            let section = modal.querySelector('#mirror-mode-section');
+            if (!section) {
+                section = document.createElement('div');
+                section.id = 'mirror-mode-section';
+                section.className = 'mirror-mode-section';
+                section.style.cssText = 'margin-top: 12px; padding: 12px 0; border-top: 1px solid #ddd;';
+                section.innerHTML = `
+                    <label for="mirror-mode-toggle" style="display:flex; align-items:center; gap:10px; font-size:14px; font-weight:600; color:#111; cursor:pointer;">
+                        <input type="checkbox" id="mirror-mode-toggle" data-test="mirror-mode-toggle" style="width:18px; height:18px; cursor:pointer;">
+                        <span>🪞 Mirror Mode (Chế độ Gương phản chiếu)</span>
+                    </label>
+                    <p style="font-size:12px; color:#666; margin:8px 0 0 28px;">Khi dùng gương, nhập TỔNG quang lộ (bệnh nhân → gương + gương → màn hình, vd 2 m + 2 m = 4 m) vào Khoảng cách Nhìn Xa.</p>`;
+                const presetSection = row.closest ? row.closest('.display-preset-section') : null;
+                if (presetSection && presetSection.parentNode) {
+                    presetSection.parentNode.insertBefore(section, presetSection.nextSibling);
+                } else {
+                    const form = modal.querySelector('#clinic-settings-form');
+                    if (form) form.appendChild(section); else modal.appendChild(section);
+                }
+                const toggle = section.querySelector('#mirror-mode-toggle');
+                toggle.addEventListener('change', () => {
+                    const manager = window.__displayManager;
+                    if (manager && typeof manager.setMirrorMode === 'function') {
+                        manager.setMirrorMode(toggle.checked);
+                    }
+                });
+            }
+            const toggle = section.querySelector('#mirror-mode-toggle');
+            const manager = window.__displayManager;
+            if (toggle && manager && typeof manager.isMirrorEnabled === 'function') {
+                toggle.checked = manager.isMirrorEnabled();
+            }
+        })();
         Object.values(presets).forEach((preset) => {
             const isActive = dm.currentPreset === preset.key;
             const btn = document.createElement('button');

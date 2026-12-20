@@ -319,7 +319,11 @@ const astigmatism = {
         const canvas = this._canvas;
         if (!canvas) return;
         const r = canvas.getBoundingClientRect();
-        const dx = e.clientX - r.left - r.width / 2;
+        // Mirror Mode: canvas bị lật ngang bằng CSS scaleX(-1) → đảo dấu dx để click đúng trục
+        const mirrorRow = typeof document !== 'undefined' ? document.getElementById('workspace-diagnostic') : null;
+        const mirrorOn = (mirrorRow && mirrorRow.getAttribute('data-mirror-applied') === 'true')
+          || !!(window.__displayManager && window.__displayManager.isMirrorEnabled && window.__displayManager.isMirrorEnabled());
+        const dx = (mirrorOn ? -1 : 1) * (e.clientX - r.left - r.width / 2);
         const dy = e.clientY - r.top - r.height / 2;
         if (Math.hypot(dx, dy) < Math.min(r.width, r.height) * 0.08) return;
 

@@ -25,6 +25,7 @@
     'vision_distance_near_m',
     'vision-therapy-cc-pxpermm',
     'vision-therapy-display-preset',
+    'vision-therapy-mirror-mode',
     'vision_clinic_settings',
     'vision_color_calibration',
   ];

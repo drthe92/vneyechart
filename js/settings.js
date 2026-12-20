@@ -45,6 +45,37 @@ const STORAGE_KEY = 'vision-therapy-display-preset';
 const DEFAULT_PRESET = 'standard';
 
 // ================================================================
+//  Mirror Mode (A1.1) — lật ngang stage quang học cho phòng khám hẹp
+// ================================================================
+
+const MIRROR_STORAGE_KEY = 'vision-therapy-mirror-mode';
+
+/**
+ * Whitelist đóng các bài nhìn xa được phép lật gương.
+ * Maddox Grid, toàn bộ bài nhìn gần, Pelli-Robson, Worth 4 Dot và 13 game
+ * Huấn luyện KHÔNG nằm trong danh sách này (loại trừ cứng).
+ */
+const MIRROR_ELIGIBLE_TEST_IDS = Object.freeze(new Set([
+  'far-vision-etdrs',
+  'far-vision-snellen',
+  'far-vision-unified',
+  // Alias của bảng xa hợp nhất
+  'far-vision-lea',
+  'far-vision-landolt',
+  'far-vision-tumbling-e',
+  'far-vision-numbers',
+  'far-vision-auckland',
+  'far-vision-hotv',
+  'far-vision-auto-distance-va',
+  'far-vision-auto-bcva-crowding',
+  'retina-auto-contrast-e',
+  'neuro-duochrome',
+  'jcc-simulation',
+  'astigmatism',
+  'binocular-balance',
+]));
+
+// ================================================================
 //  DisplayManager
 // ================================================================
 
@@ -63,6 +94,9 @@ class DisplayManager {
 
     /** @type {HTMLElement|null} */
     this._targetEl = null;
+
+    /** @type {boolean} Mirror Mode bật/tắt (lưu bền localStorage + cookie). */
+    this.mirrorMode = this._readMirrorMode();
 
     // Auto-apply on construction
     if (this.autoApply) {
@@ -147,6 +181,91 @@ class DisplayManager {
   }
 
   // ================================================================
+  //  Mirror Mode API
+  // ================================================================
+
+  /** @private */
+  _readMirrorMode() {
+    try {
+      const raw = (typeof window !== 'undefined' && window.SettingsStore)
+        ? window.SettingsStore.get(MIRROR_STORAGE_KEY)
+        : (typeof localStorage !== 'undefined' ? localStorage.getItem(MIRROR_STORAGE_KEY) : null);
+      return raw === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** @private */
+  _emitMirrorChanged(applied, testId) {
+    if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
+    try {
+      document.dispatchEvent(new CustomEvent('display:mirror-changed', {
+        detail: { enabled: this.isMirrorEnabled(), applied: !!applied, testId: testId || null },
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  /** @returns {boolean} */
+  isMirrorEnabled() {
+    return !!this.mirrorMode;
+  }
+
+  /**
+   * Bật/tắt Mirror Mode và lưu bền.
+   * @param {boolean} enabled
+   * @returns {boolean} trạng thái mới
+   */
+  setMirrorMode(enabled) {
+    this.mirrorMode = !!enabled;
+    const value = this.mirrorMode ? '1' : '0';
+    try {
+      if (typeof window !== 'undefined' && window.SettingsStore) {
+        window.SettingsStore.set(MIRROR_STORAGE_KEY, value);
+      } else if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(MIRROR_STORAGE_KEY, value);
+      }
+    } catch (e) { /* ignore */ }
+    this._emitMirrorChanged(false, null);
+    return this.mirrorMode;
+  }
+
+  /** Đảo trạng thái Mirror Mode. @returns {boolean} */
+  toggleMirrorMode() {
+    return this.setMirrorMode(!this.mirrorMode);
+  }
+
+  /**
+   * Bài có thuộc whitelist lật gương không (whitelist đóng).
+   * @param {string} testId
+   * @returns {boolean}
+   */
+  isMirrorEligibleTest(testId) {
+    return MIRROR_ELIGIBLE_TEST_IDS.has(String(testId || ''));
+  }
+
+  /**
+   * Gắn `data-mirror-applied` lên #workspace-diagnostic và phát sự kiện.
+   * Chỉ lật khi Mirror bật + workspace Khám + bài thuộc whitelist.
+   * @param {string} testId
+   * @param {string} [workspace='diagnostic']
+   * @returns {boolean} có áp dụng lật không
+   */
+  applyMirrorForTest(testId, workspace = 'diagnostic') {
+    const applied = this.isMirrorEnabled()
+      && workspace === 'diagnostic'
+      && this.isMirrorEligibleTest(testId);
+    if (typeof document !== 'undefined') {
+      const ws = document.getElementById('workspace-diagnostic');
+      if (ws && typeof ws.setAttribute === 'function') {
+        ws.setAttribute('data-mirror-applied', applied ? 'true' : 'false');
+      }
+    }
+    this._emitMirrorChanged(applied, testId);
+    return applied;
+  }
+
+  // ================================================================
   //  Storage
   // ================================================================
 
@@ -172,4 +291,4 @@ class DisplayManager {
 //  Export
 // ================================================================
 export default DisplayManager;
-export { DisplayManager, PRESETS };
+export { DisplayManager, PRESETS, MIRROR_ELIGIBLE_TEST_IDS, MIRROR_STORAGE_KEY };

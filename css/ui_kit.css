@@ -6416,3 +6416,48 @@
   padding: 0 2px;
   gap: 6px;
 }
+
+/* ============================================================
+   A1.1 — Mirror Mode: chỉ lật ngang stage quang học (không lật
+   HUD/menu/modal/chữ Việt). 3 bài Auto VA dùng .vt-stage kèm
+   data-test riêng nên nhắm theo data-test để không lật pad/HUD.
+   ============================================================ */
+#workspace-diagnostic[data-mirror-applied="true"] :is(
+  .etdrs-stage, .snellen-stage, .va-chart-stage,
+  .duo-container, .jcc-stage, .astig-stage, .bbal-stage,
+  .auto-va-stage,
+  [data-test="auto-va-bcva-stage"],
+  [data-test="auto-va-distance-stage"],
+  [data-test="auto-va-contrast-stage"],
+  [data-mirror-surface="true"]
+) {
+  transform: scaleX(-1);
+}
+
+#mirror-mode-indicator {
+  position: fixed;
+  top: 54px;
+  right: 16px;
+  z-index: var(--z-shell-chrome);
+  display: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
+  color: var(--vt-text, #0f172a);
+  font-family: var(--vt-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  font-size: 0.8rem;
+  font-weight: 600;
+  user-select: none;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  #mirror-mode-indicator {
+    top: 48px;
+    right: 8px;
+    padding: 5px 9px;
+    font-size: 0.72rem;
+  }
+}
