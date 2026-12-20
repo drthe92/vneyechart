@@ -4,9 +4,10 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-755d179f';
+self.APP_CACHE = 'vision-emr-app-da231d18';
 
 self.PRECACHE_APP_SHELL = [
+  '/css/binocular_near_assessment.css',
   '/css/color_vision_d15.css',
   '/css/credit_card_calibration.css',
   '/css/exam_session.css',
@@ -24,6 +25,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/auto_near_va.html',
   '/docs/auto_stereo_rds.html',
   '/docs/binocular_balance.html',
+  '/docs/binocular_near_assessment.html',
   '/docs/calibration.html',
   '/docs/css/docs.css',
   '/docs/d15_clinical_guide.html',
@@ -75,6 +77,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/controller.js',
   '/js/credit_card_calibration.js',
   '/js/dashboard_controller.js',
+  '/js/emr_binocular_near_model.js',
   '/js/emr_history_viewer.js',
   '/js/emr_record_builder.js',
   '/js/emr_refraction_model.js',
