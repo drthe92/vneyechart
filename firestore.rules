@@ -177,6 +177,101 @@ service cloud.firestore {
       }
     }
 
+    // ---- Remote v3 (kiosk cố định theo phòng khám) ----
+    // Giữ RemoteRooms ở trên song song 1 bản phát hành (đã duyệt 19/12).
+    // KHÔNG chứa PHI. Host sở hữu kiosk; điện thoại chỉ đọc channel active
+    // đang online khi kiosk chưa thu hồi, và chỉ được append commands.
+    match /RemoteKiosks/{kioskId} {
+      allow list: if false;
+
+      allow get: if request.auth != null
+        && request.auth.uid == resource.data.hostUid;
+
+      allow create: if request.auth != null
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostProof is string
+        && request.resource.data.hostProof.size() == 32
+        && request.resource.data.activeChannelId is string
+        && request.resource.data.activeChannelId.size() == 32
+        && request.resource.data.revoked is bool
+        && request.resource.data.keyVersion is int
+        && request.resource.data.keyVersion >= 1
+        && request.resource.data.updatedAt is timestamp
+        && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email']);
+
+      allow update: if request.auth != null
+        && (
+          request.auth.uid == resource.data.hostUid
+          || (
+            request.resource.data.hostProof is string
+            && request.resource.data.hostProof == resource.data.hostProof
+            && request.resource.data.hostUid == request.auth.uid
+          )
+        )
+        && request.resource.data.hostProof is string
+        && request.resource.data.hostProof.size() == 32
+        && request.resource.data.activeChannelId is string
+        && request.resource.data.activeChannelId.size() == 32
+        && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email']);
+
+      allow delete: if false;
+
+      match /channels/{channelId} {
+        allow list: if false;
+
+        allow get: if request.auth != null
+          && (
+            request.auth.uid == resource.data.hostUid
+            || (
+              resource.data.status == 'online'
+              && !get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.revoked
+              && get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.activeChannelId == channelId
+            )
+          );
+
+        allow create, update: if request.auth != null
+          && get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.hostUid == request.auth.uid
+          && request.resource.data.hostUid == request.auth.uid
+          && request.resource.data.status in ['online', 'revoked']
+          && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email'])
+          && (
+            request.resource.data.mirror == null
+            || (request.resource.data.mirror is map
+              && !request.resource.data.mirror.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email']))
+          );
+
+        allow delete: if request.auth != null
+          && get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.hostUid == request.auth.uid;
+
+        match /commands/{cmdId} {
+          allow get, list, delete: if request.auth != null
+            && request.auth.uid == get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.hostUid;
+
+          allow create: if request.auth != null
+            && get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)/channels/$(channelId)).data.status == 'online'
+            && !get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.revoked
+            && get(/databases/$(database)/documents/RemoteKiosks/$(kioskId)).data.activeChannelId == channelId
+            && request.resource.data.senderUid == request.auth.uid
+            && request.resource.data.seq is int
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.expiresAt is timestamp
+            && request.resource.data.type in [
+              'SELECT_TEST', 'NEXT', 'PREV', 'SHUFFLE', 'BACK',
+              'SET_EYE', 'SET_LENS', 'SET_OPTOTYPE', 'SCORE_SET', 'LETTER_TOGGLE', 'SAVE',
+              'ACTION', 'DPAD',
+              'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'
+            ]
+            && request.resource.data.payload is map
+            && request.resource.data.payload.keys().size() <= 6
+            && !request.resource.data.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email'])
+            && !request.resource.data.payload.keys().hasAny(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email']);
+
+          // Append-only: không sửa lệnh. Host được xóa sau khi xử lý.
+          allow update: if false;
+        }
+      }
+    }
+
     // ---- Tất cả collection khác: cấm tuyệt đối ----
     match /{document=**} {
       allow read, write: if false;
