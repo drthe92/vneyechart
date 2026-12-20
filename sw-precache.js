@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-a3379b89';
+self.APP_CACHE = 'vision-emr-app-b650d80d';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -23,6 +23,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/auto_distance_va.html',
   '/docs/auto_near_va.html',
   '/docs/auto_stereo_rds.html',
+  '/docs/binocular_balance.html',
   '/docs/calibration.html',
   '/docs/css/docs.css',
   '/docs/d15_clinical_guide.html',
@@ -107,6 +108,7 @@ self.PRECACHE_APP_SHELL = [
   '/modules/auto_distance_va.js',
   '/modules/auto_near_va.js',
   '/modules/auto_stereo_random_dot.js',
+  '/modules/binocular_balance.js',
   '/modules/binocular_game_engine.js',
   '/modules/cam_visual_stimulator_game.js',
   '/modules/color_hrr_engine.js',

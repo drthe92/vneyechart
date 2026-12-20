@@ -391,6 +391,7 @@ export const VT_DOCS_HREF = {
   // Nhóm 3 — Khúc xạ, điều tiết & hai mắt
   astigmatism: '/docs/astigmatism_dial.html',
   jcc: '/docs/jcc_simulation.html',
+  binocularBalance: '/docs/binocular_balance.html',
   accommodation: '/docs/accommodation_test.html',
   worth4dot: '/docs/worth4dot.html',
   dynamicVergence: '/docs/dynamic_vergence.html',
@@ -431,6 +432,7 @@ const VT_TEST_DOCS_MAP = {
   'near-fcc-grid': VT_DOCS_HREF.fccNearGrid,
   'astigmatism': VT_DOCS_HREF.astigmatism,
   'jcc-simulation': VT_DOCS_HREF.jcc,
+  'binocular-balance': VT_DOCS_HREF.binocularBalance,
   'accommodation': VT_DOCS_HREF.accommodation,
   'binocular': VT_DOCS_HREF.worth4dot,
   'dynamic-vergence': VT_DOCS_HREF.dynamicVergence,
