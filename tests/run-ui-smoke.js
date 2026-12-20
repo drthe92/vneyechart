@@ -3456,8 +3456,8 @@ function readSwExpectations() {
     const npointOk = await waitForUi(page, 'Nhóm Gần: N-point NEXT đổi cấp',
       (b) => Number(window.__getTestModule('near-vision-npoint')._currentIndex || 0) !== b, npointBefore, 8000);
     await waitPhoneMirror(remote, 'Nhóm Gần: mirror N-point cập nhật',
-      () => /Cấp 2\//.test(document.getElementById('generic-summary')?.textContent || '') ||
-        /Cấp 2\//.test(document.getElementById('generic-phase')?.textContent || ''), 8000);
+      () => /Cấp 2\//.test(document.querySelector('[data-test="generic-summary"]')?.textContent || '') ||
+        /Cấp 2\//.test(document.querySelector('[data-test="generic-phase"]')?.textContent || ''), 8000);
     groupResults.near = npointOk;
 
     // Nhóm Hai mắt: Astigmatism đổi mắt.
@@ -3485,8 +3485,8 @@ function readSwExpectations() {
         return Number(typeof m._currentIndex === 'function' ? m._currentIndex() : 0) !== b;
       }, ishBefore, 8000);
     await waitPhoneMirror(remote, 'Nhóm Võng mạc: mirror Ishihara cập nhật bảng',
-      () => /Bảng 2\//.test(document.getElementById('generic-summary')?.textContent || '') ||
-        /2\//.test(document.getElementById('generic-phase')?.textContent || ''), 8000);
+      () => /Bảng 2\//.test(document.querySelector('[data-test="generic-summary"]')?.textContent || '') ||
+        /2\//.test(document.querySelector('[data-test="generic-phase"]')?.textContent || ''), 8000);
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-ishihara-390.png') });
     groupResults.neuro = ishOk;
 
@@ -3503,8 +3503,8 @@ function readSwExpectations() {
         return (m._state || 'intro') !== b.state || Number(m._contrastIndex || 0) !== b.idx;
       }, heidiBefore, 8000);
     await waitPhoneMirror(remote, 'Nhóm Nhi khoa: mirror Heidi cập nhật mức tương phản',
-      () => /25%/.test(document.getElementById('generic-summary')?.textContent || '') ||
-        /25%/.test(document.getElementById('generic-metrics')?.textContent || ''), 8000);
+      () => /25%/.test(document.querySelector('[data-test="generic-summary"]')?.textContent || '') ||
+        /25%/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || ''), 8000);
     groupResults.pediatric = heidiOk;
 
     // Nhóm Auto: Auto Distance VA D-Pad OK bắt đầu (intro → prep) + artifact.
@@ -3518,8 +3518,8 @@ function readSwExpectations() {
     const autoOk = await waitForUi(page, 'Nhóm Auto: Auto Distance VA D-Pad OK bắt đầu',
       (b) => (window.__getTestModule('far-vision-auto-distance-va')._state || 'intro') !== b, autoBefore, 8000);
     await waitPhoneMirror(remote, 'Nhóm Auto: mirror Auto cập nhật phase',
-      () => /prep/.test(document.getElementById('generic-phase')?.textContent || '') ||
-        /Chuẩn bị/.test(document.getElementById('generic-summary')?.textContent || ''), 8000);
+      () => /prep/.test(document.querySelector('[data-test="generic-phase"]')?.textContent || '') ||
+        /Chuẩn bị/.test(document.querySelector('[data-test="generic-summary"]')?.textContent || ''), 8000);
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-auto-dpad-390.png') });
     groupResults.auto = autoOk && dpadVisible;
     check('Remote v3 điều khiển thật mỗi nhóm: Xa (ETDRS ▶/◀/🔀), Gần (N-point NEXT), Hai mắt (Astigmatism đổi mắt), Võng mạc (Ishihara NEXT), Nhi (Heidi bắt đầu), Auto (D-Pad OK + click thật)',
@@ -3698,6 +3698,135 @@ function readSwExpectations() {
     check('Remote v3 390×844: không tràn ngang (overflowX ≤ 2), nút chạm ≥ 44px, artifact remote-390.png',
       resp.appVisible && resp.width === 390 && resp.overflowX <= 2 && resp.minButton >= 44,
       `overflowX=${resp.overflowX}, minButton=${resp.minButton?.toFixed(1)}px, viewport=${resp.width}`);
+
+    // ================================================================
+    // A6 Đợt 4 — Remote v3 Tóm tắt Khúc xạ: SELECT_TEST → Cover Xa/Gần +
+    // Mắt chủ đạo + SAVE thật; mirror Generic View Zero-PHI (không ghi chú/tên/SĐT).
+    // ================================================================
+    await page.evaluate(() => {
+      window.__a6RemotePrevExam = window.__currentExam;
+      window.__a6RemoteEvents = [];
+      if (!window.__a6RemoteCapBound) {
+        window.__a6RemoteCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.testId === 'emr-refraction-summary') {
+            window.__a6RemoteEvents.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+      window.__currentExam = {
+        patientId: '0900000009_A6_Remote_1991', patientName: 'A6 Remote', patientYOB: '1991',
+        startTime: Date.now(), results: [], therapy_records: [],
+      };
+    });
+    await selectRemote('emr-refraction-summary');
+    const a6RemotePhoneReady = await waitPhoneMirror(remote, 'A6 Remote: Generic View hiện metrics + actions Cover',
+      () => document.getElementById('remote-app')?.classList.contains('is-generic') &&
+        /Chủ quan OD/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || '') &&
+        !!document.querySelector('[data-test="generic-action-cover_xp"]') &&
+        !!document.querySelector('[data-test="generic-action-cover_prism_plus"]') &&
+        !!document.querySelector('[data-test="generic-choice-OS"]'), 10000);
+    await remote.click('[data-test="generic-action-cover_xp"]');
+    await waitForUi(page, 'A6 Remote Cover Xa XP', () => {
+      const m = window.__getTestModule('emr-refraction-summary');
+      return !!(m && m._summary.cover_test.far.type === 'phoria' && m._summary.cover_test.far.hDir === 'exo');
+    }, null, 8000);
+    await remote.click('[data-test="generic-action-cover_prism_plus"]');
+    await waitForUi(page, 'A6 Remote Cover Xa +2Δ', () => window.__getTestModule('emr-refraction-summary')?._summary.cover_test.far.hPrism === 2, null, 8000);
+    await remote.click('[data-test="generic-action-cover_prism_plus"]');
+    await waitForUi(page, 'A6 Remote Cover Xa +4Δ', () => window.__getTestModule('emr-refraction-summary')?._summary.cover_test.far.hPrism === 4, null, 8000);
+    await remote.click('[data-test="generic-action-cover_target_near"]');
+    await waitForUi(page, 'A6 Remote đổi đích Cover Gần', () => window.__getTestModule('emr-refraction-summary')?._remoteCoverTarget === 'near', null, 8000);
+    await remote.click('[data-test="generic-action-cover_xt"]');
+    await waitForUi(page, 'A6 Remote Cover Gần X(T)', () => {
+      const m = window.__getTestModule('emr-refraction-summary');
+      return !!(m && m._summary.cover_test.near.type === 'intermittent' && m._summary.cover_test.near.hDir === 'exo');
+    }, null, 8000);
+    await remote.click('[data-test="generic-action-cover_prism_plus"]');
+    await waitForUi(page, 'A6 Remote Cover Gần +2Δ', () => window.__getTestModule('emr-refraction-summary')?._summary.cover_test.near.hPrism === 2, null, 8000);
+    await remote.click('[data-test="generic-action-cover_prism_plus"]');
+    await waitForUi(page, 'A6 Remote Cover Gần +4Δ', () => window.__getTestModule('emr-refraction-summary')?._summary.cover_test.near.hPrism === 4, null, 8000);
+    await remote.click('[data-test="generic-choice-OS"]');
+    await waitForUi(page, 'A6 Remote chọn Mắt chủ đạo OS', () => window.__getTestModule('emr-refraction-summary')?._summary.dominant_eye.eye === 'OS', null, 8000);
+    await page.evaluate(() => {
+      const m = window.__getTestModule('emr-refraction-summary');
+      m._setField('subjective.note', 'Nguyễn Văn A 0912345678');
+      m._setField('habitual.note', 'Trần Thị B 0987654321');
+      m._setField('cover_test.far.note', 'tên bệnh nhân Nguyễn Văn A');
+      m._setField('dominant_eye.note', 'SĐT 0912345678');
+      window.__remoteHost.publishMirror(undefined, { force: true });
+    });
+    await waitPhoneMirror(remote, "A6 Remote mirror cập nhật XP 4Δ / X(T)' 4Δ OS + chủ đạo OS",
+      () => /XP 4Δ/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || '') &&
+        /Mắt chủ đạo/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || '') &&
+        /OS/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || '') &&
+        /X\(T\)' 4Δ/.test(document.querySelector('[data-test="generic-metrics"]')?.textContent || ''), 10000);
+    const a6RemoteState = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      const mirror = window.__remoteHost.getDebugInfo().lastMirror || {};
+      const json = JSON.stringify(mirror);
+      const metricKeys = Array.isArray(mirror.metrics) ? mirror.metrics.map((m) => m.k) : [];
+      const actionNames = Array.isArray(mirror.actions) ? mirror.actions.map((a) => a.name) : [];
+      return {
+        far: { type: mod._summary.cover_test.far.type, hDir: mod._summary.cover_test.far.hDir, hPrism: mod._summary.cover_test.far.hPrism },
+        near: { type: mod._summary.cover_test.near.type, hDir: mod._summary.cover_test.near.hDir, hPrism: mod._summary.cover_test.near.hPrism },
+        dom: mod._summary.dominant_eye.eye,
+        view: mirror.view || null, testId: mirror.testId || null,
+        metricKeys, actionNames,
+        bytes: new TextEncoder().encode(json).length,
+        phi: /Nguyễn|Trần Thị|0912345678|0987654321|0900000009|A6 Remote|patientName|patientId|refraction_summary_payload/i.test(json),
+        notesLeaked: /SĐT|tên bệnh nhân/i.test(json),
+      };
+    });
+    await remote.click('[data-test="generic-save"]');
+    await page.bringToFront();
+    const a6RemoteSavedHost = await waitForUi(page, 'A6 Remote SAVE: Host lưu EMR đúng 1 lần + nút Đã lưu ✓', () =>
+      window.__getTestModule('emr-refraction-summary')?._saved === true &&
+      (window.__a6RemoteEvents || []).length === 1 &&
+      /Đã lưu ✓/.test(document.getElementById('rsum-save-btn')?.textContent || ''), null, 8000);
+    await remote.bringToFront();
+    const a6RemoteSavedPhone = await waitPhoneMirror(remote, 'A6 Remote SAVE: điện thoại hiện Đã lưu ✓ + khóa nút',
+      () => {
+        const b = document.getElementById('generic-save');
+        return !!b && (b.textContent || '').trim() === 'Đã lưu ✓' && b.disabled;
+      }, 8000);
+    const a6RemoteSaved = await page.evaluate(() => {
+      const ev = (window.__a6RemoteEvents || [])[0] || {};
+      return {
+        events: (window.__a6RemoteEvents || []).length,
+        testId: ev.testId || null,
+        testType: ev.test_type || null,
+        schema: ev.refraction_summary_payload?.schemaVersion || null,
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'emr-refraction-summary').length,
+        saveLabel: (document.getElementById('rsum-save-btn')?.textContent || '').trim(),
+      };
+    });
+    check('A6 Remote v3: SELECT_TEST mở Tóm tắt Khúc xạ; chấm Cover Xa XP 4Δ + Gần X(T)\' 4Δ + chủ đạo OS + SAVE → EMR 1 lần, 2 tab "Đã lưu ✓"',
+      a6RemotePhoneReady && a6RemoteState.far.type === 'phoria' && a6RemoteState.far.hDir === 'exo' &&
+      a6RemoteState.far.hPrism === 4 && a6RemoteState.near.type === 'intermittent' &&
+      a6RemoteState.near.hDir === 'exo' && a6RemoteState.near.hPrism === 4 && a6RemoteState.dom === 'OS' &&
+      a6RemoteSavedHost && a6RemoteSavedPhone && a6RemoteSaved.events === 1 &&
+      a6RemoteSaved.testId === 'emr-refraction-summary' && a6RemoteSaved.schema === 1 &&
+      a6RemoteSaved.results === 1 && a6RemoteSaved.saveLabel === 'Đã lưu ✓',
+      `ready=${a6RemotePhoneReady}, far=${JSON.stringify(a6RemoteState.far)}, near=${JSON.stringify(a6RemoteState.near)}, dom=${a6RemoteState.dom}, host=${a6RemoteSavedHost}, phone=${a6RemoteSavedPhone}, saved=${JSON.stringify(a6RemoteSaved)}`);
+    check('A6 Remote mirror Generic View Zero-PHI: đủ metrics/actions, không tên/SĐT/ghi chú/payload, < 4096 bytes',
+      a6RemoteState.view === 'generic' && a6RemoteState.testId === 'emr-refraction-summary' &&
+      ['Chủ quan OD', 'Chủ quan OS', 'Kính cũ OD', 'Kính cũ OS', 'PD', 'Cover Xa', 'Cover Gần', 'Mắt chủ đạo']
+        .every((k) => a6RemoteState.metricKeys.includes(k)) &&
+      ['cover_ortho', 'cover_xp', 'cover_ep', 'cover_xt', 'cover_et', 'cover_prism_minus', 'cover_prism_plus', 'prefill_session', 'copy_habitual']
+        .every((k) => a6RemoteState.actionNames.includes(k)) &&
+      !a6RemoteState.phi && !a6RemoteState.notesLeaked && a6RemoteState.bytes < 4096,
+      `view=${a6RemoteState.view}/${a6RemoteState.testId}, metrics=${a6RemoteState.metricKeys.length}, actions=${a6RemoteState.actionNames.length}, bytes=${a6RemoteState.bytes}, phi=${a6RemoteState.phi}, notes=${a6RemoteState.notesLeaked}`);
+    await page.evaluate(() => {
+      window.__currentExam = window.__a6RemotePrevExam || null;
+    });
+    await openTest('far-vision-etdrs');
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 7;
+      await window.__getTestModule('far-vision-etdrs').render(7);
+    });
+    await waitForUi(page, 'A6 Remote → trả lại ETDRS: mirror quay lại ETDRS',
+      () => window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === 'far-vision-etdrs', null, 8000);
 
     // ================================================================
     // M1 (catch) — giữ nguyên 100% luồng giám sát + PAUSE/MUTE/STOP
@@ -14751,7 +14880,8 @@ function readSwExpectations() {
 
     // ================================================================
     // Docs 30/30 — Đủ 30 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
-    // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm
+    // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm.
+    // A6 Đợt 4: nâng 29 → 30 (bổ sung bài thứ 30 emr-refraction-summary — Tóm tắt Khúc xạ & Hai mắt).
     // ================================================================
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => {
@@ -14876,6 +15006,431 @@ function readSwExpectations() {
       hhdStageDocSafe.visible && hhdStageDocSafe.afterIdx === hhdStageDocSafe.beforeIdx &&
       hhdStageDocSafe.overflowX <= 2,
       `pelli=${JSON.stringify(pelli390Doc)}, heidi=${JSON.stringify(hhdStageDocSafe)}`);
+
+    // ================================================================
+    // A6 Đợt 4 — E2E Tóm tắt Khúc xạ & Hai mắt (EMR):
+    // cổng hiệu chuẩn / chip / Mirror, lối tắt Kết thúc khám, HUD, gõ S/M
+    // trong ô VA, chặn fake-save, Nạp từ phiên, phím S lưu + Outbox,
+    // báo cáo Modal/In A4, CSV, reset đổi bệnh nhân, mobile 390×844.
+    // ================================================================
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const dm = window.__displayManager;
+      window.__a6SavedIsCal = window.isCalibrationValid;
+      window.__a6SavedMirror = dm ? dm.isMirrorEnabled() : false;
+      window.isCalibrationValid = () => false;
+      if (dm) dm.setMirrorMode(true);
+      window.__currentExam = null;
+    });
+    await openTest('hiding-heidi');
+    await page.evaluate(() => document.getElementById('end-exam-btn')?.click());
+    await waitForUi(page, 'A6 lối tắt: modal Kết thúc khám mở', () => {
+      const m = document.getElementById('end-exam-modal');
+      return !!m && getComputedStyle(m).display !== 'none' &&
+        !!document.querySelector('#end-exam-modal [data-test="end-exam-rsum-btn"]');
+    }, null, 5000);
+    await page.evaluate(() => document.querySelector('#end-exam-modal [data-test="end-exam-rsum-btn"]')?.click());
+    const a6ShortcutOpened = await waitForUi(page, 'A6 lối tắt: đóng modal → mở emr-refraction-summary',
+      () => window.__state.currentTest === 'emr-refraction-summary' &&
+        !!document.querySelector('[data-test="rsum-root"]') &&
+        getComputedStyle(document.getElementById('end-exam-modal')).display === 'none', null, 8000);
+    const a6OpenState = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="rsum-root"]');
+      const top = board?.querySelector('#rsum-hud');
+      const stage = board?.querySelector('#rsum-stage');
+      const controls = board?.querySelector('#rsum-controls');
+      const rows = controls ? [...controls.querySelectorAll('.rsum-row')] : [];
+      const topEls = top ? [...top.children].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0) : [];
+      const singleRow = topEls.length > 0 && topEls.every((r) => Math.abs((r.top + r.bottom) / 2 - (topEls[0].top + topEls[0].bottom) / 2) < 22);
+      const chip = document.getElementById('distance-indicator');
+      const overlay = document.querySelector('.global-dialog-overlay, .global-dialog-confirm, .cc-modal-overlay');
+      const overlayVisible = !!overlay && getComputedStyle(overlay).display !== 'none' &&
+        overlay.getBoundingClientRect().width > 0;
+      return {
+        shortcutLabel: (document.querySelector('#end-exam-modal [data-test="end-exam-rsum-btn"]')?.textContent || '').trim(),
+        rendered: !!root && root.classList.contains('vt-shell--vertical'),
+        overlayVisible,
+        chipVisible: !!chip && getComputedStyle(chip).display !== 'none' && chip.getBoundingClientRect().width > 0,
+        mirrorApplied: document.getElementById('workspace-diagnostic')?.getAttribute('data-mirror-applied'),
+        stageTransform: stage ? getComputedStyle(stage).transform : '',
+        topInteractive: top ? top.querySelectorAll('button,input,select,textarea,a').length : -1,
+        singleRow,
+        rowCount: rows.length,
+        // Đếm dải dòng theo phần rect giao nhau dọc (bỏ spacer 0×0): các item
+        // cùng hàng có thể cao/thấp khác nhau nhưng vẫn chồng nhau theo trục Y.
+        rowLines: rows.map((r) => {
+          const rects = [...r.children]
+            .map((c) => c.getBoundingClientRect())
+            .filter((x) => x.width > 0 && x.height > 0)
+            .sort((a, b) => a.top - b.top);
+          let lines = 0;
+          let lineBottom = -Infinity;
+          for (const x of rects) {
+            if (x.top >= lineBottom - 1) {
+              lines += 1;
+              lineBottom = x.bottom;
+            } else {
+              lineBottom = Math.max(lineBottom, x.bottom);
+            }
+          }
+          return lines;
+        }),
+        saveLabel: (board?.querySelector('[data-test="rsum-save-btn"]')?.textContent || '').trim(),
+        saveLabelHook: !!board?.querySelector('[data-test="rsum-save-btn"] [data-vt-save-label]'),
+        docHref: board?.querySelector('[data-test="rsum-doc-link"]')?.getAttribute('href') || '',
+        bannerHidden: document.getElementById('rsum-no-session')?.hidden,
+      };
+    });
+    check('A6 E2E #1–2: lối tắt 📝 Tóm tắt Khúc xạ mở bài; chưa hiệu chuẩn không bị chặn, không chip khoảng cách, Mirror không lật, HUD trên 1 hàng 0 control / dưới 2 hàng + docs',
+      a6ShortcutOpened && a6OpenState.shortcutLabel === '📝 Tóm tắt Khúc xạ' &&
+      a6OpenState.rendered && !a6OpenState.overlayVisible && !a6OpenState.chipVisible &&
+      a6OpenState.mirrorApplied === 'false' && a6OpenState.stageTransform === 'none' &&
+      a6OpenState.topInteractive === 0 && a6OpenState.singleRow &&
+      a6OpenState.rowCount === 2 && a6OpenState.rowLines.every((n) => n <= 2) &&
+      a6OpenState.saveLabelHook && a6OpenState.docHref === '/docs/refraction_summary.html' &&
+      a6OpenState.bannerHidden === false,
+      `opened=${a6ShortcutOpened}, label="${a6OpenState.shortcutLabel}", render=${a6OpenState.rendered}, overlay=${a6OpenState.overlayVisible}, chip=${a6OpenState.chipVisible}, mirror=${a6OpenState.mirrorApplied}/${a6OpenState.stageTransform}, topCtl=${a6OpenState.topInteractive}, singleRow=${a6OpenState.singleRow}, rows=${a6OpenState.rowCount}/${JSON.stringify(a6OpenState.rowLines)}, doc=${a6OpenState.docHref}, bannerHidden=${a6OpenState.bannerHidden}`);
+    await page.evaluate(() => {
+      window.isCalibrationValid = window.__a6SavedIsCal;
+      const dm = window.__displayManager;
+      if (dm) dm.setMirrorMode(!!window.__a6SavedMirror);
+    });
+
+    // Chưa mở phiên: gõ 's'/'m' trong ô VA không kích hoạt Lưu/Mirror; Lưu bị chặn fake-save, giữ dữ liệu.
+    await page.evaluate(() => {
+      window.__a6Events = [];
+      if (!window.__a6HostCapBound) {
+        window.__a6HostCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.testId === 'emr-refraction-summary') {
+            window.__a6Events.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+      window.__currentExam = null;
+      const mod = window.__getTestModule('emr-refraction-summary');
+      mod._syncSession(true);
+      mod._refreshView();
+    });
+    const a6VaInput = page.locator('[data-rsum-field="subjective.od.vaFar"]');
+    await a6VaInput.fill('');
+    await a6VaInput.click();
+    await page.keyboard.type('ST+');
+    await page.keyboard.type('sm');
+    await page.waitForTimeout(120);
+    const a6TypingGuard = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      return {
+        value: document.querySelector('[data-rsum-field="subjective.od.vaFar"]')?.value || '',
+        saved: mod._saved,
+        events: (window.__a6Events || []).length,
+        mirror: window.__displayManager?.isMirrorEnabled() === true,
+      };
+    });
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.locator('[data-test="rsum-save-btn"]').click();
+    await page.waitForTimeout(200);
+    const a6FakeSave = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      return {
+        saved: mod._saved,
+        attempted: mod._saveAttempted,
+        events: (window.__a6Events || []).length,
+        value: document.querySelector('[data-rsum-field="subjective.od.vaFar"]')?.value || '',
+        status: mod._statusMessage || '',
+        saveState: document.getElementById('rsum-save-btn')?.dataset.saveState || '',
+      };
+    });
+    check('A6 E2E #3–4: gõ "s"/"m" trong ô VA không kích Lưu/Mirror; chưa mở phiên bấm Lưu bị chặn fake-save, giữ nguyên "ST+sm"',
+      a6TypingGuard.value === 'ST+sm' && a6TypingGuard.saved === false &&
+      a6TypingGuard.events === 0 && a6TypingGuard.mirror === false &&
+      a6FakeSave.saved === false && a6FakeSave.events === 0 &&
+      a6FakeSave.value === 'ST+sm' && /Chưa mở phiên khám/.test(a6FakeSave.status) &&
+      a6FakeSave.saveState === 'blocked',
+      `typing=${JSON.stringify(a6TypingGuard)}, fake=${JSON.stringify(a6FakeSave)}`);
+
+    // Mở phiên có JCC thật + FCC 40 cm + Auto Distance/Near VA → Nạp từ phiên không ghi đè ô đã nhập.
+    await page.evaluate(() => {
+      const now = Date.now();
+      window.__currentExam = {
+        patientId: '0900000009_A6_1990', patientName: 'Bệnh Nhân Kiểm Thử A6', patientYOB: '1990',
+        startTime: now - 1000,
+        results: [
+          {
+            testId: 'far-vision-auto-distance-va', test_type: 'Auto Distance VA', timestamp: now - 900,
+            clinical_metrics: { 'OD (Mắt phải)': '0.5 (5/10)', 'OS (Mắt trái)': '0.4 (4/10)' },
+          },
+          {
+            testId: 'near-vision-auto-near-va', test_type: 'Auto Near VA', timestamp: now - 850,
+            clinical_metrics: {
+              'OD (Thị lực nhìn gần mắt phải)': '0.3 (3/10)', 'OS (Thị lực nhìn gần mắt trái)': '0.2 (2/10)',
+            },
+          },
+          {
+            testId: 'jcc-simulation', test_type: 'JCC (Jackson Cross Cylinder)', timestamp: now - 800,
+            eye_tested: 'OD',
+            clinical_metrics: {
+              'Chế độ': 'Mục tiêu JCC thật', 'Mắt': 'OD',
+              'Công suất trụ cuối (DC)': '-0.75 D', 'Trục trụ âm cuối': '180°',
+            },
+          },
+          {
+            testId: 'jcc-simulation', test_type: 'JCC (Jackson Cross Cylinder)', timestamp: now - 700,
+            eye_tested: 'OD',
+            clinical_metrics: {
+              'Chế độ': 'Mô phỏng đào tạo', 'Mắt': 'OD',
+              'Công suất trụ cuối (DC)': '-2.00 D', 'Trục trụ âm cuối': '90°',
+            },
+          },
+          {
+            testId: 'near-fcc-grid', test_type: 'FCC Near Cross Cylinder (40cm)', timestamp: now - 600,
+            clinical_metrics: { 'Mắt': 'OU', 'Công suất FCC / Add (D)': 1.25 },
+          },
+        ],
+        therapy_records: [],
+      };
+      const mod = window.__getTestModule('emr-refraction-summary');
+      mod._syncSession();
+      mod._refreshView();
+    });
+    await page.locator('[data-rsum-field="subjective.od.vaFar"]').fill('20/20');
+    await page.locator('[data-test="rsum-prefill-btn"]').click();
+    await waitForUi(page, 'A6 E2E #5: Nạp từ phiên điền các ô trống', () => {
+      const s = window.__getTestModule('emr-refraction-summary')?._summary;
+      return !!(s && s.subjective.os.vaFar === '0.4 (4/10)' &&
+        s.subjective.od.vaNear === '0.3 (3/10)' &&
+        s.subjective.od.cyl === -0.75 && s.subjective.od.axis === 180 &&
+        s.subjective.od.add === 1.25);
+    }, null, 5000);
+    const a6Prefill = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      const s = mod._summary;
+      return {
+        odVaFar: s.subjective.od.vaFar,
+        osVaFar: s.subjective.os.vaFar,
+        odVaNear: s.subjective.od.vaNear,
+        osVaNear: s.subjective.os.vaNear,
+        odCyl: s.subjective.od.cyl,
+        odAxis: s.subjective.od.axis,
+        odAdd: s.subjective.od.add,
+        osAdd: s.subjective.os.add,
+        oscCyl: s.subjective.os.cyl,
+      };
+    });
+    await page.locator('[data-rsum-field="habitual.od.sph"]').fill('-1.00');
+    await page.locator('[data-rsum-field="habitual.od.cyl"]').fill('0');
+    await page.locator('[data-rsum-field="habitual.os.sph"]').fill('-1.00');
+    await page.locator('[data-rsum-field="pd.far"]').fill('62');
+    await page.locator('[data-rsum-field="pd.near"]').fill('60');
+    await page.selectOption('[data-rsum-field="cover_test.far.correction"]', 'CC');
+    await page.selectOption('[data-rsum-field="cover_test.far.type"]', 'phoria');
+    await page.selectOption('[data-rsum-field="cover_test.far.hDir"]', 'exo');
+    await page.locator('[data-rsum-field="cover_test.far.hPrism"]').fill('8');
+    await page.selectOption('[data-rsum-field="cover_test.far.recovery"]', 'fast');
+    await page.selectOption('[data-rsum-field="cover_test.near.correction"]', 'CC');
+    await page.selectOption('[data-rsum-field="cover_test.near.type"]', 'phoria');
+    await page.selectOption('[data-rsum-field="cover_test.near.hDir"]', 'exo');
+    await page.locator('[data-rsum-field="cover_test.near.hPrism"]').fill('8');
+    await page.selectOption('[data-rsum-field="cover_test.near.recovery"]', 'fast');
+    await page.selectOption('[data-rsum-field="dominant_eye.eye"]', 'OD');
+    await page.selectOption('[data-rsum-field="dominant_eye.method"]', 'miles');
+    await page.evaluate(() => {
+      window.__a6Enqueued = [];
+      const q = window.OfflineSyncQueue;
+      if (q && typeof q.enqueueSession === 'function' && !q.__a6Wrap) {
+        const orig = q.enqueueSession.bind(q);
+        q.__a6Wrap = true;
+        q.enqueueSession = (pid, rec) => {
+          window.__a6Enqueued.push({
+            pid, id: rec && rec.id, test_id: rec && rec.test_id, gameName: rec && rec.gameName,
+          });
+          return orig(pid, rec);
+        };
+      }
+      if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+    });
+    await page.keyboard.press('s');
+    const a6SaveViaKey = await waitForUi(page, 'A6 E2E #5: phím S ngoài ô nhập lưu đúng 1 lần', () =>
+      window.__getTestModule('emr-refraction-summary')?._saved === true &&
+      (window.__a6Events || []).length === 1 &&
+      /Đã lưu ✓/.test(document.getElementById('rsum-save-btn')?.textContent || ''), null, 5000);
+    const a6Saved = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      const ev = (window.__a6Events || [])[0] || {};
+      const btn = document.getElementById('rsum-save-btn');
+      const queued = (window.__a6Enqueued || []).filter((q) => q && q.test_id === 'emr-refraction-summary');
+      return {
+        saved: mod._saved,
+        label: (btn?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+        events: (window.__a6Events || []).length,
+        testId: ev.testId || null,
+        testType: ev.test_type || null,
+        eye: ev.eye_tested || null,
+        schema: ev.refraction_summary_payload?.schemaVersion || null,
+        metricsFlat: !!ev.clinical_metrics && Object.values(ev.clinical_metrics).every((v) => typeof v !== 'object'),
+        pd: ev.clinical_metrics?.['PD'] || '',
+        coverFar: ev.clinical_metrics?.['Cover Test xa'] || '',
+        coverNear: ev.clinical_metrics?.['Cover Test gần'] || '',
+        seOd: ev.clinical_metrics?.['SE OD (D)'] || '',
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'emr-refraction-summary').length,
+        queued,
+      };
+    });
+    check('A6 E2E #5: Nạp từ phiên không ghi đè ("20/20", bỏ JCC mô phỏng, lấy JCC thật/FCC); phím S ngoài ô lưu đúng 1 lần, nút "Đã lưu ✓", Outbox nhận diag-emr-refraction-summary-*',
+      a6Prefill.odVaFar === '20/20' && a6Prefill.osVaFar === '0.4 (4/10)' &&
+      a6Prefill.odVaNear === '0.3 (3/10)' && a6Prefill.osVaNear === '0.2 (2/10)' &&
+      a6Prefill.odCyl === -0.75 && a6Prefill.odAxis === 180 && a6Prefill.odAdd === 1.25 &&
+      a6Prefill.osAdd === 1.25 &&
+      a6SaveViaKey && a6Saved.saved && a6Saved.label === 'Đã lưu ✓' &&
+      a6Saved.saveState === 'saved' && a6Saved.events === 1 &&
+      a6Saved.testId === 'emr-refraction-summary' &&
+      a6Saved.testType === 'Tóm tắt Khúc xạ & Hai mắt' && a6Saved.eye === 'OU' &&
+      a6Saved.schema === 1 && a6Saved.metricsFlat &&
+      a6Saved.pd === '62/60 mm' && /XP 8Δ/.test(a6Saved.coverFar) && /XP' 8Δ/.test(a6Saved.coverNear) &&
+      a6Saved.results === 1 && a6Saved.queued.length === 1 &&
+      /^diag-emr-refraction-summary-/.test(a6Saved.queued[0].id || ''),
+      `prefill=${JSON.stringify(a6Prefill)}, key=${a6SaveViaKey}, saved=${JSON.stringify(a6Saved)}`);
+
+    // Báo cáo Modal + In A4/PDF: khối .emr-rsum-card đầy đủ, không lặp trong .results-table, CSV sạch [object Object].
+    const a6Report = await page.evaluate(() => {
+      const results = (window.__currentExam?.results || []).slice();
+      const rsumRes = results.find((r) => r && r.testId === 'emr-refraction-summary');
+      const withNested = rsumRes ? {
+        ...rsumRes,
+        test_type: 'Tóm tắt Khúc xạ & Hai mắt',
+        clinical_metrics: { ...rsumRes.clinical_metrics, refraction_summary_payload: rsumRes.refraction_summary_payload },
+      } : null;
+      const exam = { ...window.__currentExam, results: results.concat(withNested ? [withNested] : []) };
+      const modalHtml = window.examSessionManager.generateReportHTML(false, exam);
+      const printHtml = window.examSessionManager.generateReportHTML(true, exam);
+      const parse = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const text = doc.body.textContent || '';
+        return {
+          cards: doc.querySelectorAll('.emr-rsum-card').length,
+          rowsWithRsum: Array.from(doc.querySelectorAll('.results-table tbody tr'))
+            .filter((tr) => /Tóm tắt Khúc xạ/.test(tr.textContent || '')).length,
+          hasHabitual: /Kính đang đeo/.test(text),
+          hasSubjective: /Khúc xạ chủ quan/.test(text),
+          hasCover: /Cover Test/.test(text),
+          hasDominant: /Mắt chủ đạo/.test(text),
+          hasPd: /62\/60 mm/.test(text),
+          hasNotation: /XP/.test(text),
+          hasEmptyMsg: /Chưa có kết quả bài test nào/.test(text),
+        };
+      };
+      const modal = parse(modalHtml);
+      const print = parse(printHtml);
+      const onlyRsumHtml = window.examSessionManager.generateReportHTML(false, { ...window.__currentExam, results: [rsumRes] });
+      const onlyRsumDoc = new DOMParser().parseFromString(onlyRsumHtml, 'text/html');
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      return {
+        modal, print,
+        modalCardClass: /emr-rsum-card/.test(modalHtml),
+        printCardClass: /emr-rsum-card--print/.test(printHtml),
+        onlyRsumNoEmptyMsg: !/Chưa có kết quả bài test nào/.test(onlyRsumDoc.body.textContent || ''),
+        onlyRsumCard: onlyRsumDoc.querySelectorAll('.emr-rsum-card').length === 1,
+        csvHasObject: csv.includes('[object Object]'),
+        csvHasRsum: /Tóm tắt Khúc xạ & Hai mắt/.test(csv),
+        csvHasXp: /XP 8Δ/.test(csv),
+      };
+    });
+    check('A6 E2E #6: báo cáo Modal + In A4/PDF có 1 khối .emr-rsum-card đủ Kính cũ/Chủ quan/PD/Cover/Mắt chủ đạo, không lặp trong .results-table; CSV không có [object Object]',
+      a6Report.modalCardClass && a6Report.printCardClass &&
+      a6Report.modal.cards === 1 && a6Report.print.cards === 1 &&
+      a6Report.modal.rowsWithRsum === 0 && a6Report.print.rowsWithRsum === 0 &&
+      [a6Report.modal, a6Report.print].every((r) => r.hasHabitual && r.hasSubjective &&
+        r.hasCover && r.hasDominant && r.hasPd && r.hasNotation && !r.hasEmptyMsg) &&
+      a6Report.onlyRsumNoEmptyMsg && a6Report.onlyRsumCard &&
+      !a6Report.csvHasObject && a6Report.csvHasRsum && a6Report.csvHasXp,
+      `modal=${JSON.stringify(a6Report.modal)}, print=${JSON.stringify(a6Report.print)}, onlyRsum=${a6Report.onlyRsumCard}/${a6Report.onlyRsumNoEmptyMsg}, csv=${a6Report.csvHasObject}/${a6Report.csvHasRsum}/${a6Report.csvHasXp}`);
+
+    // Đổi bệnh nhân → form reset sạch 100%; mobile 390×844 không tràn, nút ≥44px, thẻ xếp dọc, không che nút Lưu.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: '0900000010_A6_OTHER_1992', patientName: 'Bệnh Nhân Khác', patientYOB: '1992',
+        startTime: Date.now() + 60000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    await page.waitForTimeout(150);
+    const a6Reset = await page.evaluate(() => {
+      const mod = window.__getTestModule('emr-refraction-summary');
+      const empty = window.EmrRefractionModel.emptyRefractionSummary();
+      const val = (f) => document.querySelector(`[data-rsum-field="${f}"]`)?.value || '';
+      return {
+        equalEmpty: JSON.stringify(mod._summary) === JSON.stringify(empty),
+        saved: mod._saved,
+        textEmpty: [val('habitual.od.sph'), val('subjective.od.vaFar'), val('subjective.os.vaFar'),
+          val('cover_test.far.hPrism'), val('pd.far')].every((v) => v === ''),
+        farType: val('cover_test.far.type'),
+        domEye: val('dominant_eye.eye'),
+        hudOd: (document.getElementById('rsum-hud-od')?.textContent || '').trim(),
+        hudCover: (document.getElementById('rsum-hud-cover')?.textContent || '').trim(),
+        notationFar: (document.getElementById('rsum-cover-far-notation')?.textContent || '').trim(),
+        dominantPreview: (document.getElementById('rsum-dominant-preview')?.textContent || '').trim(),
+      };
+    });
+    // Toast từ bước Nạp/Lưu trước đó (tạm thời ~3s) có thể còn nổi trên HUD
+    // dưới và che nút Lưu — dọn toast trước khi đo layout 390×844 tĩnh.
+    await page.evaluate(() => {
+      document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    const a6Mobile = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="rsum-root"]');
+      const top = board?.querySelector('#rsum-hud');
+      const stage = board?.querySelector('#rsum-stage');
+      const controls = board?.querySelector('#rsum-controls');
+      const saveBtn = board?.querySelector('[data-test="rsum-save-btn"]');
+      const docLink = board?.querySelector('[data-test="rsum-doc-link"]');
+      const visibleButtons = [...(board?.querySelectorAll('button') || [])].filter((b) => b.offsetParent !== null);
+      const minBtn = visibleButtons.length
+        ? Math.min(...visibleButtons.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+        : 0;
+      const saveRect = saveBtn?.getBoundingClientRect();
+      const docRect = docLink?.getBoundingClientRect();
+      const controlsRect = controls?.getBoundingClientRect();
+      const cards = board ? [...board.querySelectorAll('.rsum-card')].map((c) => c.getBoundingClientRect()) : [];
+      const stacked = cards.length === 3 && cards.every((r, i) => i === 0 || r.top >= cards[i - 1].bottom - 2);
+      const hit = saveRect ? document.elementFromPoint(saveRect.left + saveRect.width / 2, saveRect.top + saveRect.height / 2) : null;
+      const inputs = [...(board?.querySelectorAll('.rsum-input,.rsum-select') || [])].filter((e) => e.offsetParent !== null);
+      const minInputH = inputs.length ? Math.min(...inputs.map((e) => e.getBoundingClientRect().height)) : 0;
+      const maxInputFont = inputs.length ? Math.max(...inputs.map((e) => parseFloat(getComputedStyle(e).fontSize) || 0)) : 0;
+      return {
+        overflowX: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+          stage ? stage.scrollWidth - stage.clientWidth : 0),
+        rootVertical: !!root?.classList.contains('vt-shell--vertical'),
+        topInteractive: top ? top.querySelectorAll('button,input,select,textarea,a').length : -1,
+        minBtn,
+        minInputH,
+        maxInputFont,
+        saveH: saveRect?.height || 0,
+        docH: docRect?.height || 0,
+        saveVisible: !!saveRect && saveRect.width > 0 && saveRect.height > 0 && saveRect.bottom <= window.innerHeight + 1,
+        saveHitInside: !!hit && (hit === saveBtn || !!hit.closest?.('[data-test="rsum-save-btn"]')),
+        controlsInViewport: !!controlsRect && controlsRect.bottom <= window.innerHeight + 1,
+        stacked,
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'a6-refraction-summary-390.png') });
+    check('A6 E2E #7 & #9: đổi bệnh nhân reset sạch 100%; 390×844 overflowX ≤ 2, nút ≥ 44px, ô nhập ≥ 44px/16px, 3 thẻ xếp dọc, không che nút Lưu',
+      a6Reset.equalEmpty && a6Reset.saved === false && a6Reset.textEmpty &&
+      a6Reset.farType === 'not_done' && a6Reset.domEye === 'not_done' &&
+      a6Reset.hudOd === '—' && a6Reset.hudCover === 'Chưa đo' &&
+      a6Reset.notationFar === 'Chưa đo' && a6Reset.dominantPreview === 'Chưa đo' &&
+      a6Mobile.rootVertical && a6Mobile.overflowX <= 2 && a6Mobile.topInteractive === 0 &&
+      a6Mobile.minBtn >= 44 && a6Mobile.minInputH >= 44 && a6Mobile.maxInputFont >= 16 &&
+      a6Mobile.saveH >= 44 && a6Mobile.docH >= 44 && a6Mobile.saveVisible &&
+      a6Mobile.saveHitInside && a6Mobile.controlsInViewport && a6Mobile.stacked,
+      `reset=${JSON.stringify(a6Reset)}, mobile=${JSON.stringify(a6Mobile)}`);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(200);
 
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.evaluate(() => {

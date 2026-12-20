@@ -68,7 +68,8 @@
         'Preferential_Looking_Heidi',
         'Preferential Looking Heidi',
         'Maddox Grid',
-        'Crosstalk 3D'
+        'Crosstalk 3D',
+        'Tóm tắt Khúc xạ & Hai mắt'
     ];
 
     // Manual Entry Modal elements reference
@@ -505,6 +506,7 @@
                         <button type="button" class="exam-btn print-btn vt-btn vt-btn--primary" id="print-report-btn">In Hồ Sơ</button>
                         <button type="button" class="exam-btn export-pdf-btn vt-btn vt-btn--secondary" id="btn-export-pdf">Xuất PDF</button>
                         <button type="button" class="exam-btn view-btn vt-btn vt-btn--secondary" id="view-results-btn">Chỉ xem kết quả</button>
+                        <button type="button" class="exam-btn rsum-shortcut-btn vt-btn vt-btn--secondary" id="end-exam-rsum-btn" data-test="end-exam-rsum-btn" title="Mở biểu mẫu Tóm tắt Khúc xạ & Hai mắt (EMR)">📝 Tóm tắt Khúc xạ</button>
                         <button type="button" class="exam-btn cancel-btn vt-btn vt-btn--ghost">Hủy</button>
                     </div>
                 </div>
@@ -518,6 +520,7 @@
         const printBtn = endExamModal.querySelector('#print-report-btn');
         const exportPdfBtn = endExamModal.querySelector('#btn-export-pdf');
         const viewBtn = endExamModal.querySelector('#view-results-btn');
+        const rsumBtn = endExamModal.querySelector('#end-exam-rsum-btn');
 
         closeBtn.addEventListener('click', () => hideModal(endExamModal));
         cancelBtn.addEventListener('click', () => hideModal(endExamModal));
@@ -536,6 +539,14 @@
             hideModal(endExamModal);
             showReportModal();
         });
+
+        if (rsumBtn) {
+            rsumBtn.addEventListener('click', function() {
+                hideModal(endExamModal);
+                const menuItem = document.querySelector('.menu-item[data-test="emr-refraction-summary"]');
+                if (menuItem && typeof menuItem.click === 'function') menuItem.click();
+            });
+        }
 
         // Close on backdrop click
         endExamModal.addEventListener('click', function(e) {
