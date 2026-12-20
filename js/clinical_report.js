@@ -203,6 +203,38 @@
         const examResults = (Array.isArray(exam.results) ? exam.results : []).filter(_inCurrentSession);
         const reportTherapyRecords = (Array.isArray(exam.therapy_records) ? exam.therapy_records : []).filter(_inCurrentSession);
 
+        // A6 — Tách bản ghi Tóm tắt Khúc xạ & Hai mắt khỏi bảng test lẻ:
+        // chỉ dựng 1 khối .emr-rsum-card từ bản ghi mới nhất trong phiên.
+        const _isRefractionSummary = (r) => {
+            if (!r || typeof r !== 'object') return false;
+            const id = String(r.testId || r.test_id || '').trim();
+            const type = String(r.test_type || '').trim();
+            return id === 'emr-refraction-summary' || type === 'Tóm tắt Khúc xạ & Hai mắt';
+        };
+        const refractionResults = examResults.filter(_isRefractionSummary);
+        const reportResults = examResults.filter((r) => !_isRefractionSummary(r));
+        let rsumCardHtml = '';
+        if (refractionResults.length > 0 && window.EmrRefractionModel &&
+            typeof window.EmrRefractionModel.buildReportSummaryHTML === 'function') {
+            let latest = refractionResults[0];
+            let latestTs = _tsMs(latest.timestamp);
+            if (isNaN(latestTs)) latestTs = -Infinity;
+            for (let i = 1; i < refractionResults.length; i++) {
+                let ts = _tsMs(refractionResults[i].timestamp);
+                if (isNaN(ts)) ts = -Infinity;
+                if (ts >= latestTs) {
+                    latest = refractionResults[i];
+                    latestTs = ts;
+                }
+            }
+            try {
+                rsumCardHtml = window.EmrRefractionModel.buildReportSummaryHTML(latest, !!isPrintMode) || '';
+            } catch (e) {
+                rsumCardHtml = '';
+            }
+        }
+        if (rsumCardHtml) html += rsumCardHtml;
+
         // [P#4] Sắp xếp kết quả theo thứ tự lâm sàng chuẩn để Báo cáo EMR liền mạch:
         // 1) Thị lực Nhìn Xa → 2) Nhìn Gần → 3) Tương phản → 4) Hình nổi → 5) còn lại
         const CLINICAL_ORDER = {
@@ -214,10 +246,10 @@
             'HRR Color Vision (Screening)': 5,
         };
         const _clinicalRank = (r) => (r && CLINICAL_ORDER[r.test_type] != null) ? CLINICAL_ORDER[r.test_type] : 5;
-        const orderedResults = examResults.slice().sort((a, b) => _clinicalRank(a) - _clinicalRank(b));
+        const orderedResults = reportResults.slice().sort((a, b) => _clinicalRank(a) - _clinicalRank(b));
 
         if (orderedResults.length === 0) {
-            html += '<p>Chưa có kết quả bài test nào.</p>';
+            if (!rsumCardHtml) html += '<p>Chưa có kết quả bài test nào.</p>';
         } else {
             if (isPrintMode) {
                 html += `

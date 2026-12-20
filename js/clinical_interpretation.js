@@ -70,6 +70,15 @@
         };
         const moduleId = String(result.testId || result.test_id || '').toLowerCase();
 
+        // A6 — Tóm tắt Khúc xạ & Hai mắt (EMR): ủy quyền cho lõi dùng chung.
+        if (/emr-refraction-summary/.test(moduleId) || /tóm tắt khúc xạ/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.EmrRefractionModel : null;
+            if (model && typeof model.interpretRefractionSummary === 'function') {
+                return model.interpretRefractionSummary(result);
+            }
+            return '—';
+        }
+
         // Nhi khoa — Định thị động (CSM): module gửi testId + clinical_metrics.
         if (/dynamic[\s_-]?fixation|định thị nhi/.test(type) || /dynamic-fixation/.test(moduleId)) {
             const readGrade = (needle) => {

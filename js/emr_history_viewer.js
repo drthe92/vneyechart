@@ -75,18 +75,23 @@
 
                     if (typeof metrics === 'object' && Object.keys(metrics).length > 0) {
                         var metricEntries = Object.entries(metrics);
-                        var metricsStr = '';
+                        var metricParts = [];
                         var m;
                         for (m = 0; m < metricEntries.length; m++) {
-                            if (m > 0) metricsStr += ', ';
+                            var metricKey = metricEntries[m][0];
                             var metricValue = metricEntries[m][1];
+                            // Bỏ qua giá trị object/array lồng (payload cấu trúc) — tránh "[object Object]".
+                            if (metricValue !== null && typeof metricValue === 'object') continue;
                             // Blur = null (Không có Nhòe) hiển thị X thay vì "null".
-                            if (metricValue === null && /blur/i.test(String(metricEntries[m][0]))) {
+                            if (metricValue === null && /blur/i.test(String(metricKey))) {
                                 metricValue = 'X';
                             }
-                            metricsStr += metricEntries[m][0] + ': ' + metricValue;
+                            metricParts.push(metricKey + ': ' + metricValue);
                         }
-                        resultParts.push('[' + testName + '] ' + metricsStr);
+                        var metricsStr = metricParts.join(', ');
+                        resultParts.push(metricsStr
+                            ? '[' + testName + '] ' + metricsStr
+                            : '[' + testName + ']');
                     } else if (typeof metrics === 'string' && metrics !== 'N/A') {
                         resultParts.push('[' + testName + '] ' + metrics);
                     } else {

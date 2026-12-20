@@ -244,7 +244,8 @@
         'Neuro OKN (Rung giật nhãn cầu quang động)': { test_id: 'neuro-okn', label: 'OKN' },
         'Duochrome (Red-Green)': { test_id: 'neuro-duochrome', label: 'Duochrome' },
         'Schober_Heterophoria': { test_id: 'schober-heterophoria', label: 'Schober' },
-        'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' }
+        'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' },
+        'Tóm tắt Khúc xạ & Hai mắt': { test_id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ & Hai mắt' }
     };
 
     /** Module chỉ gửi `testId` (không có test_type) → vẫn phải đồng bộ. */
@@ -338,7 +339,20 @@
                 out['Định thị ' + k] = r.grades[k] ? 'PASS' : 'FAIL';
             });
         }
-        return _sanitizeNumericMetrics(out);
+        // A6: bảo toàn nguyên payload cấu trúc (schemaVersion 1) — không cho
+        // _sanitizeNumericMetrics ép chuỗi số trong ghi chú/VA hay đổi enum.
+        const rsumPayload = (r && r.refraction_summary_payload && typeof r.refraction_summary_payload === 'object')
+            ? r.refraction_summary_payload
+            : null;
+        const sanitized = _sanitizeNumericMetrics(out);
+        if (rsumPayload) {
+            try {
+                sanitized.refraction_summary_payload = JSON.parse(JSON.stringify(rsumPayload));
+            } catch (e) {
+                sanitized.refraction_summary_payload = rsumPayload;
+            }
+        }
+        return sanitized;
     }
 
     /**
