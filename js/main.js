@@ -302,6 +302,7 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'near-vision-logmar': 'NEAR',
   'near-vision-lea': 'NEAR',
   'near-vision-npoint': 'NEAR',
+  'near-fcc-grid': 'NEAR',
   'near-vision-auto-near-va': 'NEAR',
   'neuro-okn': 'NEAR',
   'binocular-auto-stereo-random-dot': 'NEAR',
@@ -342,6 +343,7 @@ const TEST_DISTANCE_M = Object.freeze({
   'retina-pelli-robson': 1,
   'retina-amsler': 0.33,
   'accommodation': 0.4,
+  'near-fcc-grid': 0.4,
   'retina-ishihara': 0.75,
 });
 
@@ -378,6 +380,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'near-vision-logmar',
   'near-vision-lea',
   'near-vision-npoint',
+  'near-fcc-grid',
   'near-vision-auto-near-va',
   'retina-auto-contrast-e',
   'neuro-duochrome',

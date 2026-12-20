@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-7a0cd23e';
+self.APP_CACHE = 'vision-emr-app-a3379b89';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -52,6 +52,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/m12_pursuit.html',
   '/docs/m13_convergence.html',
   '/docs/maddox_grid.html',
+  '/docs/near_fcc_grid.html',
   '/docs/near_npoint.html',
   '/docs/near_va_logmar.html',
   '/docs/okn_clinical_guide.html',
@@ -122,6 +123,7 @@ self.PRECACHE_APP_SHELL = [
   '/modules/dynamic_fixation.js',
   '/modules/dynamic_vergence.js',
   '/modules/etdrs_chart.js',
+  '/modules/fcc_near_grid.js',
   '/modules/gabor_perceptual_learning_game.js',
   '/modules/hiding_heidi.js',
   '/modules/ishihara_plates.js',

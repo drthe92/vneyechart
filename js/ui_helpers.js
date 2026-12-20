@@ -387,6 +387,7 @@ export const VT_DOCS_HREF = {
   // Nhóm 2 — Thị lực nhìn gần
   nearVaLogmar: '/docs/near_va_logmar.html',
   nearNpoint: '/docs/near_npoint.html',
+  fccNearGrid: '/docs/near_fcc_grid.html',
   // Nhóm 3 — Khúc xạ, điều tiết & hai mắt
   astigmatism: '/docs/astigmatism_dial.html',
   jcc: '/docs/jcc_simulation.html',
@@ -427,6 +428,7 @@ const VT_TEST_DOCS_MAP = {
   'far-vision-unified': VT_DOCS_HREF.farVaUnified,
   'near-vision-logmar': VT_DOCS_HREF.nearVaLogmar,
   'near-vision-npoint': VT_DOCS_HREF.nearNpoint,
+  'near-fcc-grid': VT_DOCS_HREF.fccNearGrid,
   'astigmatism': VT_DOCS_HREF.astigmatism,
   'jcc-simulation': VT_DOCS_HREF.jcc,
   'accommodation': VT_DOCS_HREF.accommodation,

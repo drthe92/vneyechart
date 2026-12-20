@@ -6114,6 +6114,241 @@
 }
 
 /* ============================================================
+   A1.3 — FCC Grid gần 40 cm (Khuôn A dọc)
+   HUD trên 1 hàng chỉ đọc → Stage trắng/dịu sáng → HUD dưới 2 dòng.
+   Chỉ token --vt-*; mọi nút chạm ≥ 44×44 px; không z-index cứng.
+   ============================================================ */
+.fcc-shell {
+  overflow: hidden;
+}
+
+.fcc-hud.vt-hud--top {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  gap: 4px 10px;
+  padding: 6px 12px;
+}
+
+.fcc-hud .vt-hud__title {
+  font-size: 0.9rem;
+  flex: 0 0 auto;
+}
+
+.fcc-hud .vt-hud__chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.fcc-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: #ffffff;
+  overflow: auto;
+}
+
+.fcc-stage[data-background="dim"] {
+  background: #d9d9d9;
+}
+
+.fcc-grid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.fcc-grid-svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.fcc-calib-warning {
+  margin: 0;
+  max-width: 520px;
+  padding: 4px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fcc-shell [hidden] {
+  display: none !important;
+}
+
+.fcc-controls.vt-hud-bottom {
+  gap: 4px;
+  padding: 6px 12px 8px;
+}
+
+.fcc-actions.vt-hud-bottom__actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.fcc-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.fcc-row .vt-segmented {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fcc-shell button,
+.fcc-shell .vt-btn,
+.fcc-shell .vt-segmented > button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.fcc-seg > button {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+.fcc-inline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.fcc-inline-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--vt-text-soft, #475569);
+}
+
+.fcc-icon-btn {
+  min-width: 44px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+
+.fcc-value {
+  min-width: 64px;
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fcc-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.fcc-spacer {
+  flex: 1 1 4px;
+}
+
+.fcc-save-btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.fcc-status {
+  margin: 0;
+  min-height: 1.1em;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--vt-text-muted, #64748b);
+  text-align: center;
+}
+
+.fcc-status[data-tone="warning"] {
+  padding: 5px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .fcc-hud.vt-hud--top {
+    padding: 6px 8px;
+    gap: 4px 8px;
+  }
+
+  .fcc-hud .vt-hud__title {
+    font-size: 0.82rem;
+  }
+
+  .fcc-seg > button {
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .fcc-stage {
+    padding: 8px;
+  }
+
+  .fcc-controls.vt-hud-bottom {
+    padding: 5px 6px 6px;
+  }
+
+  .fcc-row {
+    gap: 3px 4px;
+  }
+
+  .fcc-seg > button,
+  .fcc-icon-btn {
+    padding: 5px 7px;
+    font-size: 0.72rem;
+  }
+
+  .fcc-value {
+    min-width: 54px;
+    font-size: 0.78rem;
+  }
+
+  .fcc-hint {
+    font-size: 0.68rem;
+  }
+
+  .fcc-save-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+}
+
+/* ============================================================
    Pre-B9 B1 — HUD CHUẨN DÙNG CHUNG
    - .vt-hud--top: thông tin 1 hàng ngang, màu nhạt, 0 control.
    - .vt-hud-bottom: thao tác 1–2 dòng + hướng dẫn tối thiểu + link docs.
