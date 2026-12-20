@@ -3026,7 +3026,7 @@ function readSwExpectations() {
     await page.waitForTimeout(600);
 
     // ================================================================
-    // REMOTE v3 (Đợt 5) — Kiosk cố định, dual-transport, 27/27, M1
+    // REMOTE v3 (Đợt 5) — Kiosk cố định, dual-transport, 29/29, M1
     // ================================================================
     await page.evaluate(() => {
       window.__currentExam = {
@@ -3281,11 +3281,11 @@ function readSwExpectations() {
       phoneAfterReload.hash === `#kiosk=${kioskId}`,
       `status="${phoneAfterReload.status}", locked=${phoneAfterReload.locked}, hash=${phoneAfterReload.hash}, channelOk=${phoneAfterReload.channelId === initialChannelId}`);
 
-    // Picker 27 bài (6 nhóm + Tất cả) trên 390×844.
+    // Picker 29 bài (6 nhóm + Tất cả) trên 390×844.
     await remote.click('#remote-picker-btn');
-    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 27 bài',
+    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 29 bài',
       () => document.getElementById('remote-picker-overlay')?.hidden === false &&
-        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 27, null, 5000);
+        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 29, null, 5000);
     const pickerInfo = await remote.evaluate(async () => {
       const ids = Array.from(document.querySelectorAll('#remote-picker-list [data-test-id]'))
         .map((b) => b.dataset.testId);
@@ -3304,8 +3304,8 @@ function readSwExpectations() {
       };
     });
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-picker-390.png') });
-    check('Remote v3 Picker 390×844: đủ 27/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
-      pickerInfo.ids.length === 27 &&
+    check('Remote v3 Picker 390×844: đủ 29/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
+      pickerInfo.ids.length === 29 &&
       JSON.stringify(pickerInfo.ids) === JSON.stringify(pickerInfo.catalog) &&
       ['all', 'far', 'near', 'binocular', 'neuro', 'pediatric', 'auto'].every((g) => pickerInfo.tabs.includes(g)) &&
       pickerInfo.activeId === 'far-vision-etdrs' &&
@@ -3335,7 +3335,7 @@ function readSwExpectations() {
       selectHostDialog === 0,
       `auto=${autoTabCount}, isVa=${pickerSelect.isVa}, label="${pickerSelect.label}", testId=${pickerSelect.testId}, dialog=${selectHostDialog}`);
 
-    // Vòng lặp đủ 27/27 bài Khám trên Host + Remote 390×844.
+    // Vòng lặp đủ 29/29 bài Khám trên Host + Remote 390×844.
     const catalogIds = await page.evaluate(async () => (await import('/js/remote_catalog.js')).REMOTE_TEST_IDS.slice());
     const loopFailures = [];
     const loopResults = [];
@@ -3344,7 +3344,7 @@ function readSwExpectations() {
       const hostOk = await waitForUi(page, `SELECT_TEST ${id}: Host mở bài + mirror`,
         (tid) => window.__state.currentTest === tid &&
           window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
-      const phoneOk = await waitPhoneMirror(remote, `Remote 27/27: ${id} nhận mirror + view hợp lệ`,
+      const phoneOk = await waitPhoneMirror(remote, `Remote 29/29: ${id} nhận mirror + view hợp lệ`,
         (tid) => {
           const c = window.__remoteClient;
           const m = c && c.mirror;
@@ -3400,13 +3400,13 @@ function readSwExpectations() {
           `over=${info.overflowX} minBtn=${info.minButton?.toFixed(1)} bytes=${info.bytes} phi=${info.phi}`);
       }
     }
-    check('Remote v3 27/27 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
-      loopFailures.length === 0 && loopResults.length === 27 &&
-      new Set(loopResults.map((r) => r.id)).size === 27,
-      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `27/27 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
+    check('Remote v3 29/29 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
+      loopFailures.length === 0 && loopResults.length === 29 &&
+      new Set(loopResults.map((r) => r.id)).size === 29,
+      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `29/29 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
     const loopViews = loopResults.reduce((acc, r) => { acc[r.info.view] = (acc[r.info.view] || 0) + 1; return acc; }, {});
-    check('Remote v3 27/27 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
-      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 23,
+    check('Remote v3 29/29 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
+      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 25,
       JSON.stringify(loopViews));
 
     // Thực thi ít nhất 1 lệnh thật cho mỗi nhóm bài (6 nhóm).
@@ -4471,11 +4471,10 @@ function readSwExpectations() {
       };
     });
     // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
-    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 27 sau khi gộp Stereo
-    // (SPEC-STEREO-MERGE: bỏ mục manual, giữ alias testId 'binocular-stereo');
-    // nhóm thủ công Xa/Gần còn 3 + 2 = 5 mục.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 5 mục Xa/Gần thủ công, 27 menu, alias cũ hoạt động',
-      vaMenu.count === 27 && vaMenu.vaItems.length === 5 && vaMenu.aliasesOk &&
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 29 sau khi thêm FCC gần
+    // 40 cm + Cân bằng cầu hai mắt (A1.6); nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 29 menu, alias cũ hoạt động',
+      vaMenu.count === 29 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -11112,8 +11111,9 @@ function readSwExpectations() {
         overrides: window.__TEST_DISTANCE_M || {},
       };
     });
-    check('Wave 4.5 distance: đủ 27/27 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
-      w45Dist.menuCount === 27 && w45Dist.missing.length === 0 &&
+    check('Wave 4.5 distance: đủ 29/29 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
+      w45Dist.menuCount === 29 && w45Dist.missing.length === 0 &&
+      w45Dist.overrides['near-fcc-grid'] === 0.4 &&
       w45Dist.overrides['retina-pelli-robson'] === 1 &&
       w45Dist.overrides['retina-amsler'] === 0.33 &&
       w45Dist.overrides['accommodation'] === 0.4 &&
@@ -11284,6 +11284,426 @@ function readSwExpectations() {
       `caps=${jccW45Saved.count}, eyes=${jccW45Saved.odEye}/${jccW45Saved.osEye}, ` +
       `metrics=${jccW45Saved.odMetric}/${jccW45Saved.osMetric}, type=${jccW45Saved.testType}, ` +
       `state=${jccW45Saved.midState}/${jccW45Saved.saveState}`);
+
+    // ================================================================
+    // A1.6 — Kích hoạt đồng bộ 29 bài: E2E Mirror Mode, JCC mục tiêu thật,
+    // FCC gần 40 cm, Cân bằng cầu hai mắt (Remote thật) + 390×844.
+    // ================================================================
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.evaluate(() => {
+      window.__currentExam = window.__currentExam || {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [],
+      };
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+      window.__displayManager?.setMirrorMode(false);
+      window.__a16Caps = [];
+      if (!window.__a16Listener) {
+        window.__a16Listener = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          const d = e.detail || {};
+          if (['jcc-simulation', 'near-fcc-grid', 'binocular-balance'].includes(d.testId)) {
+            window.__a16Caps.push(JSON.parse(JSON.stringify(d)));
+          }
+        });
+      }
+    });
+
+    // --- Mirror Mode: phím M, lật stage bài Xa, không lật HUD, tự nghỉ ở FCC/Maddox ---
+    await openTest('far-vision-etdrs');
+    await page.evaluate(() => document.activeElement?.blur?.());
+    await page.keyboard.press('m');
+    await waitForUi(page, 'A1 Mirror: phím M bật gương + gắn data-mirror-applied=true trên ETDRS',
+      () => window.__displayManager?.isMirrorEnabled?.() === true &&
+        document.getElementById('workspace-diagnostic')?.dataset.mirrorApplied === 'true', null, 4000);
+    const a16MirrorOn = await page.evaluate(() => {
+      const ws = document.getElementById('workspace-diagnostic');
+      const badge = document.getElementById('mirror-mode-indicator');
+      const topHud = document.querySelector('#display-board .vt-hud--top');
+      const stage = document.querySelector('#display-board .etdrs-stage');
+      return {
+        enabled: window.__displayManager?.isMirrorEnabled?.() === true,
+        applied: ws?.dataset.mirrorApplied || null,
+        badgeVisible: !!badge && badge.style.display !== 'none' && badge.getBoundingClientRect().width > 0,
+        badgeText: (badge?.textContent || '').trim(),
+        badgeZ: badge ? getComputedStyle(badge).zIndex : '',
+        topHudTransform: topHud ? getComputedStyle(topHud).transform : 'missing',
+        stageTransform: stage ? getComputedStyle(stage).transform : 'missing',
+        topInteractive: topHud ? topHud.querySelectorAll('button,input,select,textarea,a').length : -1,
+      };
+    });
+    check('A1.6 Mirror Mode: phím M bật gương → badge "🪞 Gương: BẬT (M)", lật stage ETDRS (scaleX(-1)) nhưng HUD đứng yên',
+      a16MirrorOn.enabled && a16MirrorOn.applied === 'true' &&
+      a16MirrorOn.badgeVisible && /Gương:\s*BẬT/.test(a16MirrorOn.badgeText) &&
+      a16MirrorOn.topHudTransform === 'none' &&
+      /matrix\(-1,\s*0,\s*0,\s*1/.test(a16MirrorOn.stageTransform) &&
+      a16MirrorOn.topInteractive === 0,
+      `enabled=${a16MirrorOn.enabled}, applied=${a16MirrorOn.applied}, badge="${a16MirrorOn.badgeText}", ` +
+      `hudT=${a16MirrorOn.topHudTransform}, stageT=${a16MirrorOn.stageTransform}, topCtl=${a16MirrorOn.topInteractive}`);
+
+    await openTest('near-fcc-grid');
+    await page.waitForTimeout(200);
+    const a16MirrorFcc = await page.evaluate(() => {
+      const ws = document.getElementById('workspace-diagnostic');
+      const badge = document.getElementById('mirror-mode-indicator');
+      const stage = document.querySelector('#display-board .fcc-stage');
+      return {
+        applied: ws?.dataset.mirrorApplied || null,
+        badgeText: (badge?.textContent || '').trim(),
+        badgeEligible: badge?.dataset.mirrorEligible || '',
+        stageTransform: stage ? getComputedStyle(stage).transform : 'missing',
+      };
+    });
+    check('A1.6 Mirror Mode: chuyển sang FCC 40 cm → tự tạm nghỉ, không lật stage, badge "Tạm nghỉ"',
+      a16MirrorFcc.applied === 'false' && a16MirrorFcc.stageTransform === 'none' &&
+      a16MirrorFcc.badgeEligible === 'false' && /Tạm nghỉ/.test(a16MirrorFcc.badgeText),
+      `applied=${a16MirrorFcc.applied}, transform=${a16MirrorFcc.stageTransform}, badge="${a16MirrorFcc.badgeText}"`);
+
+    await openTest('maddox-grid');
+    await page.waitForTimeout(250);
+    const a16MirrorMaddox = await page.evaluate(() => {
+      const ws = document.getElementById('workspace-diagnostic');
+      const badge = document.getElementById('mirror-mode-indicator');
+      const stage = document.querySelector('#display-board .maddox-grid-stage, #display-board svg, #display-board canvas');
+      return {
+        applied: ws?.dataset.mirrorApplied || null,
+        badgeText: (badge?.textContent || '').trim(),
+        stageTransform: stage ? getComputedStyle(stage).transform : 'none',
+      };
+    });
+    await page.evaluate(() => document.activeElement?.blur?.());
+    await page.keyboard.press('m');
+    await waitForUi(page, 'A1 Mirror: phím M tắt gương + gỡ badge',
+      () => window.__displayManager?.isMirrorEnabled?.() === false &&
+        document.getElementById('workspace-diagnostic')?.dataset.mirrorApplied === 'false', null, 4000);
+    const a16MirrorOff = await page.evaluate(() => ({
+      enabled: window.__displayManager?.isMirrorEnabled?.() === true,
+      applied: document.getElementById('workspace-diagnostic')?.dataset.mirrorApplied || null,
+      badgeHidden: !document.getElementById('mirror-mode-indicator') ||
+        getComputedStyle(document.getElementById('mirror-mode-indicator')).display === 'none',
+    }));
+    check('A1.6 Mirror Mode: Maddox Grid bị loại trừ cứng (không lật) + phím M tắt gương, gỡ badge',
+      a16MirrorMaddox.applied === 'false' && a16MirrorMaddox.stageTransform === 'none' &&
+      /Tạm nghỉ/.test(a16MirrorMaddox.badgeText) &&
+      !a16MirrorOff.enabled && a16MirrorOff.applied === 'false' && a16MirrorOff.badgeHidden,
+      `maddox=${a16MirrorMaddox.applied}/${a16MirrorMaddox.stageTransform}/"${a16MirrorMaddox.badgeText}", off=${a16MirrorOff.enabled}/${a16MirrorOff.applied}/hidden=${a16MirrorOff.badgeHidden}`);
+
+    // --- JCC mục tiêu thật: đổi Dot Cluster/Honeycomb + lưu bằng phím S toàn cục ---
+    await openTest('jcc-simulation');
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__a16Caps = [];
+      document.querySelector('[data-test="jcc-target-honeycomb"]')?.click();
+      document.querySelector('[data-test="jcc-step-power"]')?.click();
+      document.querySelector('[data-test="jcc-cyl-minus"]')?.click();
+      document.querySelector('[data-test="jcc-cyl-minus"]')?.click();
+      document.activeElement?.blur?.();
+    });
+    const a16JccTarget = await page.evaluate(() => ({
+      honeycomb: !!document.querySelector('#jcc-target .jcc-svg--honeycomb'),
+      dots: !!document.querySelector('#jcc-target .jcc-svg--dots'),
+      mode: window.__getTestModule('jcc-simulation')?._mode,
+      step: window.__getTestModule('jcc-simulation')?._step,
+      cyl: Number(window.__getTestModule('jcc-simulation')?._cylPower),
+    }));
+    await page.keyboard.press('s');
+    await waitForUi(page, 'A1 JCC: phím S lưu đúng 1 bản ghi EMR mục tiêu Tổ ong',
+      () => window.__getTestModule('jcc-simulation')?._saved === true &&
+        (window.__a16Caps || []).filter((c) => c.testId === 'jcc-simulation').length === 1, null, 4000);
+    const a16JccSaved = await page.evaluate(() => {
+      const cap = (window.__a16Caps || []).filter((c) => c.testId === 'jcc-simulation').slice(-1)[0] || null;
+      return {
+        saved: window.__getTestModule('jcc-simulation')?._saved,
+        saveState: document.getElementById('jcc-save-btn')?.dataset.saveState || '',
+        count: (window.__a16Caps || []).filter((c) => c.testId === 'jcc-simulation').length,
+        target: cap?.clinical_metrics?.['Mục tiêu'] || '',
+        level: cap?.clinical_metrics?.['Cỡ thị tiêu'] || '',
+        mode: cap?.clinical_metrics?.['Chế độ'] || '',
+        seNote: cap?.clinical_metrics?.['Nhắc bù cầu SE'] || '',
+        cyl: cap?.clinical_metrics?.['Công suất trụ cuối (DC)'] || '',
+      };
+    });
+    check('A1.6 JCC mục tiêu thật: đổi Honeycomb + phím S lưu đúng 1 EMR (có nhắc bù cầu SE), nút "Đã lưu ✓"',
+      a16JccTarget.honeycomb && !a16JccTarget.dots && a16JccTarget.mode === 'real' &&
+      a16JccSaved.saved && a16JccSaved.saveState === 'saved' && a16JccSaved.count === 1 &&
+      /Tổ ong/.test(a16JccSaved.target) && /20\/\d+/.test(a16JccSaved.level) &&
+      /Mục tiêu JCC thật/.test(a16JccSaved.mode) && /bù.*DS/i.test(a16JccSaved.seNote) &&
+      /D$/.test(a16JccSaved.cyl),
+      `target=${a16JccTarget.honeycomb}/${a16JccTarget.dots}, step=${a16JccTarget.step}, cyl=${a16JccTarget.cyl}, ` +
+      `saved=${a16JccSaved.saved}/${a16JccSaved.saveState}/${a16JccSaved.count}, payload=${a16JccSaved.target}/"${a16JccSaved.seNote}"/${a16JccSaved.cyl}`);
+
+    // --- FCC gần 40 cm: khóa 0.4 m không đè preset gần, không fake-save, lưu thật ---
+    await openTest('far-vision-etdrs');
+    const a16DistBefore = await page.evaluate(() => ({
+      far: Number(window.__calibrator.distanceM),
+      near: Number(window.__calibrator.distanceNearM),
+    }));
+    await openTest('near-fcc-grid');
+    await page.waitForTimeout(250);
+    const a16FccOpen = await page.evaluate(() => {
+      const mod = window.__getTestModule('near-fcc-grid');
+      const rects = [...document.querySelectorAll('#fcc-grid svg rect[data-orientation]')];
+      const hFirst = rects.find((r) => r.dataset.orientation === 'h');
+      const vFirst = rects.find((r) => r.dataset.orientation === 'v');
+      const topHud = document.querySelector('#display-board .vt-hud--top');
+      return {
+        active: Number(window.__calibrator.distanceM),
+        near: Number(window.__calibrator.distanceNearM),
+        chip: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        vertical: !!document.getElementById('fcc-root')?.classList.contains('vt-shell--vertical'),
+        stageBg: getComputedStyle(document.getElementById('fcc-stage')).backgroundColor,
+        rectCount: rects.length,
+        hThick: hFirst ? Number(hFirst.getAttribute('height')) : NaN,
+        vThick: vFirst ? Number(vFirst.getAttribute('width')) : NaN,
+        crispAll: rects.length > 0 && rects.every((r) => r.getAttribute('shape-rendering') === 'crispEdges'),
+        topInteractive: topHud ? topHud.querySelectorAll('button,input,select,textarea,a').length : -1,
+        gridType: mod?._gridType,
+      };
+    });
+    check('A1.6 FCC 40 cm: khóa 0.4 m + chip 0.4 m, không đổi preset gần, lưới 5×5 crisp/thickness ngang=dọc',
+      Math.abs(a16DistBefore.far - 4) < 1e-6 &&
+      Math.abs(a16FccOpen.active - 0.4) < 1e-6 &&
+      Math.abs(a16FccOpen.near - a16DistBefore.near) < 1e-6 &&
+      /0\.4\s*m/.test(a16FccOpen.chip) && a16FccOpen.vertical &&
+      a16FccOpen.stageBg === 'rgb(255, 255, 255)' &&
+      a16FccOpen.rectCount === 10 && a16FccOpen.crispAll &&
+      a16FccOpen.hThick === a16FccOpen.vThick && a16FccOpen.hThick > 0 &&
+      a16FccOpen.topInteractive === 0 && a16FccOpen.gridType === '5x5',
+      `dist ${a16DistBefore.far}→${a16FccOpen.active} (near ${a16DistBefore.near}→${a16FccOpen.near}), chip="${a16FccOpen.chip}", ` +
+      `rect=${a16FccOpen.rectCount}, thick=${a16FccOpen.hThick}/${a16FccOpen.vThick}, crisp=${a16FccOpen.crispAll}, bg=${a16FccOpen.stageBg}`);
+
+    await page.evaluate(() => {
+      document.querySelector('[data-test="fcc-grid-3x3"]')?.click();
+      document.querySelector('[data-test="fcc-bg-dim"]')?.click();
+    });
+    const a16Fcc3 = await page.evaluate(() => ({
+      gridType: window.__getTestModule('near-fcc-grid')?._gridType,
+      bg: window.__getTestModule('near-fcc-grid')?._background,
+      stageBg: getComputedStyle(document.getElementById('fcc-stage')).backgroundColor,
+      rectCount: document.querySelectorAll('#fcc-grid svg rect[data-orientation]').length,
+    }));
+    // Chưa mở phiên → bấm Lưu không được fake-save, số đo còn nguyên.
+    const a16FccBlocked = await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__a16Caps = [];
+      const mod = window.__getTestModule('near-fcc-grid');
+      mod._setResponse('horizontal');
+      mod._setPower(1.25);
+      document.getElementById('fcc-save-btn')?.click();
+      return {
+        caps: (window.__a16Caps || []).filter((c) => c.testId === 'near-fcc-grid').length,
+        saved: mod._saved,
+        saveState: document.getElementById('fcc-save-btn')?.dataset.saveState || '',
+        bannerVisible: document.getElementById('fcc-no-session')?.hidden === false,
+        status: document.getElementById('fcc-status')?.textContent || '',
+        response: mod._response,
+        power: Number(mod._powerD),
+      };
+    });
+    check('A1.6 FCC 40 cm: đổi 3×3 + nền dịu sáng; chưa mở phiên → không fake-save, giữ nguyên số đo + cảnh báo',
+      a16Fcc3.gridType === '3x3' && a16Fcc3.bg === 'dim' &&
+      a16Fcc3.stageBg === 'rgb(217, 217, 217)' && a16Fcc3.rectCount === 6 &&
+      a16FccBlocked.caps === 0 && a16FccBlocked.saved === false &&
+      a16FccBlocked.saveState === 'blocked' && a16FccBlocked.bannerVisible &&
+      /Chưa mở phiên khám/.test(a16FccBlocked.status) &&
+      a16FccBlocked.response === 'horizontal' && Math.abs(a16FccBlocked.power - 1.25) < 1e-9,
+      `grid=${a16Fcc3.gridType}/${a16Fcc3.bg}/${a16Fcc3.stageBg}/rect=${a16Fcc3.rectCount}, ` +
+      `blocked caps=${a16FccBlocked.caps} saved=${a16FccBlocked.saved}/${a16FccBlocked.saveState}, ` +
+      `state=${a16FccBlocked.response}/${a16FccBlocked.power}, status="${a16FccBlocked.status.slice(0, 60)}"`);
+
+    await page.evaluate(() => {
+      window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+      window.__a16Caps = [];
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    await waitForUi(page, 'A1 FCC: phím S lưu thật 1 bản ghi EMR FCC 40 cm',
+      () => window.__getTestModule('near-fcc-grid')?._saved === true &&
+        (window.__a16Caps || []).filter((c) => c.testId === 'near-fcc-grid').length === 1, null, 4000);
+    const a16FccPayload = await page.evaluate(() => {
+      const cap = (window.__a16Caps || []).find((c) => c.testId === 'near-fcc-grid') || null;
+      return {
+        saved: window.__getTestModule('near-fcc-grid')?._saved,
+        saveState: document.getElementById('fcc-save-btn')?.dataset.saveState || '',
+        testType: cap?.test_type || '',
+        eye: cap?.eye_tested || '',
+        dist: cap?.clinical_metrics?.['Khoảng cách (m)'],
+        response: cap?.clinical_metrics?.['Phản hồi lưới'] || '',
+        power: cap?.clinical_metrics?.['Công suất FCC / Add (D)'],
+        grid: cap?.clinical_metrics?.['Kiểu lưới'] || '',
+        hint: cap?.clinical_metrics?.['Gợi ý lâm sàng'] || '',
+      };
+    });
+    check('A1.6 FCC 40 cm: có phiên → phím S lưu đúng 1 EMR thật (0.4 m, Ngang rõ hơn, +1.25 D, 3×3, gợi ý lag)',
+      a16FccPayload.saved && a16FccPayload.saveState === 'saved' &&
+      a16FccPayload.testType === 'FCC Near Cross Cylinder (40cm)' && a16FccPayload.eye === 'OU' &&
+      Number(a16FccPayload.dist) === 0.4 && /Ngang rõ hơn/.test(a16FccPayload.response) &&
+      Number(a16FccPayload.power) === 1.25 && a16FccPayload.grid === '3×3' &&
+      /Lag|thêm \+0\.25 D/i.test(a16FccPayload.hint),
+      `saved=${a16FccPayload.saved}/${a16FccPayload.saveState}, type=${a16FccPayload.testType}, ` +
+      `dist=${a16FccPayload.dist}, resp=${a16FccPayload.response}, power=${a16FccPayload.power}, ` +
+      `grid=${a16FccPayload.grid}, hint="${a16FccPayload.hint}"`);
+
+    await openTest('far-vision-etdrs');
+    const a16DistAfter = await page.evaluate(() => ({
+      far: Number(window.__calibrator.distanceM),
+      near: Number(window.__calibrator.distanceNearM),
+    }));
+    check('A1.6 FCC 40 cm: quay lại ETDRS → cự ly về 4 m, preset gần không bị ghi đè',
+      Math.abs(a16DistAfter.far - 4) < 1e-6 &&
+      Math.abs(a16DistAfter.near - a16DistBefore.near) < 1e-6,
+      `far=${a16DistAfter.far}, near=${a16DistAfter.near} (trước ${a16DistBefore.near})`);
+
+    // --- Cân bằng cầu hai mắt: 3 phương pháp + Remote thật điều khiển + lưu thật ---
+    await openTest('binocular-balance');
+    await waitForUi(page, 'A1 Cân bằng cầu: Sloan SVG render xong',
+      () => !!document.querySelector('#bbal-root') &&
+        document.querySelectorAll('#bbal-stage .bbal-svg').length > 0, null, 5000);
+    const a16BbalOpen = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-balance');
+      const stage = document.getElementById('bbal-stage');
+      const topHud = document.querySelector('#display-board .vt-hud--top');
+      const rowsPrism = document.querySelectorAll('#bbal-stage .bbal-svg').length;
+      document.querySelector('[data-test="bbal-method-alternate"]')?.click();
+      const rowsAlt = document.querySelectorAll('#bbal-stage .bbal-svg').length;
+      const methodAlt = mod?._method;
+      document.querySelector('[data-test="bbal-method-anaglyph"]')?.click();
+      const rowTop = document.querySelector('[data-test="bbal-row-top"]');
+      const rowBottom = document.querySelector('[data-test="bbal-row-bottom"]');
+      const result = {
+        far: Number(window.__calibrator.distanceM),
+        rowsPrism, rowsAlt,
+        methodAlt,
+        methodAna: mod?._method,
+        anaRows: document.querySelectorAll('#bbal-stage .bbal-svg').length,
+        topColor: rowTop?.dataset.color || '',
+        bottomColor: rowBottom?.dataset.color || '',
+        topEye: rowTop?.dataset.eye || '',
+        bottomEye: rowBottom?.dataset.eye || '',
+        topMultiply: rowTop?.dataset.multiply === 'true',
+        bottomMultiply: rowBottom?.dataset.multiply === 'true',
+        stageBg: stage ? getComputedStyle(stage).backgroundColor : '',
+        vertical: !!document.getElementById('bbal-root')?.classList.contains('vt-shell--vertical'),
+        topInteractive: topHud ? topHud.querySelectorAll('button,input,select,a').length : -1,
+        lettersPrism: rowsPrism,
+      };
+      document.querySelector('[data-test="bbal-method-prism"]')?.click();
+      return result;
+    });
+    check('A1.6 Cân bằng cầu: FAR 4 m, 3 phương pháp đổi đúng (Lăng kính/Luân phiên/Anaglyph 2 hàng Đỏ–Lục lam multiply), HUD trên 0 control',
+      Math.abs(a16BbalOpen.far - 4) < 1e-6 && a16BbalOpen.rowsPrism === 1 &&
+      a16BbalOpen.rowsAlt === 1 && a16BbalOpen.methodAlt === 'alternate' &&
+      a16BbalOpen.methodAna === 'anaglyph' && a16BbalOpen.anaRows === 2 &&
+      a16BbalOpen.topEye === 'OS' && a16BbalOpen.bottomEye === 'OD' &&
+      a16BbalOpen.topMultiply && a16BbalOpen.bottomMultiply &&
+      a16BbalOpen.topColor && a16BbalOpen.bottomColor && a16BbalOpen.topColor !== a16BbalOpen.bottomColor &&
+      a16BbalOpen.stageBg === 'rgb(255, 255, 255)' && a16BbalOpen.vertical &&
+      a16BbalOpen.topInteractive === 0,
+      `far=${a16BbalOpen.far}, rows=${a16BbalOpen.rowsPrism}/${a16BbalOpen.rowsAlt}/${a16BbalOpen.anaRows}, ` +
+      `method=${a16BbalOpen.methodAlt}/${a16BbalOpen.methodAna}, colors=${a16BbalOpen.topColor}/${a16BbalOpen.bottomColor}, ` +
+      `eyes=${a16BbalOpen.topEye}/${a16BbalOpen.bottomEye}, bg=${a16BbalOpen.stageBg}`);
+
+    // Remote thật (mở trang phone mới bằng link kiosk hiện hành) điều khiển Cân bằng cầu rồi Lưu.
+    const a16RemoteLink = await page.evaluate(() => window.__remoteHost?.getDebugInfo?.()?.links?.firestore || null);
+    const a16RemotePhone = await context.newPage();
+    let a16RemoteState = null;
+    try {
+      await a16RemotePhone.setViewportSize({ width: 390, height: 844 });
+      await a16RemotePhone.goto(a16RemoteLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await waitForUi(a16RemotePhone, 'A1 Remote Cân bằng cầu: phone nhận mirror',
+        () => window.__remoteClient?.protocol === 'v3' &&
+          window.__remoteClient?.mirror?.testId === 'binocular-balance' &&
+          !!document.querySelector('[data-test="generic-view"]'), null, 12000);
+      await page.evaluate(() => {
+        window.__currentExam = { patientId: 'SMOKE_LOCAL', patientName: 'Smoke', results: [], therapy_records: [] };
+        window.__a16Caps = [];
+      });
+      await a16RemotePhone.click('[data-test="generic-action-set_method_anaglyph"]');
+      await waitForUi(page, 'A1 Remote Cân bằng cầu: ACTION đổi sang Anaglyph trên Host',
+        () => window.__getTestModule('binocular-balance')?._method === 'anaglyph', null, 8000);
+      await a16RemotePhone.click('[data-test="generic-choice-od"]');
+      await waitForUi(page, 'A1 Remote Cân bằng cầu: chọn OD rõ hơn trên Host',
+        () => window.__getTestModule('binocular-balance')?._response === 'od', null, 8000);
+      await a16RemotePhone.click('[data-test="generic-action-od_plus"]');
+      await waitForUi(page, 'A1 Remote Cân bằng cầu: bù cầu OD +0.25 D trên Host',
+        () => Math.abs(Number(window.__getTestModule('binocular-balance')?._deltaOd) - 0.25) < 1e-9, null, 8000);
+      await waitPhoneMirror(a16RemotePhone, 'A1 Remote Cân bằng cầu: phone cập nhật mirror Anaglyph/OD',
+        () => /Anaglyph/.test(document.getElementById('generic-view')?.innerText || '') &&
+          /OD \+0\.25/.test(document.getElementById('generic-view')?.innerText || ''), 6000);
+      await a16RemotePhone.click('[data-test="generic-save"]');
+      await waitForUi(page, 'A1 Remote Cân bằng cầu: SAVE ghi EMR thật 1 lần',
+        () => window.__getTestModule('binocular-balance')?._saved === true &&
+          (window.__a16Caps || []).filter((c) => c.testId === 'binocular-balance').length === 1, null, 5000);
+      a16RemoteState = await page.evaluate(() => {
+        const cap = (window.__a16Caps || []).find((c) => c.testId === 'binocular-balance') || null;
+        const mod = window.__getTestModule('binocular-balance');
+        return {
+          method: mod?._method,
+          response: mod?._response,
+          deltaOd: Number(mod?._deltaOd),
+          saved: mod?._saved,
+          saveState: document.getElementById('bbal-save-btn')?.dataset.saveState || '',
+          count: (window.__a16Caps || []).filter((c) => c.testId === 'binocular-balance').length,
+          testType: cap?.test_type || '',
+          methodLabel: cap?.clinical_metrics?.['Phương pháp'] || '',
+          result: cap?.clinical_metrics?.['Kết quả'] || '',
+          od: cap?.clinical_metrics?.['Chỉnh cầu OD (D)'] || '',
+          os: cap?.clinical_metrics?.['Chỉnh cầu OS (D)'] || '',
+          hint: cap?.clinical_metrics?.['Gợi ý lâm sàng'] || '',
+        };
+      });
+    } finally {
+      await a16RemotePhone.close();
+    }
+    check('A1.6 Cân bằng cầu + Remote: ACTION đổi Anaglyph/chọn OD rõ/bù OD +0.25 D + SAVE thật → EMR đúng, nút "Đã lưu ✓"',
+      !!a16RemoteLink && !!a16RemoteState &&
+      a16RemoteState.method === 'anaglyph' && a16RemoteState.response === 'od' &&
+      Math.abs(a16RemoteState.deltaOd - 0.25) < 1e-9 && a16RemoteState.saved &&
+      a16RemoteState.saveState === 'saved' && a16RemoteState.count === 1 &&
+      a16RemoteState.testType === 'Binocular Spherical Balance' &&
+      /Anaglyph/.test(a16RemoteState.methodLabel) &&
+      /Mắt phải \(OD\) rõ hơn/.test(a16RemoteState.result) &&
+      /\+0\.25 D/.test(a16RemoteState.od) && a16RemoteState.os === '+0.00 D' &&
+      /OD rõ hơn.*\+0\.25 D/.test(a16RemoteState.hint),
+      `link=${!!a16RemoteLink}, method=${a16RemoteState?.methodLabel}, result=${a16RemoteState?.result}, ` +
+      `od/os=${a16RemoteState?.od}/${a16RemoteState?.os}, saved=${a16RemoteState?.saved}/${a16RemoteState?.saveState}/${a16RemoteState?.count}, ` +
+      `hint="${a16RemoteState?.hint}"`);
+
+    // --- 390×844: cả 3 bài Khuôn A dọc không tràn ngang, HUD trên 0 control, nút ≥ 44 px ---
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    const a16Mobile = [];
+    for (const tid of ['jcc-simulation', 'near-fcc-grid', 'binocular-balance']) {
+      await openTest(tid);
+      await page.waitForTimeout(300);
+      a16Mobile.push(await page.evaluate((id) => {
+        const board = document.getElementById('display-board');
+        const root = board?.querySelector('.vt-shell');
+        const top = board?.querySelector('.vt-hud--top');
+        const docEl = document.documentElement;
+        const btns = [...(board?.querySelectorAll('button') || [])]
+          .filter((b) => b.offsetParent !== null)
+          .map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height));
+        const docLink = board?.querySelector('a[href*="/docs/"]');
+        const docRect = docLink ? docLink.getBoundingClientRect() : null;
+        return {
+          id,
+          rootVertical: !!root?.classList.contains('vt-shell--vertical'),
+          overflowX: Math.max(docEl.scrollWidth - docEl.clientWidth,
+            root ? root.scrollWidth - root.clientWidth : 0),
+          topInteractive: top ? top.querySelectorAll('button,input,select,textarea,a').length : -1,
+          minBtn: btns.length ? Math.min(...btns) : 0,
+          docsVisible: !!docLink && docRect.width > 0 && docRect.height > 0 &&
+            docLink.getAttribute('target') === '_blank',
+        };
+      }, tid));
+      await page.screenshot({ path: path.join(ARTIFACTS, `a16-${tid}-390.png`) });
+    }
+    await page.setViewportSize({ width: 1600, height: 900 });
+    check('A1.6 390×844: JCC / FCC / Cân bằng cầu Khuôn A dọc, overflowX ≤ 2, HUD trên 0 control, nút ≥ 44 px, có link docs',
+      a16Mobile.length === 3 && a16Mobile.every((m) =>
+        m.rootVertical && m.overflowX <= 2 && m.topInteractive === 0 &&
+        m.minBtn >= 44 && m.docsVisible),
+      a16Mobile.map((m) => `${m.id}:vert=${m.rootVertical}/ov=${m.overflowX}/topCtl=${m.topInteractive}/min=${m.minBtn.toFixed(0)}/docs=${m.docsVisible}`).join(' | '));
 
     await page.evaluate(() => {
       localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
@@ -13043,7 +13463,7 @@ function readSwExpectations() {
       await b7Page.waitForTimeout(300);
       await dismissCalibrationGate(b7Page);
 
-      // --- 27 testId menu đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
+      // --- 29 testId menu đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
       const b7Registry = await b7Page.evaluate(() => {
         const menu = Array.from(document.querySelectorAll('.menu-item[data-test]'))
           .map((el) => el.dataset.test).filter(Boolean);
@@ -13069,8 +13489,8 @@ function readSwExpectations() {
       const b7RegSet = new Set(Object.keys(b7Registry.routes));
       const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
         Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
-      check('B7 registry: đủ 27 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
-        b7Registry.menuCount === 27 && b7Registry.registered === 27 &&
+      check('B7 registry: đủ 29 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 29 && b7Registry.registered === 29 &&
         b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
         b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
         `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +
@@ -14330,7 +14750,7 @@ function readSwExpectations() {
       `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
 
     // ================================================================
-    // Docs 27/27 — Đủ 27 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
+    // Docs 29/29 — Đủ 29 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
     // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm
     // ================================================================
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -14342,10 +14762,10 @@ function readSwExpectations() {
       }
     });
     await page.waitForTimeout(150);
-    const all27Ids = [
+    const all29Ids = [
       'far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified',
-      'near-vision-logmar', 'near-vision-npoint',
-      'astigmatism', 'jcc-simulation', 'accommodation', 'binocular', 'dynamic-vergence',
+      'near-vision-logmar', 'near-vision-npoint', 'near-fcc-grid',
+      'astigmatism', 'jcc-simulation', 'binocular-balance', 'accommodation', 'binocular', 'dynamic-vergence',
       'retina-amsler', 'retina-pelli-robson', 'retina-ishihara', 'retina-hrr',
       'color-vision-d15', 'neuro-red-desat', 'neuro-okn', 'neuro-duochrome',
       'schober-heterophoria', 'maddox-grid',
@@ -14355,7 +14775,7 @@ function readSwExpectations() {
       'binocular-auto-stereo-random-dot',
     ];
     const docsAuditRows = [];
-    for (const tid of all27Ids) {
+    for (const tid of all29Ids) {
       await openTest(tid);
       if (tid === 'dynamic-fixation') {
         await page.evaluate(() => {
@@ -14391,7 +14811,7 @@ function readSwExpectations() {
         await page.waitForTimeout(150);
       }
     }
-    const doc27Hrefs = Array.from(new Set(docsAuditRows.map((r) => r.href).filter(Boolean)));
+    const doc29Hrefs = Array.from(new Set(docsAuditRows.map((r) => r.href).filter(Boolean)));
     const docsFetchCheck = await page.evaluate(async (hrefs) => {
       const statuses = {};
       for (const h of hrefs) {
@@ -14404,15 +14824,15 @@ function readSwExpectations() {
         all200: hrefs.every((h) => statuses[h] === 200),
         inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
       };
-    }, doc27Hrefs);
-    const docs27Ok = docsAuditRows.length === 27 &&
+    }, doc29Hrefs);
+    const docs29Ok = docsAuditRows.length === 29 &&
       docsAuditRows.every((r) =>
         r.found && r.visible && r.targetBlank && /Hướng dẫn/.test(r.text) &&
         /^\/docs\/.+\.html$/.test(r.href) && r.href !== '/docs/overview.html') &&
-      doc27Hrefs.length === 27 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
-    check('Docs 27/27: tất cả 27 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
-      docs27Ok,
-      `unique=${doc27Hrefs.length}/27, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
+      doc29Hrefs.length === 29 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
+    check('Docs 29/29: tất cả 29 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
+      docs29Ok,
+      `unique=${doc29Hrefs.length}/29, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
       `missing=${docsAuditRows.filter((r) => !r.found || !r.visible || r.href === '/docs/overview.html').map((r) => `${r.id}:${r.href}`).join(',')}`);
 
     // 390×844 mobile: Pelli-Robson vẫn hiện nút Hướng dẫn + Heidi/Fixation không kích hoạt nhầm

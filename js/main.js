@@ -30,12 +30,14 @@ import pelliRobson from '../modules/retina_pelli_robson.js';
 
 // ----- Near vision modules -----
 import nearNpointModule   from '../modules/near_npoint.js';
+import fccNearGridModule  from '../modules/fcc_near_grid.js';
 
 // ----- Neuro-ophthalmology modules -----
 import neuroOknModule from '../modules/neuro_okn.js';
 import redDesatModule from '../modules/red_desat.js';
 import duochromeModule from '../modules/duochrome_test.js';
 import jccSimulationModule from '../modules/astigmatism_jcc.js';
+import binocularBalanceModule from '../modules/binocular_balance.js';
 import autoStereoRandomDotModule from '../modules/auto_stereo_random_dot.js';
 import schoberTestModule from '../modules/schober_test.js';
 import dynamicFixationModule from '../modules/dynamic_fixation.js';
@@ -298,6 +300,7 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'jcc-simulation': 'FAR',
   'maddox-grid': 'FAR',
   'binocular': 'FAR',
+  'binocular-balance': 'FAR',
   // ----- Nhìn Gần -----
   'near-vision-logmar': 'NEAR',
   'near-vision-lea': 'NEAR',
@@ -385,6 +388,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'retina-auto-contrast-e',
   'neuro-duochrome',
   'jcc-simulation',
+  'binocular-balance',
   'schober-heterophoria',
   // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm, disparity)
   // hoặc cần ghi nhận đúng cự ly đã đo → hiện chip "Đo tại: X m".
@@ -879,6 +883,7 @@ registerTestModule(nearVaChart);           // id: 'near-vision-logmar' (hợp nh
 // Alias testId cũ → cùng engine.
 nearVaChart.aliases.forEach((id) => { testModules[id] = nearVaChart; });
 registerTestModule(nearNpointModule);      // id: 'near-vision-npoint'
+registerTestModule(fccNearGridModule);     // id: 'near-fcc-grid'
 
 // ----- Neuro‑ophthalmology sub‑modules (accordion) -----
 registerTestModule(redDesatModule);        // id: 'neuro-red-desat'
@@ -886,6 +891,7 @@ registerTestModule(neuroOknModule);        // id: 'neuro-okn'
 registerTestModule(duochromeModule);       // id: 'neuro-duochrome'
 
 registerTestModule(jccSimulationModule);   // id: 'jcc-simulation'
+registerTestModule(binocularBalanceModule); // id: 'binocular-balance'
 
 // ----- Schober Test (Heterophoria) -----
 registerTestModule(schoberTestModule);     // id: 'schober-heterophoria'

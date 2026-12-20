@@ -1,5 +1,5 @@
 /**
- * remote_catalog.js — Single Source of Truth cho 27 bài Khám (khớp 100%
+ * remote_catalog.js — Single Source of Truth cho 29 bài Khám (khớp 100%
  * data-test của #menu-diagnostic trong index.html), chia 6 nhóm.
  * Không chứa logic đo, chỉ dữ liệu danh mục dùng chung Host/Remote.
  */
@@ -22,6 +22,7 @@ const RAW_GROUPS = [
     items: [
       { id: 'near-vision-logmar', label: 'Bảng thị lực gần', title: 'Bảng thị lực gần' },
       { id: 'near-vision-npoint', label: 'N-points 40 cm', title: 'N-points 40 cm' },
+      { id: 'near-fcc-grid', label: 'FCC gần 40 cm', title: 'FCC gần 40 cm (Lưới chữ thập)' },
     ],
   },
   {
@@ -33,6 +34,7 @@ const RAW_GROUPS = [
       { id: 'binocular', label: 'Worth 4 Dot', title: 'Worth 4 Dot test (Chức năng hai mắt)' },
       { id: 'accommodation', label: 'Điều tiết', title: 'Điều tiết' },
       { id: 'jcc-simulation', label: 'JCC · Khúc xạ loạn thị', title: 'JCC · Khúc xạ loạn thị (Trụ chéo Jackson)' },
+      { id: 'binocular-balance', label: 'Cân bằng cầu 2 mắt', title: 'Cân bằng cầu hai mắt (Binocular Balance)' },
       { id: 'dynamic-vergence', label: 'Hợp thị Động', title: 'Biên độ Hợp thị Động' },
     ],
   },
