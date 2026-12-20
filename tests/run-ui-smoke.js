@@ -56,6 +56,23 @@ const REMOTE_MOCK_INIT = () => {
 
   const DB_KEY = '__remote_mock_db_v1';
   const BC_NAME = 'remote-mock-db';
+  // Kiosk đã bật sẵn (enabled=true) → Host auto-start đúng hành vi kiosk thật.
+  // Không seed ở context B5/B6 (không inject stub này) để kiểm tra offline không tạo kiosk.
+  try {
+    if (!localStorage.getItem('vt.remote.kiosk.v3')) {
+      const seedNow = Date.now();
+      localStorage.setItem('vt.remote.kiosk.v3', JSON.stringify({
+        kioskId: 'SMOKEKIOSK',
+        hostMasterKey: 'SMOKEHOSTMASTERKEY234567',
+        pairSecret: 'SMOKEPAIRSECRET234567892',
+        keyVersion: 1,
+        revoked: false,
+        enabled: true,
+        createdAt: seedNow,
+        rotatedAt: seedNow,
+      }));
+    }
+  } catch (e) { /* ignore */ }
   const uid = (() => {
     try {
       const key = '__remote_test_uid';
@@ -74,21 +91,21 @@ const REMOTE_MOCK_INIT = () => {
   let bc = null;
   try { bc = new BroadcastChannel(BC_NAME); } catch (e) { bc = null; }
 
-  const emptyDb = () => ({ rooms: {}, joinRequests: {}, commands: {} });
+  const emptyDb = () => ({
+    kiosks: {}, channels: {}, commands: {},
+    rooms: {}, joinRequests: {},
+  });
   const load = () => {
     try {
       const raw = localStorage.getItem(DB_KEY);
       const db = raw ? JSON.parse(raw) : emptyDb();
+      db.kiosks = db.kiosks || {};
+      db.channels = db.channels || {};
+      db.commands = db.commands || {};
       db.rooms = db.rooms || {};
       db.joinRequests = db.joinRequests || {};
-      db.commands = db.commands || {};
       return db;
     } catch (e) { return emptyDb(); }
-  };
-  const save = (db, roomId) => {
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-    try { if (bc) bc.postMessage({ t: 'db', roomId: roomId || null }); } catch (e) { /* ignore */ }
-    setTimeout(() => emitAll(roomId || null), 0);
   };
   const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
   const deny = (msg) => {
@@ -96,35 +113,71 @@ const REMOTE_MOCK_INIT = () => {
     err.code = 'permission-denied';
     return err;
   };
-  const roomOf = (db, roomId) => db.rooms[roomId] || null;
-  const reqOf = (db, roomId) => db.joinRequests[roomId] || {};
-  const canRead = (db, roomId) => {
-    const room = roomOf(db, roomId);
-    if (!room) return false;
-    if (room.hostUid === uid || room.remoteUid === uid) return true;
-    return room.status === 'waiting' && room.remoteUid == null && !!reqOf(db, roomId)[uid];
+  const PHI_KEYS = new Set(['patientId', 'patientName', 'phone', 'yob', 'dob', 'address', 'email',
+    'patientYOB', 'sessionId', 'examId', 'name', 'birthYear']);
+  const hasPhiKeys = (value, parentKey = '') => {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some((v) => hasPhiKeys(v, parentKey));
+    for (const [k, v] of Object.entries(value)) {
+      const lk = String(k).toLowerCase();
+      // Generic actions dùng trường "name" làm tên hành động (khớp sanitizeMirror), không phải PHI.
+      if ((PHI_KEYS.has(k) || PHI_KEYS.has(lk)) && !(lk === 'name' && parentKey === 'actions')) return true;
+      if (v && typeof v === 'object' && hasPhiKeys(v, lk)) return true;
+    }
+    return false;
   };
+  const CMD_WHITELIST = ['SELECT_TEST', 'NEXT', 'PREV', 'SHUFFLE', 'BACK',
+    'SET_EYE', 'SET_LENS', 'SET_OPTOTYPE', 'SCORE_SET', 'LETTER_TOGGLE', 'SAVE',
+    'ACTION', 'DPAD', 'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'];
 
   const listeners = [];
-  const emitAll = (roomId) => {
+  const emitAll = () => {
     const db = load();
     listeners.slice().forEach((l) => {
-      if (roomId && l.roomId !== roomId) return;
       try {
-        if (l.kind === 'room') {
-          if (canRead(db, l.roomId)) {
-            const room = roomOf(db, l.roomId);
-            l.cb(room ? clone(room) : null);
-          } else if (l.onError) {
-            l.onError(deny());
+        if (l.kind === 'channel') {
+          const kiosk = db.kiosks[l.kioskId] || null;
+          if (!kiosk) { l.cb(null); return; }
+          const ch = db.channels[`${l.kioskId}/${l.channelId}`] || null;
+          if (kiosk.hostUid === uid) { l.cb(ch ? clone(ch) : null); return; }
+          if (ch && ch.status === 'online' && !kiosk.revoked &&
+              kiosk.activeChannelId === l.channelId) {
+            l.cb(clone(ch));
+            return;
           }
-        } else if (l.kind === 'join') {
-          const room = roomOf(db, l.roomId);
-          if (room && room.hostUid === uid) {
-            l.cb(Object.entries(reqOf(db, l.roomId)).map(([id, data]) => ({ id, ...clone(data) })));
+          if (!ch && !kiosk.revoked && kiosk.activeChannelId === l.channelId) {
+            l.cb(null);
+            return;
+          }
+          if (l.onError) l.onError(deny());
+          return;
+        }
+        if (l.kind === 'kioskCommands') {
+          const kiosk = db.kiosks[l.kioskId] || null;
+          if (kiosk && kiosk.hostUid === uid) {
+            const map = db.commands[`${l.kioskId}/${l.channelId}`] || {};
+            l.cb(Object.entries(map).map(([id, data]) => ({ id, ...clone(data) })));
           } else if (l.onError) l.onError(deny());
-        } else if (l.kind === 'commands') {
-          const room = roomOf(db, l.roomId);
+          return;
+        }
+        if (l.kind === 'room') {
+          const room = db.rooms[l.roomId] || null;
+          if (room && (room.hostUid === uid || room.remoteUid === uid ||
+              (room.status === 'waiting' && room.remoteUid == null &&
+                !!(db.joinRequests[l.roomId] || {})[uid]))) {
+            l.cb(room ? clone(room) : null);
+          } else if (l.onError) l.onError(deny());
+          return;
+        }
+        if (l.kind === 'join') {
+          const room = db.rooms[l.roomId] || null;
+          if (room && room.hostUid === uid) {
+            l.cb(Object.entries(db.joinRequests[l.roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
+          } else if (l.onError) l.onError(deny());
+          return;
+        }
+        if (l.kind === 'roomCommands') {
+          const room = db.rooms[l.roomId] || null;
           if (room && room.hostUid === uid) {
             l.cb(Object.entries(db.commands[l.roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
           } else if (l.onError) l.onError(deny());
@@ -132,13 +185,21 @@ const REMOTE_MOCK_INIT = () => {
       } catch (e) { /* listener lỗi không được phá tab khác */ }
     });
   };
-
+  const save = (db) => {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    try { if (bc) bc.postMessage({ t: 'db' }); } catch (e) { /* ignore */ }
+    setTimeout(emitAll, 0);
+  };
   if (bc) {
     bc.addEventListener('message', (ev) => {
       const d = ev.data || {};
-      if (d.t === 'db') emitAll(d.roomId || null);
+      if (d.t === 'db') emitAll();
     });
   }
+
+  const kioskOf = (db, kioskId) => db.kiosks[kioskId] || null;
+  const channelKey = (kioskId, channelId) => `${kioskId}/${channelId}`;
+  const channelOf = (db, kioskId, channelId) => db.channels[channelKey(kioskId, channelId)] || null;
 
   const transport = {
     kind: 'mock',
@@ -146,135 +207,343 @@ const REMOTE_MOCK_INIT = () => {
     timestamp: (ms) => ms,
     serverTimestamp: () => Date.now(),
 
+    // ---- Kiosk v3 (mô phỏng firestore.rules RemoteKiosks) ----
+    async registerKiosk(kioskId, data) {
+      const db = load();
+      if (!kioskId || !data || typeof data !== 'object') throw deny('invalid-argument');
+      if (data.hostUid !== uid) throw deny();
+      if (typeof data.hostProof !== 'string' || data.hostProof.length !== 32 ||
+          typeof data.activeChannelId !== 'string' || data.activeChannelId.length !== 32) {
+        throw deny('invalid-argument');
+      }
+      if (hasPhiKeys(data)) throw deny('PHI');
+      const existing = kioskOf(db, kioskId);
+      if (existing) {
+        const isOwner = existing.hostUid === uid;
+        const reclaim = data.hostProof === existing.hostProof && data.hostUid === uid;
+        if (!isOwner && !reclaim) throw deny();
+      }
+      db.kiosks[kioskId] = {
+        ...clone(data),
+        hostUid: data.hostUid,
+        hostProof: existing && existing.hostUid !== uid ? existing.hostProof : data.hostProof,
+        updatedAt: Number(data.updatedAt || Date.now()),
+      };
+      if (db.kiosks[kioskId].revoked) {
+        for (const key of Object.keys(db.channels)) {
+          if (key.startsWith(`${kioskId}/`)) db.channels[key].status = 'revoked';
+        }
+      }
+      save(db);
+    },
+
+    async updateKiosk(kioskId, patch) {
+      const db = load();
+      const kiosk = kioskOf(db, kioskId);
+      if (!kiosk) throw deny('not-found');
+      const p = clone(patch || {});
+      const isOwner = kiosk.hostUid === uid;
+      const reclaim = p.hostUid === uid && p.hostProof === kiosk.hostProof;
+      if (!isOwner && !reclaim) throw deny();
+      if (hasPhiKeys(p)) throw deny('PHI');
+      if (p.hostProof !== undefined && p.hostProof !== kiosk.hostProof && !isOwner) throw deny();
+      if (p.hostProof !== undefined && (typeof p.hostProof !== 'string' || p.hostProof.length !== 32)) throw deny();
+      if (p.activeChannelId !== undefined &&
+          (typeof p.activeChannelId !== 'string' || p.activeChannelId.length !== 32)) throw deny();
+      const next = { ...kiosk, ...p };
+      if (reclaim && !isOwner) next.hostUid = uid;
+      next.updatedAt = Number(p.updatedAt !== undefined ? p.updatedAt : Date.now());
+      db.kiosks[kioskId] = next;
+      if (next.revoked) {
+        for (const key of Object.keys(db.channels)) {
+          if (key.startsWith(`${kioskId}/`)) {
+            db.channels[key] = { ...db.channels[key], status: 'revoked', mirror: null };
+          }
+        }
+        for (const key of Object.keys(db.commands)) {
+          if (key.startsWith(`${kioskId}/`)) db.commands[key] = {};
+        }
+      }
+      save(db);
+    },
+
+    async setChannel(kioskId, channelId, data) {
+      const db = load();
+      const kiosk = kioskOf(db, kioskId);
+      if (!kiosk) throw deny('not-found');
+      if (kiosk.hostUid !== uid) throw deny();
+      if (!channelId || !data || typeof data !== 'object') throw deny('invalid-argument');
+      if (data.hostUid !== uid) throw deny();
+      if (!['online', 'revoked'].includes(data.status)) throw deny('invalid-argument');
+      if (hasPhiKeys(data) || (data.mirror && hasPhiKeys(data.mirror))) throw deny('PHI');
+      db.channels[channelKey(kioskId, channelId)] = { ...clone(data), hostUid: uid };
+      save(db);
+    },
+
+    async updateChannel(kioskId, channelId, patch) {
+      const db = load();
+      const kiosk = kioskOf(db, kioskId);
+      if (!kiosk) throw deny('not-found');
+      if (kiosk.hostUid !== uid) throw deny();
+      const key = channelKey(kioskId, channelId);
+      if (!db.channels[key]) throw deny('not-found');
+      const p = clone(patch || {});
+      if (p.hostUid !== undefined && p.hostUid !== uid) throw deny();
+      if (p.status !== undefined && !['online', 'revoked'].includes(p.status)) throw deny();
+      if (hasPhiKeys(p) || (p.mirror && hasPhiKeys(p.mirror))) throw deny('PHI');
+      db.channels[key] = { ...db.channels[key], ...p, hostUid: uid };
+      if (p.status === 'revoked' && channelId === kiosk.activeChannelId) {
+        db.commands[key] = {};
+      }
+      save(db);
+    },
+
+    async probeChannel(kioskId, channelId) {
+      const db = load();
+      const kiosk = kioskOf(db, kioskId);
+      const ch = channelOf(db, kioskId, channelId);
+      if (!kiosk) return null;
+      if (kiosk.hostUid === uid) return ch ? clone(ch) : null;
+      if (ch && ch.status === 'online' && !kiosk.revoked && kiosk.activeChannelId === channelId) {
+        return clone(ch);
+      }
+      if (!ch && !kiosk.revoked && kiosk.activeChannelId === channelId) return null;
+      throw deny();
+    },
+
+    onChannel(kioskId, channelId, cb, onError) {
+      const entry = { kind: 'channel', kioskId, channelId, cb, onError };
+      listeners.push(entry);
+      setTimeout(() => {
+        try {
+          const db = load();
+          const kiosk = kioskOf(db, kioskId);
+          const ch = channelOf(db, kioskId, channelId);
+          if (!kiosk) { cb(null); return; }
+          if (kiosk.hostUid === uid) { cb(ch ? clone(ch) : null); return; }
+          if (ch && ch.status === 'online' && !kiosk.revoked && kiosk.activeChannelId === channelId) {
+            cb(clone(ch)); return;
+          }
+          if (!ch && !kiosk.revoked && kiosk.activeChannelId === channelId) { cb(null); return; }
+          if (onError) onError(deny());
+        } catch (e) { /* ignore */ }
+      }, 0);
+      return () => {
+        const i = listeners.indexOf(entry);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    },
+
+    onCommands(kioskOrRoom, channelOrCb, cbOrOnError, maybeOnError) {
+      if (typeof channelOrCb === 'string') {
+        const kioskId = kioskOrRoom;
+        const channelId = channelOrCb;
+        const cb = cbOrOnError;
+        const onError = maybeOnError;
+        const entry = { kind: 'kioskCommands', kioskId, channelId, cb, onError };
+        listeners.push(entry);
+        setTimeout(() => {
+          try {
+            const db = load();
+            const kiosk = kioskOf(db, kioskId);
+            if (kiosk && kiosk.hostUid === uid) {
+              const map = db.commands[channelKey(kioskId, channelId)] || {};
+              cb(Object.entries(map).map(([id, data]) => ({ id, ...clone(data) })));
+            } else if (onError) onError(deny());
+          } catch (e) { /* ignore */ }
+        }, 0);
+        return () => {
+          const i = listeners.indexOf(entry);
+          if (i >= 0) listeners.splice(i, 1);
+        };
+      }
+      const roomId = kioskOrRoom;
+      const cb = channelOrCb;
+      const onError = cbOrOnError;
+      const entry = { kind: 'roomCommands', roomId, cb, onError };
+      listeners.push(entry);
+      setTimeout(() => {
+        try {
+          const db = load();
+          const room = db.rooms[roomId] || null;
+          if (room && room.hostUid === uid) {
+            cb(Object.entries(db.commands[roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
+          } else if (onError) onError(deny());
+        } catch (e) { /* ignore */ }
+      }, 0);
+      return () => {
+        const i = listeners.indexOf(entry);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    },
+
+    async addCommand(kioskOrRoom, channelOrData, maybeData) {
+      if (arguments.length >= 3 && typeof channelOrData === 'string') {
+        const kioskId = kioskOrRoom;
+        const channelId = channelOrData;
+        const data = maybeData || {};
+        const db = load();
+        const kiosk = kioskOf(db, kioskId);
+        if (!kiosk) throw deny('not-found');
+        const ch = channelOf(db, kioskId, channelId);
+        if (data.senderUid !== uid) throw deny();
+        if (!CMD_WHITELIST.includes(data.type)) throw deny();
+        if (!Number.isInteger(data.seq)) throw deny();
+        if (!Number.isFinite(Number(data.createdAt)) || !Number.isFinite(Number(data.expiresAt))) throw deny();
+        if (!data.payload || typeof data.payload !== 'object' || Array.isArray(data.payload) ||
+            Object.keys(data.payload).length > 6) throw deny();
+        if (hasPhiKeys(data) || hasPhiKeys(data.payload)) throw deny('PHI');
+        if (kiosk.revoked || kiosk.activeChannelId !== channelId || !ch || ch.status !== 'online') {
+          throw deny();
+        }
+        const key = channelKey(kioskId, channelId);
+        db.commands[key] = db.commands[key] || {};
+        const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        db.commands[key][id] = clone(data);
+        save(db);
+        return id;
+      }
+      const roomId = kioskOrRoom;
+      const data = channelOrData;
+      const db = load();
+      const room = db.rooms[roomId] || null;
+      if (!room) throw deny('not-found');
+      if (room.status !== 'paired') throw deny();
+      if (room.remoteUid !== uid || data.senderUid !== uid) throw deny();
+      if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
+      if (!CMD_WHITELIST.includes(data.type)) throw deny();
+      db.commands[roomId] = db.commands[roomId] || {};
+      const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      db.commands[roomId][id] = clone(data);
+      save(db);
+    },
+
+    async deleteCommand(kioskOrRoom, channelOrCmdId, maybeCmdId) {
+      if (arguments.length >= 3 && typeof channelOrCmdId === 'string') {
+        const kioskId = kioskOrRoom;
+        const channelId = channelOrCmdId;
+        const cmdId = maybeCmdId;
+        const db = load();
+        const kiosk = kioskOf(db, kioskId);
+        if (!kiosk || kiosk.hostUid !== uid) throw deny();
+        const key = channelKey(kioskId, channelId);
+        if (db.commands[key]) delete db.commands[key][cmdId];
+        save(db);
+        return;
+      }
+      const roomId = kioskOrRoom;
+      const cmdId = channelOrCmdId;
+      const db = load();
+      const room = db.rooms[roomId] || null;
+      if (room && room.hostUid !== uid) throw deny();
+      if (db.commands[roomId]) delete db.commands[roomId][cmdId];
+      save(db);
+    },
+
+    async clearCommands(kioskOrRoom, maybeChannelId) {
+      if (arguments.length >= 2 && typeof maybeChannelId === 'string') {
+        const kioskId = kioskOrRoom;
+        const channelId = maybeChannelId;
+        const db = load();
+        const kiosk = kioskOf(db, kioskId);
+        if (!kiosk || kiosk.hostUid !== uid) throw deny();
+        db.commands[channelKey(kioskId, channelId)] = {};
+        save(db);
+        return;
+      }
+      const roomId = kioskOrRoom;
+      const db = load();
+      const room = db.rooms[roomId] || null;
+      if (room && room.hostUid !== uid) throw deny();
+      db.commands[roomId] = {};
+      save(db);
+    },
+
+    // ---- Legacy RemoteRooms (giữ tương thích nội bộ) ----
     async setRoom(roomId, data) {
       const db = load();
       if (db.rooms[roomId] && db.rooms[roomId].hostUid !== uid) throw deny();
       db.rooms[roomId] = { ...clone(data), hostUid: data.hostUid || uid };
-      save(db, roomId);
+      save(db);
     },
-
     async updateRoom(roomId, patch) {
       const db = load();
-      const room = roomOf(db, roomId);
+      const room = db.rooms[roomId] || null;
       if (!room) throw deny('not-found');
       if (room.hostUid !== uid) throw deny();
       db.rooms[roomId] = { ...room, ...clone(patch) };
-      save(db, roomId);
+      save(db);
     },
-
     async probeRoom(roomId) {
       const db = load();
-      if (!canRead(db, roomId)) throw deny();
-      const room = roomOf(db, roomId);
-      return room ? clone(room) : null;
+      const room = db.rooms[roomId] || null;
+      if (!room) throw deny();
+      if (room.hostUid === uid || room.remoteUid === uid) return clone(room);
+      throw deny();
     },
-
     onRoom(roomId, cb, onError) {
-      listeners.push({ kind: 'room', roomId, cb, onError });
-      const db = load();
+      const entry = { kind: 'room', roomId, cb, onError };
+      listeners.push(entry);
       setTimeout(() => {
-        if (canRead(db, roomId)) cb(roomOf(db, roomId) ? clone(roomOf(db, roomId)) : null);
-        else if (onError) onError(deny());
+        try {
+          const db = load();
+          const room = db.rooms[roomId] || null;
+          if (room && (room.hostUid === uid || room.remoteUid === uid)) cb(clone(room));
+          else if (onError) onError(deny());
+        } catch (e) { /* ignore */ }
       }, 0);
       return () => {
-        const i = listeners.findIndex((l) => l.kind === 'room' && l.roomId === roomId && l.cb === cb);
+        const i = listeners.indexOf(entry);
         if (i >= 0) listeners.splice(i, 1);
       };
     },
-
     onJoinRequests(roomId, cb, onError) {
-      listeners.push({ kind: 'join', roomId, cb, onError });
-      const db = load();
+      const entry = { kind: 'join', roomId, cb, onError };
+      listeners.push(entry);
       setTimeout(() => {
-        const room = roomOf(db, roomId);
-        if (room && room.hostUid === uid) cb(Object.entries(reqOf(db, roomId)).map(([id, data]) => ({ id, ...clone(data) })));
-        else if (onError) onError(deny());
+        try {
+          const db = load();
+          const room = db.rooms[roomId] || null;
+          if (room && room.hostUid === uid) cb(Object.entries(db.joinRequests[roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
+          else if (onError) onError(deny());
+        } catch (e) { /* ignore */ }
       }, 0);
       return () => {
-        const i = listeners.findIndex((l) => l.kind === 'join' && l.roomId === roomId && l.cb === cb);
+        const i = listeners.indexOf(entry);
         if (i >= 0) listeners.splice(i, 1);
       };
     },
-
     async createJoinRequest(roomId, reqUid, data) {
       const db = load();
-      const room = roomOf(db, roomId);
+      const room = db.rooms[roomId] || null;
       if (!room) throw deny('not-found');
       if (reqUid !== uid || data.uid !== uid) throw deny();
       if (room.status !== 'waiting' || room.remoteUid != null) throw deny();
       if (data.secret !== room.pairSecret) throw deny();
       if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
-      db.joinRequests[roomId] = reqOf(db, roomId);
+      db.joinRequests[roomId] = db.joinRequests[roomId] || {};
       db.joinRequests[roomId][reqUid] = { ...clone(data), uid: reqUid };
-      save(db, roomId);
+      save(db);
     },
-
     async deleteJoinRequest(roomId, reqUid) {
       const db = load();
-      const room = roomOf(db, roomId);
+      const room = db.rooms[roomId] || null;
       if (!room) return;
       if (room.hostUid !== uid && reqUid !== uid) throw deny();
       if (db.joinRequests[roomId]) delete db.joinRequests[roomId][reqUid];
-      save(db, roomId);
+      save(db);
     },
-
     async clearJoinRequests(roomId) {
       const db = load();
-      const room = roomOf(db, roomId);
+      const room = db.rooms[roomId] || null;
       if (room && room.hostUid !== uid) throw deny();
       db.joinRequests[roomId] = {};
-      save(db, roomId);
-    },
-
-    onCommands(roomId, cb, onError) {
-      listeners.push({ kind: 'commands', roomId, cb, onError });
-      const db = load();
-      setTimeout(() => {
-        const room = roomOf(db, roomId);
-        if (room && room.hostUid === uid) cb(Object.entries(db.commands[roomId] || {}).map(([id, data]) => ({ id, ...clone(data) })));
-        else if (onError) onError(deny());
-      }, 0);
-      return () => {
-        const i = listeners.findIndex((l) => l.kind === 'commands' && l.roomId === roomId && l.cb === cb);
-        if (i >= 0) listeners.splice(i, 1);
-      };
-    },
-
-    async addCommand(roomId, data) {
-      const db = load();
-      const room = roomOf(db, roomId);
-      if (!room) throw deny('not-found');
-      if (room.status !== 'paired') throw deny();
-      if (room.remoteUid !== uid || data.senderUid !== uid) throw deny();
-      if (room.expiresAt && Date.now() >= room.expiresAt) throw deny();
-      const whitelist = ['NEXT', 'PREV', 'SHUFFLE', 'BACK', 'SCORE_SET', 'LETTER_TOGGLE', 'SET_EYE', 'SET_LENS', 'SET_OPTOTYPE', 'SAVE', 'PAUSE', 'MUTE', 'STOP_AND_SAVE', 'DISCONNECT'];
-      if (!whitelist.includes(data.type)) throw deny();
-      db.commands[roomId] = db.commands[roomId] || {};
-      const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      db.commands[roomId][id] = clone(data);
-      save(db, roomId);
-    },
-
-    async deleteCommand(roomId, cmdId) {
-      const db = load();
-      const room = roomOf(db, roomId);
-      if (room && room.hostUid !== uid) throw deny();
-      if (db.commands[roomId]) delete db.commands[roomId][cmdId];
-      save(db, roomId);
-    },
-
-    async clearCommands(roomId) {
-      const db = load();
-      const room = roomOf(db, roomId);
-      if (room && room.hostUid !== uid) throw deny();
-      db.commands[roomId] = {};
-      save(db, roomId);
+      save(db);
     },
   };
 
   window.__remoteTransportFactory = () => transport;
 };
-
 function check(name, pass, extra = '') {
   results.push({ name, pass: !!pass, extra });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`);
@@ -306,10 +575,25 @@ async function waitForUi(target, label, fn, arg, timeoutMs) {
  * thể lỡ 1 sự kiện khi tab bị ẩn lâu (pattern đã dùng cho VA/NEXT-PREV).
  * KHÔNG đổi assert: chỉ đọc lại đúng trạng thái thật của room.
  */
-async function waitPhoneMirror(target, label, fn, timeoutMs) {
-  if (await waitForUi(target, label, fn, null, timeoutMs)) return true;
-  await target.evaluate(() => window.__remoteClient && window.__remoteClient._probeOnce && window.__remoteClient._probeOnce());
-  return waitForUi(target, `${label} (đọc lại room sau khi mirror bị lỡ)`, fn, null, timeoutMs);
+async function waitPhoneMirror(target, label, fn, argOrTimeout, maybeTimeout) {
+  // Hỗ trợ cả chữ ký 4 đối số (target, label, fn, timeoutMs) và 5 đối số
+  // (target, label, fn, arg, timeoutMs) — truyền đúng arg vào waitForFunction.
+  let arg = null;
+  let timeoutMs;
+  if (typeof argOrTimeout === 'number') {
+    timeoutMs = argOrTimeout;
+  } else {
+    arg = argOrTimeout === undefined ? null : argOrTimeout;
+    timeoutMs = maybeTimeout;
+  }
+  if (await waitForUi(target, label, fn, arg, timeoutMs)) return true;
+  await target.evaluate(() => {
+    const c = window.__remoteClient;
+    if (!c) return;
+    if (c.protocol === 'legacy') c._probeOnce && c._probeOnce();
+    else c._refreshChannel && c._refreshChannel();
+  });
+  return waitForUi(target, `${label} (đọc lại room sau khi mirror bị lỡ)`, fn, arg, timeoutMs);
 }
 
 /**
@@ -2734,7 +3018,7 @@ function readSwExpectations() {
     await page.waitForTimeout(600);
 
     // ================================================================
-    // REMOTE v2.1.0 (ETDRS) — 2 tab + In-Memory Firestore Stub
+    // REMOTE v3 (Đợt 5) — Kiosk cố định, dual-transport, 27/27, M1
     // ================================================================
     await page.evaluate(() => {
       window.__currentExam = {
@@ -2747,70 +3031,127 @@ function readSwExpectations() {
           window.__remoteCaptures.push(JSON.parse(JSON.stringify(e.detail)));
         }
       });
+      try {
+        if (window.SettingsStore) window.SettingsStore.set('vision-therapy-cc-pxpermm', '3.78');
+        localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+        if (window.__calibrator && window.__calibrator.reloadFromStorage) window.__calibrator.reloadFromStorage();
+      } catch (e) { /* ignore */ }
       if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
         document.getElementById('workspace-toggle-btn').click();
       }
     });
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(700);
     await openTest('far-vision-etdrs');
-    // Render lại ở 1600×900 để chắc chắn 5 chữ/dòng (trước đó M1 để viewport 390).
     await page.evaluate(async () => {
       window.__state.stepIndex = 7;
       await window.__getTestModule('far-vision-etdrs').render(7);
     });
-    await page.waitForTimeout(800);
+    // Tự khởi động dual-transport không cần bấm nút QR.
+    await waitForUi(page, 'Remote v3 auto-start: Host online + mirror ETDRS',
+      () => {
+        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
+          ? window.__remoteHost.getDebugInfo() : null;
+        return !!(d && d.kioskId && d.channelId && d.firestoreOnline &&
+          d.online && d.mode === 'dual' && d.lastMirror &&
+          d.lastMirror.testId === 'far-vision-etdrs');
+      }, null, 15000);
+
+    const hostInit = await page.evaluate(() => {
+      const debug = window.__remoteHost.getDebugInfo();
+      let kiosk = null;
+      let channel = null;
+      let cookie = '';
+      try {
+        kiosk = JSON.parse(localStorage.getItem('vt.remote.kiosk.v3') || 'null');
+        const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+        channel = (db.channels || {})[`${debug.kioskId}/${debug.channelId}`] || null;
+        cookie = document.cookie || '';
+      } catch (e) { /* ignore */ }
+      return { debug, kiosk, channel, cookie };
+    });
+    const kioskId = hostInit.debug.kioskId;
+    const initialChannelId = hostInit.debug.channelId;
+    const initialSecret = hostInit.kiosk && hostInit.kiosk.pairSecret;
+    const link = hostInit.debug.links && hostInit.debug.links.firestore;
+    const linkOk = !!(link &&
+      new RegExp(`/remote\\.html#kiosk=${kioskId}&k=${initialSecret || '[A-Z2-9]{24}'}$`).test(link) &&
+      !/\?/.test(link));
+    check('Remote v3 auto-start: Host tự đăng ký kiosk + channel (không bấm QR), khoá lưu localStorage thuần (không cookie), link #kiosk/#k (không query)',
+      hostInit.debug.mode === 'dual' && hostInit.debug.firestoreOnline === true &&
+      hostInit.debug.online === true && hostInit.debug.keyVersion === 1 &&
+      !!hostInit.kiosk && hostInit.kiosk.kioskId === kioskId &&
+      hostInit.kiosk.pairSecret === initialSecret &&
+      hostInit.kiosk.hostMasterKey.length === 24 &&
+      !!hostInit.channel && hostInit.channel.status === 'online' &&
+      typeof hostInit.channel.hostUid === 'string' && hostInit.channel.hostUid.length > 0 &&
+      !hostInit.cookie.includes(initialSecret) && !hostInit.cookie.includes(kioskId) &&
+      linkOk,
+      `mode=${hostInit.debug.mode}/${hostInit.debug.firestoreOnline}, keyV=${hostInit.debug.keyVersion}, kiosk=${kioskId}, link=${link}, cookieLeak=${hostInit.cookie.includes(initialSecret || kioskId)}`);
 
     await page.evaluate(() => document.getElementById('remote-qr-btn').click());
-    await page.waitForTimeout(900);
-    const qr = await page.evaluate(() => {
-      const debug = window.__remoteHost && window.__remoteHost.getDebugInfo ? window.__remoteHost.getDebugInfo() : null;
+    await page.waitForTimeout(400);
+    const panelState = await page.evaluate(() => {
+      const overlay = document.getElementById('remote-panel-overlay');
       return {
-        svg: !!document.querySelector('#remote-qr-svg svg'),
-        urlText: (document.getElementById('remote-qr-url')?.textContent || '').trim(),
-        debug,
-        panel: !!document.getElementById('remote-panel-overlay'),
+        overlay: !!overlay,
+        mode: overlay?.dataset.mode || '',
+        revoked: overlay?.dataset.revoked || '',
+        fsUrl: (document.getElementById('remote-firestore-url')?.textContent || '').trim(),
+        lanUrl: (document.getElementById('remote-lan-url')?.textContent || '').trim(),
+        fsQr: !!document.querySelector('#remote-firestore-qr-svg svg'),
+        statusMode: document.getElementById('remote-panel-status')?.dataset.mode || '',
+        statusText: (document.getElementById('remote-panel-status')?.textContent || '').trim(),
+        keyVersionText: (document.getElementById('remote-key-version')?.textContent || '').trim(),
+        hasRevoke: !!document.getElementById('remote-revoke-btn'),
+        hasRotate: !!document.getElementById('remote-rotate-btn'),
       };
     });
+    await page.evaluate(() => window.__remoteHost.closePanel());
+    check('Remote v3 Panel: 2 khối link LAN + Internet, QR, trạng thái dual, nút Thu hồi/Đổi khoá, keyVersion v1',
+      panelState.overlay && panelState.mode === 'dual' &&
+      panelState.fsUrl === link && panelState.fsQr &&
+      panelState.statusMode === 'dual' && panelState.statusText &&
+      /v1/.test(panelState.keyVersionText) &&
+      panelState.hasRevoke && panelState.hasRotate,
+      `overlay=${panelState.overlay}, mode=${panelState.mode}, qr=${panelState.fsQr}, url=${panelState.fsUrl}, text="${panelState.statusText}", kv="${panelState.keyVersionText}"`);
 
     const remote = await context.newPage();
     await remote.setViewportSize({ width: 390, height: 844 });
     const remoteErrors = [];
     remote.on('console', (m) => { if (m.type() === 'error') remoteErrors.push(m.text().slice(0, 200)); });
     remote.on('pageerror', (e) => remoteErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
-    let approved = false;
-    if (qr.debug && qr.debug.url) {
-      await remote.goto(qr.debug.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      // [FLAKE-1] Chờ app điện thoại khởi động xong thay vì ngủ 1500ms.
-      await waitForUi(remote, 'Remote: app điện thoại boot (#remote-app + __remoteClient)',
-        () => !!document.getElementById('remote-app') && !!window.__remoteClient, null, 8000);
-      await page.bringToFront();      try {
-        const confirm = page.locator('.global-dialog-confirm:visible');
-        await confirm.waitFor({ timeout: 8000 });
-        await confirm.first().click();
-        approved = true;
-      } catch (e) { approved = false; }
-      // [FLAKE-1] Chờ điện thoại nhận ghép cặp ("Đã kết nối", hết khóa) thay vì ngủ 2200ms.
-      await waitPhoneMirror(remote, 'Remote: điện thoại báo "Đã kết nối" sau khi Host duyệt',
-        () => /Đã kết nối/.test((document.getElementById('remote-status-text')?.textContent || '')) &&
-          !document.getElementById('remote-app')?.classList.contains('is-locked'), 12000);
-    }
-    const pairState = await remote.evaluate(() => ({
-      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
-      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
-    }));
-    const hostPair = await page.evaluate(() => ({
-      status: window.__remoteHost?.getDebugInfo?.()?.status || null,
-      badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
-    }));
-    const urlOk = !!(qr.debug && qr.debug.url &&
-      /#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$/.test(qr.debug.url) &&
-      !/\?r=/.test(qr.debug.url));
-    check('Remote: QR SVG + URL #r/#k (không query) → Host duyệt → 2 tab "Đã kết nối"',
-      qr.svg && qr.panel && urlOk && approved &&
-      hostPair.status === 'paired' && /Đã kết nối/.test(pairState.status) && !pairState.locked,
-      `svg=${qr.svg}, urlOk=${urlOk}, approved=${approved}, host=${hostPair.status}/${hostPair.badge}, remote="${pairState.status}", locked=${pairState.locked}`);
+    await remote.goto(link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForUi(remote, 'Remote v3: app điện thoại boot (protocol v3)',
+      () => !!document.getElementById('remote-app') && !!window.__remoteClient &&
+        window.__remoteClient.protocol === 'v3', null, 10000);
+    await waitPhoneMirror(remote, 'Remote v3 zero-confirm: thấy mirror ETDRS + điều khiển ngay',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-etdrs' &&
+        document.querySelectorAll('.remote-letter').length === 5, 12000);
+    const phoneInit = await remote.evaluate((kid) => {
+      let cred = {};
+      try { cred = JSON.parse(localStorage.getItem('vt.remote.phone.cred.v3') || '{}'); } catch (e) { /* ignore */ }
+      return {
+        hash: location.hash,
+        cred,
+        status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        protocol: window.__remoteClient?.protocol,
+        channelId: window.__remoteClient?.channelId,
+        mirrorTestId: window.__remoteClient?.mirror?.testId || null,
+      };
+    }, kioskId);
+    const hostDialogCount = await page.locator('.global-dialog-confirm:visible').count();
+    check('Remote v3 zero-confirm: mở link cố định #kiosk=&k= → kết nối ngay (0 popup), ẩn k khỏi URL, lưu cred localStorage, thấy mirror + điều khiển',
+      /Đã kết nối/.test(phoneInit.status) && !phoneInit.locked &&
+      phoneInit.protocol === 'v3' && phoneInit.channelId === initialChannelId &&
+      phoneInit.hash === `#kiosk=${kioskId}` &&
+      phoneInit.cred[kioskId] === initialSecret && hostDialogCount === 0 &&
+      phoneInit.mirrorTestId === 'far-vision-etdrs',
+      `status="${phoneInit.status}", locked=${phoneInit.locked}, hash=${phoneInit.hash}, credOk=${phoneInit.cred[kioskId] === initialSecret}, hostDialog=${hostDialogCount}, proto=${phoneInit.protocol}`);
 
-    // 2) Mirror đồng bộ + không PHI
+    // Mirror ETDRS khớp Host + không PHI trong mock Firestore (kiosk/channel/commands).
     const hostMirror = await page.evaluate(() => {
       const m = window.__getTestModule('far-vision-etdrs');
       return {
@@ -2824,124 +3165,405 @@ function readSwExpectations() {
       row: (document.getElementById('mirror-row')?.textContent || '').trim(),
       warningExam: document.getElementById('remote-warning-exam')?.hidden === false,
     }));
-    const roomDoc = await page.evaluate((roomId) => {
+    const fsDocs = await page.evaluate(({ kid, ch }) => {
       try {
         const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-        return (db.rooms && db.rooms[roomId]) || null;
-      } catch (e) { return null; }
-    }, qr.debug?.roomId);
-    const roomJson = JSON.stringify(roomDoc || {});
-    const noPhi = !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(roomJson);
-    check('Remote: mirror đúng 5 chữ Sloan + Dòng X/14, không chứa PHI trong RemoteRooms',
-      !!roomDoc && !!roomDoc.mirror &&
+        return {
+          kiosk: (db.kiosks || {})[kid] || null,
+          channel: (db.channels || {})[`${kid}/${ch}`] || null,
+          commands: (db.commands || {})[`${kid}/${ch}`] || {},
+        };
+      } catch (e) { return { kiosk: null, channel: null, commands: {} }; }
+    }, { kid: kioskId, ch: initialChannelId });
+    const fsJson = JSON.stringify(fsDocs);
+    const noPhiFs = !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(fsJson);
+    const mirrorBytes = Buffer.byteLength(JSON.stringify(fsDocs.channel?.mirror || {}), 'utf8');
+    check('Remote v3 mirror ETDRS khớp 5 chữ Sloan + Dòng X/14; bản ghi mock Firestore (kiosk/channel) không PHI, mirror ≤ 4KB',
+      !!fsDocs.kiosk && !!fsDocs.channel && !!fsDocs.channel.mirror &&
       hostMirror.letters.length === 5 && remoteMirror.letters.length === 5 &&
       remoteMirror.letters.join('') === hostMirror.letters.join('') &&
-      remoteMirror.row === hostMirror.row && !remoteMirror.warningExam && noPhi,
-      `host=${hostMirror.letters.join('')} "${hostMirror.row}", remote=${remoteMirror.letters.join('')} "${remoteMirror.row}", phi=${!noPhi}, warning=${remoteMirror.warningExam}`);
+      remoteMirror.row === hostMirror.row && !remoteMirror.warningExam &&
+      noPhiFs && mirrorBytes <= 4096,
+      `host=${hostMirror.letters.join('')} "${hostMirror.row}", remote=${remoteMirror.letters.join('')} "${remoteMirror.row}", phi=${!noPhiFs}, bytes=${mirrorBytes}`);
 
-    // 2b) Điện thoại thứ 2 quét QR khi room đã paired → bị chặn/khóa NGAY.
+    // Điện thoại thứ 2 cùng link cố định (kiosk cho phép nhiều thiết bị) — không cần xác nhận.
     const remoteSecond = await context.newPage();
     await remoteSecond.setViewportSize({ width: 390, height: 844 });
-    await remoteSecond.goto(qr.debug.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    // [FLAKE-1] Chờ khóa ngay (lock hiện, không còn polling) thay vì ngủ 1600ms.
-    await waitForUi(remoteSecond, 'Remote: điện thoại thứ 2 bị khóa ngay (lock hiện, ngừng polling)',
-      () => document.getElementById('remote-lock')?.hidden === false &&
-        !(window.__remoteClient && window.__remoteClient._pollTimer), null, 10000);
+    await remoteSecond.goto(link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitPhoneMirror(remoteSecond, 'Remote v3 thiết bị 2 cùng link: nhận mirror ngay',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-etdrs', 12000);
     const secondPhone = await remoteSecond.evaluate(() => ({
       locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
-      lockVisible: document.getElementById('remote-lock')?.hidden === false,
-      title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
-      poll: window.__remoteClient ? !!window.__remoteClient._pollTimer : null,
+      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+      letters: document.querySelectorAll('.remote-letter').length,
     }));
     await remoteSecond.close();
-    check('Remote: điện thoại thứ 2 quét QR khi đã paired → khóa ngay, không polling',
-      secondPhone.locked && secondPhone.lockVisible && secondPhone.poll === false &&
-      /Không gửi được yêu cầu ghép/.test(secondPhone.title),
-      `locked=${secondPhone.locked}, title="${secondPhone.title}", polling=${secondPhone.poll}`);
+    check('Remote v3: thiết bị thứ 2 cùng link cố định kết nối trực tiếp (0 xác nhận), thấy mirror 5 chữ, không bị khoá',
+      !secondPhone.locked && /Đã kết nối/.test(secondPhone.status) && secondPhone.letters === 5,
+      `locked=${secondPhone.locked}, status="${secondPhone.status}", letters=${secondPhone.letters}`);
 
-    // 3) Điều khiển qua UniversalInput: NEXT/PREV/SHUFFLE
-    const stepStart = hostMirror.step;
-    await remote.click('#remote-next');
-    // [FLAKE-1] Chờ Host đổi bước (NEXT) thay vì ngủ 1100ms.
-    await waitForUi(page, 'Remote NEXT: Host sang bước kế tiếp',
-      (s) => window.__state.stepIndex === s + 1, stepStart, 8000);
-    const afterNext = await page.evaluate(() => ({
-      step: window.__state.stepIndex,
+    // F5 Host: giữ nguyên kioskId/pairSecret/link, điện thoại vẫn kết nối.
+    const beforeReloadHost = await page.evaluate(() => window.__remoteHost.getDebugInfo());
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForUi(page, 'Remote v3 F5 Host: app boot lại + RemoteHost online',
+      () => !!(window.__remoteHost && window.__remoteHost.getDebugInfo && window.__remoteHost.getDebugInfo().firestoreOnline) &&
+        !!window.__state, null, 20000);
+    await dismissCalibrationGate(page);
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
+        startTime: Date.now(), results: [], therapy_records: [],
+      };
+      window.__remoteCaptures = [];
+      document.addEventListener('visionTestCompleted', (e) => {
+        if (e.detail && e.detail.test_type === 'ETDRS Distance VA') {
+          window.__remoteCaptures.push(JSON.parse(JSON.stringify(e.detail)));
+        }
+      });
+    });
+    await page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
+    await waitForUi(page, 'Remote v3 F5 Host: ETDRS render lại',
+      () => window.__state.currentTest === 'far-vision-etdrs' &&
+        !!document.querySelector('#display-board .etdrs-letter'), null, 8000);
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 7;
+      await window.__getTestModule('far-vision-etdrs').render(7);
+    });
+    await waitForUi(page, 'Remote v3 F5 Host: mirror đẩy lại sau reload',
+      () => {
+        const d = window.__remoteHost?.getDebugInfo?.();
+        return !!(d && d.firestoreOnline && d.lastMirror &&
+          d.lastMirror.testId === 'far-vision-etdrs');
+      }, null, 15000);
+    const afterReloadHost = await page.evaluate(() => window.__remoteHost.getDebugInfo());
+    await waitPhoneMirror(remote, 'Remote v3 F5 Host: điện thoại vẫn kết nối, nhận mirror mới',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-etdrs' &&
+        /^[A-Z]{5}$/.test(Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('')), 12000);
+    check('Remote v3 F5 Host: kioskId/pairSecret/channelId/link giữ nguyên 100%, điện thoại không cần duyệt lại vẫn nhận mirror',
+      afterReloadHost.kioskId === kioskId &&
+      afterReloadHost.secret === beforeReloadHost.secret &&
+      afterReloadHost.channelId === beforeReloadHost.channelId &&
+      afterReloadHost.links.firestore === beforeReloadHost.links.firestore &&
+      afterReloadHost.keyVersion === 1,
+      `kiosk=${afterReloadHost.kioskId === kioskId}, secret=${afterReloadHost.secret === beforeReloadHost.secret}, channel=${afterReloadHost.channelId === beforeReloadHost.channelId}, link=${afterReloadHost.links.firestore === beforeReloadHost.links.firestore}`);
+
+    // F5 Phone: URL chỉ còn #kiosk= (hoặc mất hash) → tự đọc localStorage cred → kết nối lại.
+    await remote.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForUi(remote, 'Remote v3 F5 Phone: boot lại + tự dùng cred localStorage',
+      () => !!window.__remoteClient && window.__remoteClient.protocol === 'v3' &&
+        !document.getElementById('remote-app')?.classList.contains('is-locked'), null, 10000);
+    await waitPhoneMirror(remote, 'Remote v3 F5 Phone: kết nối lại bằng cred đã lưu, thấy mirror',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-etdrs' &&
+        document.querySelectorAll('.remote-letter').length === 5, 12000);
+    const phoneAfterReload = await remote.evaluate(() => ({
+      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+      hash: location.hash,
+      channelId: window.__remoteClient?.channelId,
+      testId: window.__remoteClient?.mirror?.testId || null,
     }));
-    await remote.click('#remote-prev');
-    // [FLAKE-1] Chờ Host về bước cũ (PREV) thay vì ngủ 1100ms.
-    await waitForUi(page, 'Remote PREV: Host về bước cũ',
-      (s) => window.__state.stepIndex === s, stepStart, 8000);
-    const afterPrev = await page.evaluate(() => window.__state.stepIndex);
-    const lettersBeforeRemoteShuffle = await page.evaluate(() => {
+    check('Remote v3 F5 Phone: URL chỉ còn #kiosk=, tự lấy pairSecret từ localStorage → kết nối lại ngay, không khoá',
+      /Đã kết nối/.test(phoneAfterReload.status) && !phoneAfterReload.locked &&
+      phoneAfterReload.channelId === initialChannelId &&
+      phoneAfterReload.testId === 'far-vision-etdrs' &&
+      phoneAfterReload.hash === `#kiosk=${kioskId}`,
+      `status="${phoneAfterReload.status}", locked=${phoneAfterReload.locked}, hash=${phoneAfterReload.hash}, channelOk=${phoneAfterReload.channelId === initialChannelId}`);
+
+    // Picker 27 bài (6 nhóm + Tất cả) trên 390×844.
+    await remote.click('#remote-picker-btn');
+    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 27 bài',
+      () => document.getElementById('remote-picker-overlay')?.hidden === false &&
+        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 27, null, 5000);
+    const pickerInfo = await remote.evaluate(async () => {
+      const ids = Array.from(document.querySelectorAll('#remote-picker-list [data-test-id]'))
+        .map((b) => b.dataset.testId);
+      const tabs = Array.from(document.querySelectorAll('#remote-picker-tabs [data-group]'))
+        .map((b) => b.dataset.group);
+      const cat = await import('/js/remote_catalog.js');
+      const active = document.querySelector('#remote-picker-list .picker-item.is-active');
+      const minH = Math.min(...Array.from(document.querySelectorAll('#remote-picker-overlay button'))
+        .filter((b) => b.offsetParent !== null).map((b) => b.getBoundingClientRect().height));
+      return {
+        ids, tabs,
+        catalog: cat.REMOTE_TEST_IDS.slice(),
+        activeId: active ? active.dataset.testId : null,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minH,
+      };
+    });
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-picker-390.png') });
+    check('Remote v3 Picker 390×844: đủ 27/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
+      pickerInfo.ids.length === 27 &&
+      JSON.stringify(pickerInfo.ids) === JSON.stringify(pickerInfo.catalog) &&
+      ['all', 'far', 'near', 'binocular', 'neuro', 'pediatric', 'auto'].every((g) => pickerInfo.tabs.includes(g)) &&
+      pickerInfo.activeId === 'far-vision-etdrs' &&
+      pickerInfo.overflowX <= 2 && pickerInfo.minH >= 44,
+      `items=${pickerInfo.ids.length}, tabs=${pickerInfo.tabs.join(',')}, active=${pickerInfo.activeId}, overflow=${pickerInfo.overflowX}, minH=${pickerInfo.minH?.toFixed(1)}`);
+    await remote.click('[data-test="remote-picker-tab-auto"]');
+    const autoTabCount = await remote.evaluate(() => document.querySelectorAll('#remote-picker-list [data-test-id]').length);
+    await remote.click('[data-test="remote-picker-tab-all"]');
+    await remote.click('[data-test="remote-picker-item-far-vision-snellen"]');
+    await waitForUi(page, 'Remote v3 SELECT_TEST từ picker: Host mở Snellen',
+      () => window.__state.currentTest === 'far-vision-snellen' &&
+        window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === 'far-vision-snellen', null, 10000);
+    await waitPhoneMirror(remote, 'Remote v3 SELECT_TEST: điện thoại chuyển view VA Snellen',
+      () => document.getElementById('remote-app')?.classList.contains('is-va') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-snellen' &&
+        !document.getElementById('remote-app')?.classList.contains('is-unsupported'), 10000);
+    const pickerSelect = await remote.evaluate(() => ({
+      isVa: document.getElementById('remote-app')?.classList.contains('is-va'),
+      label: (document.getElementById('va-chart-name')?.textContent || '').trim(),
+      testId: window.__remoteClient?.mirror?.testId || null,
+      pickerHidden: document.getElementById('remote-picker-overlay')?.hidden !== false,
+    }));
+    const selectHostDialog = await page.locator('.global-dialog-confirm:visible').count();
+    check('Remote v3 Picker lọc Auto = 5 bài; chạm Snellen → SELECT_TEST mở đúng bài trên Host + điện thoại chuyển view VA (0 popup)',
+      autoTabCount === 5 && pickerSelect.isVa && /Snellen/.test(pickerSelect.label) &&
+      pickerSelect.testId === 'far-vision-snellen' && pickerSelect.pickerHidden &&
+      selectHostDialog === 0,
+      `auto=${autoTabCount}, isVa=${pickerSelect.isVa}, label="${pickerSelect.label}", testId=${pickerSelect.testId}, dialog=${selectHostDialog}`);
+
+    // Vòng lặp đủ 27/27 bài Khám trên Host + Remote 390×844.
+    const catalogIds = await page.evaluate(async () => (await import('/js/remote_catalog.js')).REMOTE_TEST_IDS.slice());
+    const loopFailures = [];
+    const loopResults = [];
+    for (const id of catalogIds) {
+      const sent = await remote.evaluate((tid) => window.__remoteClient._send('SELECT_TEST', { testId: tid }), id);
+      const hostOk = await waitForUi(page, `SELECT_TEST ${id}: Host mở bài + mirror`,
+        (tid) => window.__state.currentTest === tid &&
+          window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
+      const phoneOk = await waitPhoneMirror(remote, `Remote 27/27: ${id} nhận mirror + view hợp lệ`,
+        (tid) => {
+          const c = window.__remoteClient;
+          const m = c && c.mirror;
+          const app = document.getElementById('remote-app');
+          if (!m || m.testId !== tid || !app) return false;
+          if (app.classList.contains('is-unsupported') || app.classList.contains('is-locked')) return false;
+          const view = app.classList.contains('is-etdrs') ? 'etdrs'
+            : app.classList.contains('is-va') ? 'va'
+              : app.classList.contains('is-generic') ? 'generic' : 'other';
+          if (view === 'other') return false;
+          if (view === 'generic') {
+            return (document.querySelector('[data-test="generic-view"]')?.innerText || '').trim().length > 0;
+          }
+          if (view === 'va') {
+            const name = (document.getElementById('va-chart-name')?.textContent || '').trim();
+            return name.length > 0 && name !== '—';
+          }
+          return document.querySelectorAll('.remote-letter:not(.is-empty)').length > 0;
+        }, id, 10000);
+      const info = await remote.evaluate((tid) => {
+        const app = document.getElementById('remote-app');
+        const c = window.__remoteClient;
+        const m = (c && c.mirror) || {};
+        const buttons = Array.from(document.querySelectorAll('#remote-app button'))
+          .filter((b) => b.offsetParent !== null);
+        const heights = buttons.map((b) => b.getBoundingClientRect().height);
+        const view = app?.classList.contains('is-etdrs') ? 'etdrs'
+          : app?.classList.contains('is-va') ? 'va'
+            : app?.classList.contains('is-generic') ? 'generic' : 'other';
+        const json = JSON.stringify(m);
+        return {
+          tid,
+          testId: m.testId || null,
+          workspace: m.workspace || null,
+          view,
+          locked: !!app?.classList.contains('is-locked'),
+          unsupported: !!app?.classList.contains('is-unsupported'),
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          minButton: heights.length ? Math.min(...heights) : 0,
+          bytes: new TextEncoder().encode(json).length,
+          phi: /patientId|patientName|SMOKE_LOCAL|\byob\b|\bphone\b/i.test(json),
+        };
+      }, id);
+      const ok = sent && hostOk && phoneOk && info.testId === id &&
+        info.workspace === 'diagnostic' &&
+        (info.view === 'etdrs' || info.view === 'va' || info.view === 'generic') &&
+        !info.locked && !info.unsupported && info.overflowX <= 2 &&
+        info.minButton >= 44 && info.bytes <= 4096 && !info.phi;
+      loopResults.push({ id, ok, info });
+      if (!ok) {
+        loopFailures.push(`${id}: sent=${sent} host=${hostOk} phone=${phoneOk} ` +
+          `view=${info.view}/${info.workspace}/${info.testId} lock=${info.locked} unsup=${info.unsupported} ` +
+          `over=${info.overflowX} minBtn=${info.minButton?.toFixed(1)} bytes=${info.bytes} phi=${info.phi}`);
+      }
+    }
+    check('Remote v3 27/27 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
+      loopFailures.length === 0 && loopResults.length === 27 &&
+      new Set(loopResults.map((r) => r.id)).size === 27,
+      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `27/27 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
+    const loopViews = loopResults.reduce((acc, r) => { acc[r.info.view] = (acc[r.info.view] || 0) + 1; return acc; }, {});
+    check('Remote v3 27/27 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
+      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 23,
+      JSON.stringify(loopViews));
+
+    // Thực thi ít nhất 1 lệnh thật cho mỗi nhóm bài (6 nhóm).
+    const selectRemote = async (id) => {
+      await remote.evaluate((tid) => window.__remoteClient._send('SELECT_TEST', { testId: tid }), id);
+      await waitForUi(page, `Group setup ${id}: Host mở bài`,
+        (tid) => window.__state.currentTest === tid &&
+          window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
+      await waitPhoneMirror(remote, `Group setup ${id}: phone nhận mirror`,
+        (tid) => window.__remoteClient?.mirror?.testId === tid, id, 10000);
+    };
+    const groupResults = {};
+    // Nhóm Xa: ETDRS NEXT/PREV/SHUFFLE (trên thanh điều hướng ETDRS).
+    await selectRemote('far-vision-etdrs');
+    const stepFar = await page.evaluate(() => window.__state.stepIndex);
+    const lettersFarBefore = await page.evaluate(() => {
       const m = window.__getTestModule('far-vision-etdrs');
       return m._letters.slice(0, m._total).join('');
     });
+    await remote.click('#remote-next');
+    const farNext = await waitForUi(page, 'Nhóm Xa: ETDRS NEXT',
+      (s) => window.__state.stepIndex === s + 1, stepFar, 8000);
+    await remote.click('#remote-prev');
+    const farPrev = await waitForUi(page, 'Nhóm Xa: ETDRS PREV',
+      (s) => window.__state.stepIndex === s, stepFar, 8000);
     await remote.click('#remote-shuffle');
-    // [FLAKE-1] Chờ Host đổi bộ chữ thay vì ngủ 1300ms.
-    await waitForUi(page, 'Remote SHUFFLE: Host đổi bộ chữ (khác bộ cũ)',
-      (before) => window.__getTestModule('far-vision-etdrs')._letters.slice(0, window.__getTestModule('far-vision-etdrs')._total).join('') !== before,
-      lettersBeforeRemoteShuffle, 8000);
-    const afterShuffle = await page.evaluate(() => {
+    const farShuffle = await waitForUi(page, 'Nhóm Xa: ETDRS SHUFFLE đổi bộ chữ',
+      (before) => {
+        const m = window.__getTestModule('far-vision-etdrs');
+        return m._letters.slice(0, m._total).join('') !== before;
+      }, lettersFarBefore, 8000);
+    const lettersFarAfter = await page.evaluate(() => {
       const m = window.__getTestModule('far-vision-etdrs');
-      return { letters: m._letters.slice(0, m._total).join(''), step: window.__state.stepIndex };
+      return m._letters.slice(0, m._total).join('');
     });
-    // Cho dien thoai hien dung bo chu moi: mirror sau shuffle co the MAT
-    // khi tab dien thoai bi an (cung ho voi check NEXT/PREV bang hop nhat).
-    // Het 6s chua thay thi doc lai room 1 lan qua _probeOnce roi cho tiep.
-    // [FLAKE-1] Dùng waitForUi (polling 100ms) — rAF bị treo khi tab ở nền.
-    const shufflePhoneHas = () => waitForUi(remote, 'Remote: điện thoại hiện bộ chữ mới sau Đổi chữ',
-      (exp) => Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('') === exp,
-      afterShuffle.letters, 6000);
-    if (!(await shufflePhoneHas())) {
-      await remote.evaluate(() => window.__remoteClient?._probeOnce?.());
-      await shufflePhoneHas();
-    }
-    const remoteAfterShuffle = await remote.evaluate(() => ({
-      letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
-      row: (document.getElementById('mirror-row')?.textContent || '').trim(),
-    }));
-    const hostRowAfterShuffle = await page.evaluate(() => (document.getElementById('etdrs-row-indicator')?.textContent || '').trim());
-    check('Remote: ▶/◀/Đổi chữ đi qua UniversalInput → Host đổi đúng bước/chữ, mirror khớp 100%',
-      afterNext.step === stepStart + 1 && afterPrev === stepStart &&
-      afterShuffle.step === stepStart && afterShuffle.letters !== lettersBeforeRemoteShuffle &&
-      remoteAfterShuffle.letters === afterShuffle.letters && remoteAfterShuffle.row === hostRowAfterShuffle,
-      `step ${stepStart}→${afterNext.step}→${afterPrev}, shuffle ${lettersBeforeRemoteShuffle}→${afterShuffle.letters}, remote=${remoteAfterShuffle.letters} "${remoteAfterShuffle.row}"`);
+    await waitPhoneMirror(remote, 'Nhóm Xa: mirror điện thoại khớp 5 chữ sau SHUFFLE',
+      (expected) => Array.from(document.querySelectorAll('.remote-letter'))
+        .map((e) => e.dataset.letter || '').join('') === expected,
+      lettersFarAfter, 8000);
+    groupResults.far = farNext && farPrev && farShuffle;
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-etdrs-390.png') });
 
-    // 3b) SET_EYE/SHUFFLE: mirror chỉ được publish SAU khi render xong —
-    // không có lần ghi nào rowIndex null / thiếu 5 chữ (điện thoại không nháy).
+    // Nhóm Gần: N-point NEXT tăng cỡ.
+    await selectRemote('near-vision-npoint');
+    const npointBefore = await page.evaluate(() => Number(window.__getTestModule('near-vision-npoint')._currentIndex || 0));
+    await remote.click('[data-test="generic-next"]');
+    const npointOk = await waitForUi(page, 'Nhóm Gần: N-point NEXT đổi cấp',
+      (b) => Number(window.__getTestModule('near-vision-npoint')._currentIndex || 0) !== b, npointBefore, 8000);
+    await waitPhoneMirror(remote, 'Nhóm Gần: mirror N-point cập nhật',
+      () => /Cấp 2\//.test(document.getElementById('generic-summary')?.textContent || '') ||
+        /Cấp 2\//.test(document.getElementById('generic-phase')?.textContent || ''), 8000);
+    groupResults.near = npointOk;
+
+    // Nhóm Hai mắt: Astigmatism đổi mắt.
+    await selectRemote('astigmatism');
+    const astigEyeBefore = await page.evaluate(() => window.__getTestModule('astigmatism')._selectedEye || 'OD');
+    const astigTargetEye = astigEyeBefore === 'OD' ? 'OS' : 'OD';
+    await remote.click(`[data-test="generic-eyes"] [data-test="generic-eye-${astigTargetEye}"]`);
+    const astigOk = await waitForUi(page, 'Nhóm Hai mắt: Astigmatism đổi mắt',
+      ({ eye }) => window.__getTestModule('astigmatism')._selectedEye === eye, { eye: astigTargetEye }, 8000);
+    await waitPhoneMirror(remote, 'Nhóm Hai mắt: mirror Astigmatism cập nhật mắt',
+      ({ eye }) => document.querySelector(`[data-test="generic-eyes"] [data-test="generic-eye-${eye}"]`)?.getAttribute('aria-pressed') === 'true',
+      { eye: astigTargetEye }, 8000);
+    groupResults.binocular = astigOk;
+
+    // Nhóm Võng mạc/Thần kinh: Ishihara NEXT sang bảng sau + artifact.
+    await selectRemote('retina-ishihara');
+    const ishBefore = await page.evaluate(() => {
+      const m = window.__getTestModule('retina-ishihara');
+      return Number(typeof m._currentIndex === 'function' ? m._currentIndex() : 0);
+    });
+    await remote.click('[data-test="generic-next"]');
+    const ishOk = await waitForUi(page, 'Nhóm Võng mạc: Ishihara NEXT sang bảng sau',
+      (b) => {
+        const m = window.__getTestModule('retina-ishihara');
+        return Number(typeof m._currentIndex === 'function' ? m._currentIndex() : 0) !== b;
+      }, ishBefore, 8000);
+    await waitPhoneMirror(remote, 'Nhóm Võng mạc: mirror Ishihara cập nhật bảng',
+      () => /Bảng 2\//.test(document.getElementById('generic-summary')?.textContent || '') ||
+        /2\//.test(document.getElementById('generic-phase')?.textContent || ''), 8000);
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-ishihara-390.png') });
+    groupResults.neuro = ishOk;
+
+    // Nhóm Nhi khoa: Hiding Heidi xử lý Đúng (giảm tương phản).
+    await selectRemote('hiding-heidi');
+    const heidiBefore = await page.evaluate(() => {
+      const m = window.__getTestModule('hiding-heidi');
+      return { state: m._state || 'intro', idx: Number(m._contrastIndex || 0) };
+    });
+    await remote.click('[data-test="generic-action-correct"]');
+    const heidiOk = await waitForUi(page, 'Nhóm Nhi khoa: Hiding Heidi Đúng giảm tương phản',
+      (b) => {
+        const m = window.__getTestModule('hiding-heidi');
+        return (m._state || 'intro') !== b.state || Number(m._contrastIndex || 0) !== b.idx;
+      }, heidiBefore, 8000);
+    await waitPhoneMirror(remote, 'Nhóm Nhi khoa: mirror Heidi cập nhật mức tương phản',
+      () => /25%/.test(document.getElementById('generic-summary')?.textContent || '') ||
+        /25%/.test(document.getElementById('generic-metrics')?.textContent || ''), 8000);
+    groupResults.pediatric = heidiOk;
+
+    // Nhóm Auto: Auto Distance VA D-Pad OK bắt đầu (intro → prep) + artifact.
+    await selectRemote('far-vision-auto-distance-va');
+    const autoBefore = await page.evaluate(() => window.__getTestModule('far-vision-auto-distance-va')._state || 'intro');
+    const dpadVisible = await remote.evaluate(() => {
+      const b = document.querySelector('[data-test="dpad-ok"]');
+      return !!b && b.offsetParent !== null && b.getBoundingClientRect().height >= 44;
+    });
+    await remote.click('[data-test="dpad-ok"]');
+    const autoOk = await waitForUi(page, 'Nhóm Auto: Auto Distance VA D-Pad OK bắt đầu',
+      (b) => (window.__getTestModule('far-vision-auto-distance-va')._state || 'intro') !== b, autoBefore, 8000);
+    await waitPhoneMirror(remote, 'Nhóm Auto: mirror Auto cập nhật phase',
+      () => /prep/.test(document.getElementById('generic-phase')?.textContent || '') ||
+        /Chuẩn bị/.test(document.getElementById('generic-summary')?.textContent || ''), 8000);
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-auto-dpad-390.png') });
+    groupResults.auto = autoOk && dpadVisible;
+    check('Remote v3 điều khiển thật mỗi nhóm: Xa (ETDRS ▶/◀/🔀), Gần (N-point NEXT), Hai mắt (Astigmatism đổi mắt), Võng mạc (Ishihara NEXT), Nhi (Heidi bắt đầu), Auto (D-Pad OK + click thật)',
+      Object.values(groupResults).every(Boolean) && dpadVisible,
+      `far=${groupResults.far}, near=${groupResults.near}, binocular=${groupResults.binocular}, neuro=${groupResults.neuro}, pediatric=${groupResults.pediatric}, auto=${groupResults.auto}/dpad=${dpadVisible}`);
+    check('Remote v3 artifact 390×844: remote-picker-390.png, remote-etdrs-390.png, remote-ishihara-390.png, remote-auto-dpad-390.png',
+      ['remote-picker-390.png', 'remote-etdrs-390.png', 'remote-ishihara-390.png', 'remote-auto-dpad-390.png']
+        .every((f) => fs.existsSync(path.join(ARTIFACTS, f))),
+      'đủ 4 artifact 390px');
+
+    // ================================================================
+    // ETDRS controls: mirror writes, khóa UI, chấm sai + Lưu EMR
+    // ================================================================
+    await selectRemote('far-vision-etdrs');
+    await page.evaluate(async () => {
+      window.__state.stepIndex = 7;
+      await window.__getTestModule('far-vision-etdrs').render(7);
+    });
+    await waitPhoneMirror(remote, 'ETDRS reset: mirror 5 chữ + Dòng X/14',
+      () => /Dòng \d+\/14/.test(document.getElementById('mirror-row')?.textContent || '') &&
+        document.querySelectorAll('.remote-letter').length === 5, 8000);
+    // Mirror chỉ publish sau render — không ghi mirror rỗng.
     await page.evaluate(() => {
       window.__mirrorWrites = [];
-      const t = window.__remoteHost && window.__remoteHost.transport;
+      const t = window.__remoteHost && window.__remoteHost.firestoreTransport;
       if (t && !t.__mirrorRecorder) {
         t.__mirrorRecorder = true;
-        const orig = t.updateRoom.bind(t);
-        t.updateRoom = (roomId, patch) => {
+        const orig = t.updateChannel.bind(t);
+        t.updateChannel = (kid, ch, patch) => {
           if (patch && patch.mirror) {
             window.__mirrorWrites.push({
               rowIndex: patch.mirror.rowIndex == null ? null : Number(patch.mirror.rowIndex),
               letters: Array.isArray(patch.mirror.letters) ? patch.mirror.letters.length : null,
             });
           }
-          return orig(roomId, patch);
+          return orig(kid, ch, patch);
         };
       }
     });
     await remote.click('#eye-seg [data-eye="OU"]');
-    // [FLAKE-1] Chờ mirror publish lần 1 sau SET_EYE thay vì ngủ 1500ms.
-    await waitForUi(page, 'Remote SET_EYE: mirror ghi lần 1 sau render',
+    await waitForUi(page, 'ETDRS SET_EYE: mirror ghi lần 1 sau render',
       () => (window.__mirrorWrites || []).length >= 1, null, 8000);
     await remote.click('#remote-shuffle');
-    // [FLAKE-1] Chờ mirror publish lần 2 sau SHUFFLE thay vì ngủ 1600ms.
-    await waitForUi(page, 'Remote SHUFFLE: mirror ghi lần 2 sau render',
+    await waitForUi(page, 'ETDRS SHUFFLE: mirror ghi lần 2 sau render',
       () => (window.__mirrorWrites || []).length >= 2, null, 8000);
     const mirrorWrites = await page.evaluate(() => window.__mirrorWrites || []);
-    check('Remote: SET_EYE/SHUFFLE chỉ publish mirror sau render — không có mirror rỗng',
+    check('Remote v3 ETDRS SET_EYE/SHUFFLE: chỉ publish mirror sau render, không có mirror rỗng',
       mirrorWrites.length >= 2 &&
       mirrorWrites.every((w) => w.rowIndex !== null && w.letters === 5),
       `writes=${mirrorWrites.length}, rows=${mirrorWrites.map((w) => w.rowIndex).join('/')}, letters=${mirrorWrites.map((w) => w.letters).join('/')}`);
 
-    // 3c) Workspace Huấn luyện: điện thoại KHÔNG hiện điều khiển ETDRS.
+    // Workspace Huấn luyện giả lập trên mirror → không cho điều khiển ETDRS.
     const therapeuticView = await remote.evaluate(() => {
       const c = window.__remoteClient;
       const orig = c.mirror;
@@ -2957,12 +3579,12 @@ function readSwExpectations() {
       c._render();
       return res;
     });
-    check('Remote: workspace Huấn luyện → không hiện/không cho điều khiển ETDRS',
+    check('Remote v3: workspace Huấn luyện → ẩn/mờ điều khiển ETDRS, không chạy ngầm bài Khám',
       /—\/14/.test(therapeuticView.row) && therapeuticView.saveDisabled &&
       therapeuticView.prevDisabled && therapeuticView.lettersDisabled,
       `row="${therapeuticView.row}", save=${therapeuticView.saveDisabled}, prev=${therapeuticView.prevDisabled}, letters=${therapeuticView.lettersDisabled}`);
 
-    // 3d) Host hiển thị < 5 chữ hoặc khóa: nút chấm nhanh vượt total + chữ Sloan phải khóa.
+    // Host < 5 chữ / khóa → nút chấm nhanh vượt total + chữ Sloan khóa.
     const narrowView = await remote.evaluate(() => {
       const c = window.__remoteClient;
       const orig = c.mirror;
@@ -2982,17 +3604,97 @@ function readSwExpectations() {
       c._render();
       return { overflowLocked, lettersLocked, enabled: quick.filter((b) => !b.disabled).map((b) => b.k) };
     });
-    check('Remote: Host < 5 chữ → nút chấm nhanh vượt total bị khóa; khóa → chữ Sloan bị khóa',
+    check('Remote v3: Host < 5 chữ → nút chấm nhanh vượt total khóa; khi khóa → chữ Sloan khóa',
       narrowView.overflowLocked && narrowView.lettersLocked,
       `enabled=${narrowView.enabled.join(',')}, overflowLocked=${narrowView.overflowLocked}, lettersLocked=${narrowView.lettersLocked}`);
 
+    // Chấm sai & Lưu EMR (cảnh báo chưa phiên khám + double-save).
+    await page.evaluate(() => {
+      window.__currentExam = null;
+      window.__remoteHost.publishMirror(undefined, { force: true });
+    });
+    await waitPhoneMirror(remote, 'Remote v3 chấm: cảnh báo chưa mở phiên khám',
+      () => document.getElementById('remote-warning-exam')?.hidden === false, 10000);
+    const examWarn = await remote.evaluate(() => document.getElementById('remote-warning-exam')?.hidden === false);
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
+        startTime: Date.now(), results: [], therapy_records: [],
+      };
+      window.__remoteHost.publishMirror(undefined, { force: true });
+    });
+    await waitPhoneMirror(remote, 'Remote v3 chấm: hết cảnh báo khi có phiên khám',
+      () => document.getElementById('remote-warning-exam')?.hidden === true, 8000);
+    await remote.click('.remote-letter[data-letter-index="0"]', { timeout: 10000 });
+    await remote.click('.remote-letter[data-letter-index="1"]', { timeout: 10000 });
+    await waitPhoneMirror(remote, 'Remote v3 chấm sai 2 chữ: banner dừng hiện',
+      () => document.getElementById('remote-stop-banner')?.hidden === false, 15000);
+    const wrongState = await page.evaluate(() => ({
+      pressed: document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length,
+      note: (document.getElementById('etdrs-score-note')?.textContent || '').trim(),
+    }));
+    const stopBanner = await remote.evaluate(() => document.getElementById('remote-stop-banner')?.hidden === false);
+    await remote.click('#eye-seg [data-eye="OS"]');
+    await waitForUi(page, 'Remote v3 chấm: Host đổi mắt OS',
+      () => window.__getTestModule('far-vision-etdrs')._selectedEye === 'OS', null, 8000);
+    const eyeState = await page.evaluate(() => window.__getTestModule('far-vision-etdrs')._selectedEye);
+    await remote.click('#quick-score [data-correct="4"]');
+    await waitPhoneMirror(remote, 'Remote v3 Lưu: mirror correctCount về → nút Lưu bật',
+      () => !document.getElementById('remote-save')?.disabled, 8000);
+    await remote.click('#remote-save');
+    await page.bringToFront();
+    await waitForUi(page, 'Remote v3 Lưu: Host xử lý SAVE → "Đã lưu ✓"',
+      () => (document.getElementById('etdrs-save-btn')?.textContent || '').trim() === 'Đã lưu ✓', null, 8000);
+    await remote.bringToFront();
+    await waitPhoneMirror(remote, 'Remote v3 Lưu: điện thoại hiện "Đã lưu ✓" + khóa nút',
+      () => {
+        const b = document.getElementById('remote-save');
+        return !!b && (b.textContent || '').trim() === 'Đã lưu ✓' && b.disabled;
+      }, 8000);
+    const saveState = await page.evaluate(() => ({
+      captures: (window.__remoteCaptures || []).length,
+      osSaved: (window.__remoteCaptures || []).some((c) => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)']),
+      hostLabel: (document.getElementById('etdrs-save-btn')?.textContent || '').trim(),
+    }));
+    const remoteSave = await remote.evaluate(() => {
+      const b = document.getElementById('remote-save');
+      return { label: (b?.textContent || '').trim(), disabled: !!b?.disabled };
+    });
+    await remote.evaluate(() => {
+      const b = document.getElementById('remote-save');
+      if (b) { b.disabled = false; b.click(); }
+    });
+    await page.waitForTimeout(700);
+    const capturesAfterRetry = await page.evaluate(() => (window.__remoteCaptures || []).length);
+    check('Remote v3 ETDRS: chạm 2 chữ sai → Host mờ 2 chữ + banner dừng; OS + Lưu → EMR 1 lần, 2 tab "Đã lưu ✓", khóa double-save',
+      examWarn && wrongState.pressed === 2 && /ngưỡng dừng/i.test(wrongState.note) && stopBanner &&
+      eyeState === 'OS' && saveState.osSaved && saveState.captures === 1 &&
+      saveState.hostLabel === 'Đã lưu ✓' && remoteSave.label === 'Đã lưu ✓' && remoteSave.disabled &&
+      capturesAfterRetry === 1,
+      `warn=${examWarn}, wrong=${wrongState.pressed}, note="${wrongState.note.slice(0, 40)}", banner=${stopBanner}, eye=${eyeState}, os=${saveState.osSaved}, caps=${saveState.captures}→${capturesAfterRetry}, host="${saveState.hostLabel}", remote="${remoteSave.label}"/${remoteSave.disabled}`);
+
+    // Responsive 390×844 artifact
+    const resp = await remote.evaluate(() => {
+      const app = document.getElementById('remote-app');
+      const buttons = Array.from(document.querySelectorAll('#remote-app button'))
+        .filter((b) => b.offsetParent !== null);
+      const heights = buttons.map((b) => b.getBoundingClientRect().height);
+      return {
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minButton: heights.length ? Math.min(...heights) : 0,
+        width: window.innerWidth,
+        appVisible: !!app && app.getBoundingClientRect().width > 0,
+      };
+    });
+    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-390.png') });
+    check('Remote v3 390×844: không tràn ngang (overflowX ≤ 2), nút chạm ≥ 44px, artifact remote-390.png',
+      resp.appVisible && resp.width === 390 && resp.overflowX <= 2 && resp.minButton >= 44,
+      `overflowX=${resp.overflowX}, minButton=${resp.minButton?.toFixed(1)}px, viewport=${resp.width}`);
+
     // ================================================================
-    // REMOTE v2.1.1 (M1) — giám sát + PAUSE/MUTE/STOP, throttle mirror
+    // M1 (catch) — giữ nguyên 100% luồng giám sát + PAUSE/MUTE/STOP
     // ================================================================
-    const etdrsMirrorBefore = await page.evaluate((roomId) => {
-      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
-    }, qr.debug?.roomId);
+    const etdrsMirrorBefore = await page.evaluate(() => window.__remoteHost.getDebugInfo().lastMirror || null);
 
     await page.evaluate(() => {
       window.__m1RemoteSaves = [];
@@ -3005,13 +3707,11 @@ function readSwExpectations() {
         });
       }
     });
-    // P0#1 — Lobby Huấn luyện: KHÔNG được fallback về ETDRS của workspace Khám.
     const etdrsGuardBefore = await page.evaluate(() => ({
       stepIndex: window.__state?.stepIndex,
       eye: window.__getTestModule('far-vision-etdrs')?._selectedEye ?? null,
     }));
     await page.evaluate(() => window.startTherapyModule('M1'));
-    // [FLAKE-1] Chờ Lobby M1 hiện (nút fullscreen) thay vì ngủ 900ms.
     await waitForUi(page, 'Remote Lobby M1: nút bắt đầu fullscreen hiện',
       () => !!document.getElementById('btn-start-fullscreen'), null, 8000);
     const lobbyResolve = await page.evaluate((guard) => {
@@ -3027,7 +3727,6 @@ function readSwExpectations() {
         setEye, setLens, before: guard, after,
       };
     }, etdrsGuardBefore);
-    // [FLAKE-1] Chờ điện thoại hiện banner "chưa hỗ trợ Remote" thay vì ngủ 900ms.
     await waitPhoneMirror(remote, 'Remote Lobby: điện thoại hiện banner không hỗ trợ (thay khung ETDRS)',
       () => document.getElementById('remote-unsupported-banner')?.hidden === false, 10000);
     const lobbyPhone = await remote.evaluate(() => ({
@@ -3041,7 +3740,7 @@ function readSwExpectations() {
       lensDisabled: Array.from(document.querySelectorAll('#lens-seg [data-lens]')).every((b) => b.disabled),
       lettersLive: document.querySelectorAll('.remote-letter:not(:disabled)').length,
     }));
-    check('Remote Lobby Huấn luyện: không fallback ETDRS, SET_EYE/SET_LENS bị từ chối, Host ETDRS không đổi, điện thoại hiện banner thay khung ETDRS',
+    check('Remote v3 Lobby Huấn luyện: không fallback ETDRS, SET_EYE/SET_LENS bị từ chối, Host ETDRS không đổi, điện thoại hiện banner thay khung ETDRS',
       !lobbyResolve.cur && lobbyResolve.workspace === 'therapeutic' && lobbyResolve.testId === null && !lobbyResolve.module &&
       lobbyResolve.setEye.ok === false && lobbyResolve.setLens.ok === false &&
       lobbyResolve.before.stepIndex === lobbyResolve.after.stepIndex && lobbyResolve.before.eye === lobbyResolve.after.eye &&
@@ -3050,8 +3749,6 @@ function readSwExpectations() {
       lobbyPhone.eyeDisabled && lobbyPhone.lensDisabled && lobbyPhone.lettersLive === 0,
       `cur=${lobbyResolve.cur}, resolve=${lobbyResolve.workspace}/${lobbyResolve.testId}/${lobbyResolve.module}, eye=${lobbyResolve.setEye?.ok}, lens=${lobbyResolve.setLens?.ok}, step ${lobbyResolve.before?.stepIndex}→${lobbyResolve.after?.stepIndex}, phone isM1=${lobbyPhone.isM1}, banner=${lobbyPhone.banner}/"${lobbyPhone.bannerText.slice(0, 30)}", eyeOff=${lobbyPhone.eyeDisabled}, lettersOn=${lobbyPhone.lettersLive}`);
 
-    // P0#1 (tiếp) — bài M2–M13 chưa có handleRemoteCommand: coi như bài không
-    // hỗ trợ Remote; tuyệt đối không chạy ngầm ETDRS.
     const otherGameResolve = await page.evaluate(() => {
       const h = window.__remoteHost;
       window.therapeuticMenu.currentGame = { testId: 'M2', label: 'M2: Khớp khung' };
@@ -3061,8 +3758,7 @@ function readSwExpectations() {
       window.therapeuticMenu.currentGame = null;
       return { workspace: a.workspace, testId: a.testId, setEye, hasHandler: typeof a.module?.handleRemoteCommand === 'function' };
     });
-    // [FLAKE-1] Chờ điện thoại báo bài chưa hỗ trợ Remote thay vì ngủ 900ms.
-    await waitPhoneMirror(remote, 'Remote M2–M13: điện thoại báo "chưa hỗ trợ" Remote',
+    await waitPhoneMirror(remote, 'Remote M2–M13: điện thoại báo bài chưa hỗ trợ Remote',
       () => /chưa hỗ trợ/.test(document.getElementById('remote-unsupported-banner')?.textContent || ''),
       10000);
     const otherPhone = await remote.evaluate(() => ({
@@ -3072,39 +3768,32 @@ function readSwExpectations() {
       eyeDisabled: Array.from(document.querySelectorAll('#eye-seg [data-eye]')).every((b) => b.disabled),
       mirrorCardHidden: getComputedStyle(document.getElementById('mirror-card')).display === 'none',
     }));
-    check('Remote M2–M13 (không có handleRemoteCommand): SET_EYE bị từ chối, điện thoại báo bài chưa hỗ trợ Remote',
+    check('Remote v3 M2–M13 (không có handleRemoteCommand): SET_EYE bị từ chối, điện thoại báo bài chưa hỗ trợ Remote',
       otherGameResolve.workspace === 'therapeutic' && otherGameResolve.testId === 'M2' &&
       otherGameResolve.setEye.ok === false && !otherGameResolve.hasHandler &&
       !otherPhone.isM1 && otherPhone.banner && /chưa hỗ trợ/.test(otherPhone.bannerText) &&
       otherPhone.eyeDisabled && otherPhone.mirrorCardHidden,
       `resolve=${otherGameResolve.workspace}/${otherGameResolve.testId}, eye=${otherGameResolve.setEye?.ok}, handler=${otherGameResolve.hasHandler}, phone banner=${otherPhone.banner}/"${otherPhone.bannerText.slice(0, 30)}", eyeOff=${otherPhone.eyeDisabled}`);
 
-    // Host chuyển sang M1 (workspace Huấn luyện) — UniversalInput bị suspend.
     await page.evaluate(() => window.startTherapyModule('M1'));
     await page.waitForTimeout(700);
     await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
-    // [FLAKE-1] Chờ Host chạy M1 rồi chờ điện thoại chuyển view M1 thay cho
-    // ngủ 1400ms + 1200ms.
     await waitForUi(page, 'Remote M1: Host currentGame chạy',
       () => !!(window.therapeuticMenu && window.therapeuticMenu.currentGame), null, 8000);
     await remote.bringToFront();
     await waitPhoneMirror(remote, 'Remote M1: điện thoại chuyển view M1 (is-m1)',
       () => document.getElementById('remote-app')?.classList.contains('is-m1'), 10000);
-
-    const m1Host = await page.evaluate(async (roomId) => {
+    const m1Host = await page.evaluate(async (kid) => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       const st = g && typeof g.getMirrorState === 'function' ? g.getMirrorState() : null;
+      const d = window.__remoteHost.getDebugInfo();
       const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      const mirror = (db.channels || {})[`${kid}/${d.channelId}`]?.mirror || null;
       const fields = (await import('/js/remote_protocol.js')).M1_MIRROR_FIELDS;
       return {
-        game: !!g,
-        state: st,
-        mirror,
-        fields,
-        json: JSON.stringify(mirror || {}),
+        game: !!g, state: st, mirror, fields, json: JSON.stringify(mirror || {}),
       };
-    }, qr.debug?.roomId);
+    }, kioskId);
     const missingFields = (m1Host.fields || []).filter((k) => !m1Host.state || m1Host.state[k] === undefined);
     const m1NoPhi = !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(m1Host.json);
     const m1Phone = await remote.evaluate(() => ({
@@ -3121,7 +3810,7 @@ function readSwExpectations() {
       drops: (document.getElementById('m1-drops')?.textContent || '').trim(),
       time: (document.getElementById('m1-time')?.textContent || '').trim(),
     }));
-    check('Remote M1: mirror đủ trường SPEC §5 (testId catch) + điện thoại hiện bảng giám sát, không PHI',
+    check('Remote v3 M1: mirror đủ trường SPEC §5 (testId catch) + điện thoại hiện bảng giám sát, không PHI',
       m1Host.game && missingFields.length === 0 && m1NoPhi &&
       m1Host.mirror && m1Host.mirror.testId === 'catch' &&
       m1Host.mirror.workspace === 'therapeutic' &&
@@ -3147,15 +3836,12 @@ function readSwExpectations() {
       };
     });
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-m1-390.png') });
-    check('Remote M1 390×844: bảng giám sát 1 cột không tràn ngang, nút 44–80px, artifact remote-m1-390.png',
+    check('Remote v3 M1 390×844: bảng giám sát 1 cột không tràn ngang, nút 44–80px, artifact remote-m1-390.png',
       m1Resp.cardVisible && m1Resp.cardDir === 'column' && m1Resp.width === 390 &&
       m1Resp.overflowX <= 2 && m1Resp.minButton >= 44 && m1Resp.maxButton <= 80 &&
       m1Resp.headW >= 60 && m1Resp.stopW > 200,
       `width=${m1Resp.width}, overflowX=${m1Resp.overflowX}, dir=${m1Resp.cardDir}, button=${m1Resp.minButton?.toFixed(1)}–${m1Resp.maxButton?.toFixed(1)}px, headW=${m1Resp.headW?.toFixed(1)}, stopW=${m1Resp.stopW?.toFixed(1)}, card=${m1Resp.cardVisible}`);
 
-    // PAUSE: Host thật sự tạm dừng + nút trên màn chính đổi nhãn.
-    // [FLAKE-1] Chờ Host _paused rồi chờ mirror điện thoại hiện "Tiếp tục"
-    // thay cho ngủ cố định 1400ms (timeout 8000 ≥ 1400).
     await remote.click('#m1-pause');
     const settleM1Pause = async () => {
       await waitForUi(page, 'M1 PAUSE: Host _paused + nút màn chính "Tiếp tục"', () => {
@@ -3184,15 +3870,10 @@ function readSwExpectations() {
         extra: `hostPaused=${pausedState.paused}, hostBtn="${pausedState.hostBtn}", phoneBtn="${pausedPhone.btn}", phoneState="${pausedPhone.state}"`,
       };
     };
-    // [FLAKE-4] Retry 1 lần: phone mirror lag (Host đã pause, mirror tới muộn).
-    await checkRetry('Remote M1: PAUSE → Host tạm dừng thật + nút màn chính/điện thoại đổi "Tiếp tục"',
+    await checkRetry('Remote v3 M1: PAUSE → Host tạm dừng thật + nút màn chính/điện thoại đổi "Tiếp tục"',
       'phone mirror lag: Host _paused=true nhưng mirror điện thoại cập nhật chậm',
       settleM1Pause);
 
-    // MUTE: tắt âm thanh thật trên Host + đồng bộ 2 phía.
-    // Giữ nhịp ~1400ms giữa 2 lệnh như baseline (round-trip lệnh + mirror về
-    // điện thoại); đây là chờ thời gian thật giữa hai thao tác, không phải
-    // chờ điều kiện đọc state.
     await page.waitForTimeout(1400);
     await remote.click('#m1-mute');
     const settleM1Mute = async () => {
@@ -3216,13 +3897,10 @@ function readSwExpectations() {
         extra: `muted=${muteState.muted}, host="${muteState.hostBtn}", phone="${mutePhone}"`,
       };
     };
-    // [FLAKE-4] Retry 1 lần: phone mirror lag khiến nút 🔇 trên điện thoại trễ.
-    await checkRetry('Remote M1: MUTE → Host tắt tiếng thật + cả 2 nút hiện 🔇',
+    await checkRetry('Remote v3 M1: MUTE → Host tắt tiếng thật + cả 2 nút hiện 🔇',
       'phone mirror lag: Host _muted=true nhưng nút 🔇 trên điện thoại cập nhật chậm',
       settleM1Mute);
 
-    // Throttle THẬT: đo khoảng cách 2 lần đẩy liên tiếp ≥1000ms (không dựa
-    // vào giá trị mặc định), và 0 publish trong vòng lặp khung hình.
     const throttle = await page.evaluate(async () => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       const h = window.__remoteHost;
@@ -3246,7 +3924,6 @@ function readSwExpectations() {
       g.score = 0;
       for (let i = 0; i < 30; i++) g.update(1 / 60);
       const duringFrames = window.__mirrorPublishTimes.length;
-      // Dừng vòng rAF để sự kiện thật không chen vào phép đo khoảng cách.
       g._paused = true;
       window.__mirrorPublishTimes = [];
       g._lastMirrorPushAt = 0;
@@ -3259,12 +3936,11 @@ function readSwExpectations() {
       const gap = times.length >= 2 ? times[times.length - 1] - times[0] : -1;
       return { duringFrames, burst, gap, pushes: times.length };
     });
-    check('Remote M1: mirror chỉ publish ở sự kiện rời rạc, throttle thật: 2 lần liên tiếp cách ≥1000ms, 0 publish trong khung hình',
+    check('Remote v3 M1: mirror chỉ publish ở sự kiện rời rạc, throttle thật: 2 lần liên tiếp cách ≥1000ms, 0 publish trong khung hình',
       !!throttle && throttle.duringFrames === 0 && throttle.burst === 1 &&
       throttle.pushes === 2 && throttle.gap >= 1000,
       `frames=${throttle?.duringFrames}, burst=${throttle?.burst}, pushes=${throttle?.pushes}, gap=${throttle?.gap}`);
 
-    // STOP_AND_SAVE: phải xác nhận trên điện thoại; kết thúc + lưu đúng 1 lần.
     await remote.click('#m1-stop');
     await page.waitForTimeout(300);
     const confirmBefore = await remote.evaluate(() => ({
@@ -3272,9 +3948,6 @@ function readSwExpectations() {
     }));
     const hostOverBeforeConfirm = await page.evaluate(() => !!(window.therapeuticMenu?.currentGame?.gameOver));
     await remote.click('#m1-stop-confirm');
-    // Mirror M1 ve dien thoai bi throttle 1000ms theo thiet ke + tre them khi
-    // tab Host o nen / may tai nang: cho trang thai dien thoai theo dieu kien
-    // (toi da 6s) thay vi ngu co dinh 1600ms. Khang dinh giu nguyen.
     await remote.waitForFunction(
       () => {
         const s = (document.getElementById('m1-state')?.textContent || '').trim();
@@ -3296,7 +3969,7 @@ function readSwExpectations() {
       state: (document.getElementById('m1-state')?.textContent || '').trim(),
       disabled: !!document.getElementById('m1-stop')?.disabled,
     }));
-    check('Remote M1: STOP có hộp xác nhận trên điện thoại → dừng + lưu đúng 1 lần qua đường kết thúc sẵn có',
+    check('Remote v3 M1: STOP có hộp xác nhận trên điện thoại → dừng + lưu đúng 1 lần qua đường kết thúc sẵn có',
       confirmBefore.bar && !hostOverBeforeConfirm &&
       stopState.over && stopState.saves === 1 && stopState.endReason === 'remote_stop' &&
       stopState.interrupted === false && stopState.modal &&
@@ -3305,19 +3978,9 @@ function readSwExpectations() {
 
     // P0#2 — đạt targetScore ngay sau hit: gameOver:true phải tới điện thoại.
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
-    // closeGlobalResultModal -> closeTherapyModule -> exitFullscreen: su kien
-    // fullscreenchange chay BAT DONG BO va _handleFullscreenExit xoa workspace
-    // + ve lai Lobby — neu khoi dong game moi truoc khi su kien nay chay xong,
-    // game vua tao se bi xoa (flake P0#2, do bang probe). Cho fullscreen thoat
-    // han + 500ms de su kien xu ly xong roi moi khoi dong lai.
     await page.waitForFunction(() => !document.fullscreenElement, { timeout: 6000 }).catch(() => {});
     await page.waitForTimeout(500);
     await page.evaluate(() => window.startTherapyModule('M1'));
-    // Cho man hinh gioi thieu M1 hien nut bat dau theo trang thai (may tai
-    // nang co the can >700ms); click an (?.) neu nut chua co se bo qua luon
-    // lan khoi dong — day la diem gay ra game null o lan chay truoc.
-    // [FLAKE-1] waitForUi: truyền timeout đúng chỗ; 30000 = đúng mức timeout
-    // hiệu lực cũ (bản trước truyền options vào arg nên dùng mặc định 30s).
     await waitForUi(page, 'M1 (targetScore): nút bắt đầu fullscreen hiện',
       () => !!document.getElementById('btn-start-fullscreen'), null, 30000);
     await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
@@ -3344,50 +4007,49 @@ function readSwExpectations() {
       g.dropsSpawned = 0;
       g._mouseX = g.canvas.width / 2;
       g._paused = false;
-      g.update(0.016); // chốt vị trí paddle
+      g.update(0.016);
       g._paused = true;
       g.drops = [{ x: g.paddle.x + 2, y: g.paddle.y + 2, width: g.dropSizePx, height: g.dropSizePx }];
       g._paused = false;
-      g._lastMirrorPushAt = Date.now(); // giả lập hit vừa đẩy mirror (<1000ms)
-      g.update(0.016); // hit → score = targetScore; notify bị throttle nuốt
+      g._lastMirrorPushAt = Date.now();
+      g.update(0.016);
       const scoreAfterHit = g.score;
       const overAfterHit = g.gameOver;
       window.__mirrorPublishTimes = [];
-      g.update(0.016); // khung kế tiếp → _endGame('target_score') phải đẩy ngay
+      g.update(0.016);
       const pushes = window.__mirrorPublishTimes.length;
       g._paused = true;
       return { scoreAfterHit, target: g.targetScore, overAfterHit, pushes, endReason: g._endReason, stateOver: g.getMirrorState().gameOver };
     });
-    // [FLAKE-1] Chờ mirror gameOver tới room + điện thoại rời "Đang chơi"
-    // thay vì ngủ 1400ms.
-    await waitForUi(page, 'M1 gameOver: room mirror có gameOver:true',
-      (roomId) => {
+    await waitForUi(page, 'M1 gameOver: channel mirror có gameOver:true',
+      (kid) => {
         try {
+          const d = window.__remoteHost.getDebugInfo();
           const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-          const m = db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror;
+          const m = ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror;
           return !!m && m.gameOver === true && m.testId === 'catch';
         } catch (e) { return false; }
-      }, qr.debug?.roomId, 10000);
+      }, kioskId, 10000);
     await waitPhoneMirror(remote, 'M1 gameOver: điện thoại rời "Đang chơi" (hiện "Đã kết thúc")',
       () => /Đã kết thúc/.test(document.getElementById('m1-state')?.textContent || ''), 8000);
-    const targetRoomMirror = await page.evaluate((roomId) => {
+    const targetRoomMirror = await page.evaluate((kid) => {
+      const d = window.__remoteHost.getDebugInfo();
       const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      const m = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      const m = ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror || null;
       return m ? { gameOver: m.gameOver === true, testId: m.testId } : null;
-    }, qr.debug?.roomId);
+    }, kioskId);
     const targetPhone = await remote.evaluate(() => ({
       state: (document.getElementById('m1-state')?.textContent || '').trim(),
       pauseDisabled: !!document.getElementById('m1-pause')?.disabled,
       stopDisabled: !!document.getElementById('m1-stop')?.disabled,
     }));
-    check('Remote M1: đạt targetScore ngay sau hit → mirror đẩy gameOver:true, điện thoại rời "Đang chơi"',
+    check('Remote v3 M1: đạt targetScore ngay sau hit → mirror đẩy gameOver:true, điện thoại rời "Đang chơi"',
       !!targetEnd && targetEnd.scoreAfterHit === targetEnd.target && targetEnd.overAfterHit === false &&
       targetEnd.pushes >= 1 && targetEnd.stateOver && targetEnd.endReason === 'target_score' &&
       !!targetRoomMirror && targetRoomMirror.gameOver && targetRoomMirror.testId === 'catch' &&
       /Đã kết thúc/.test(targetPhone.state) && targetPhone.pauseDisabled && targetPhone.stopDisabled,
       `score=${targetEnd?.scoreAfterHit}/${targetEnd?.target}, overAfterHit=${targetEnd?.overAfterHit}, pushes=${targetEnd?.pushes}, reason=${targetEnd?.endReason}, room=${targetRoomMirror?.gameOver}/${targetRoomMirror?.testId}, phone="${targetPhone.state}"/${targetPhone.pauseDisabled}/${targetPhone.stopDisabled}`);
 
-    // P2#5 — MUTE khi gameOver phải bị từ chối ở Host.
     const muteAfterOver = await page.evaluate(() => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       if (!g) return null;
@@ -3395,16 +4057,10 @@ function readSwExpectations() {
       const res = g.handleRemoteCommand({ type: 'MUTE' });
       return { before, after: !!g._muted, res };
     });
-    check('Remote M1: MUTE khi gameOver → { ok:false }, không đổi trạng thái Host',
+    check('Remote v3 M1: MUTE khi gameOver → { ok:false }, không đổi trạng thái Host',
       !!muteAfterOver && muteAfterOver.res?.ok === false && muteAfterOver.before === muteAfterOver.after,
       `ok=${muteAfterOver?.res?.ok}, muted=${muteAfterOver?.before}→${muteAfterOver?.after}, msg="${muteAfterOver?.res?.message || ''}"`);
 
-    // P0#2 — Host pause/mute trong <1000ms sau hit/miss vẫn phải tới điện thoại.
-    // [FLAKE-1] App có "lưới an toàn" 700ms sau _endGame: nếu lúc đó Global
-    // Result Modal chưa hiện, app gọi closeTherapyModule() và xoá luôn game
-    // vừa khởi động lại. Bảo đảm đã qua mốc 700ms kể từ lúc mirror gameOver
-    // được đẩy (updatedAt) TRƯỚC khi đóng modal — chờ thời gian thật, không
-    // đổi assert.
     await page.evaluate(async () => {
       const lm = window.__remoteHost?.getDebugInfo?.()?.lastMirror;
       const endedAt = (lm && lm.updatedAt) || 0;
@@ -3412,19 +4068,11 @@ function readSwExpectations() {
       if (left > 0) await new Promise((r) => setTimeout(r, left));
     });
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
-    // Cung ly do nhu tren: cho fullscreen thoat han + 500ms truoc khi khoi
-    // dong lai, tranh fullscreenchange den muon xoa game vua tao.
     await page.waitForFunction(() => !document.fullscreenElement, { timeout: 6000 }).catch(() => {});
     await page.waitForTimeout(500);
     await page.evaluate(() => window.startTherapyModule('M1'));
-    // Cung ly do nhu tren: cho nut + game theo trang thai thay vi ngu co dinh.
-    // [FLAKE-1] waitForUi: truyền timeout đúng chỗ; 30000 = mức timeout hiệu
-    // lực cũ (bản trước truyền options vào arg nên dùng mặc định 30s).
     await waitForUi(page, 'M1 (pause sau hit): nút bắt đầu fullscreen hiện',
       () => !!document.getElementById('btn-start-fullscreen'), null, 30000);
-    // [FLAKE-1] Bước DỰNG CẢNH (không phải assert): bấm bắt đầu rồi xác nhận
-    // phiên M1 thật sự "sống" (mirror chuyển sang testId=catch) — nếu không,
-    // điện thoại sẽ không nhận gì và assert bên dưới FAIL đúng như thiết kế.
     const startM1Live = async () => {
       await page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
       await waitForUi(page, 'M1 (pause sau hit): currentGame khởi động',
@@ -3441,7 +4089,6 @@ function readSwExpectations() {
     if (!m1Live) {
       console.log('SETUP-WARN  M1 (pause sau hit): phiên M1 chưa sống (mirror chưa testId=catch) — assert bên dưới sẽ báo đúng trạng thái');
     }
-
     const pauseAfterHit = await page.evaluate(() => {
       const g = window.therapeuticMenu && window.therapeuticMenu.currentGame;
       if (!g) return null;
@@ -3454,22 +4101,18 @@ function readSwExpectations() {
       g._paused = false;
       window.__mirrorPublishTimes = [];
       g._lastMirrorPushAt = 0;
-      g.update(0.016); // hit → _notifyMirror đặt mốc throttle
+      g.update(0.016);
       const afterHit = window.__mirrorPublishTimes.length;
-      g._setPaused(true); // <1000ms sau hit → phải đẩy ngay
+      g._setPaused(true);
       const afterPause = window.__mirrorPublishTimes.length;
       return { hit: g.hits >= 1, afterHit, afterPause, gap: (window.__mirrorPublishTimes[1] || 0) - (window.__mirrorPublishTimes[0] || 0), paused: g._paused };
     });
-    // Chờ CỐ ĐỊNH: đây là phép đo cửa sổ throttle thật (<1000ms) của Host và
-    // điện thoại phải đọc *ngay sau đó*; chờ theo điều kiện dài hơn (8s) làm
-    // phiên M1 kết thúc/đổi trạng thái → đổi ngữ nghĩa phép đo (giữ nguyên
-    // hành vi baseline 316 PASS).
     await page.waitForTimeout(1300);
     const pausePhone = await remote.evaluate(() => ({
       state: (document.getElementById('m1-state')?.textContent || '').trim(),
       btn: (document.getElementById('m1-pause')?.textContent || '').trim(),
     }));
-    check('Remote M1: Host pause trong <1000ms sau hit → điện thoại vẫn nhận "Tạm dừng" (không bị throttle nuốt)',
+    check('Remote v3 M1: Host pause trong <1000ms sau hit → điện thoại vẫn nhận "Tạm dừng" (không bị throttle nuốt)',
       !!pauseAfterHit && pauseAfterHit.hit && pauseAfterHit.afterHit >= 1 &&
       pauseAfterHit.afterPause === pauseAfterHit.afterHit + 1 && pauseAfterHit.gap < 1000 &&
       pauseAfterHit.paused && /Tạm dừng/.test(pausePhone.state) && /Tiếp tục/.test(pausePhone.btn),
@@ -3484,53 +4127,49 @@ function readSwExpectations() {
       g._paused = false;
       window.__mirrorPublishTimes = [];
       g._lastMirrorPushAt = 0;
-      g.update(0.016); // miss → _notifyMirror đặt mốc throttle
+      g.update(0.016);
       const afterMiss = window.__mirrorPublishTimes.length;
-      g._setMuted(true); // <1000ms sau miss → phải đẩy ngay
+      g._setMuted(true);
       const afterMute = window.__mirrorPublishTimes.length;
       return { miss: g.misses >= 1, afterMiss, afterMute, muted: !!g._muted };
     });
-    // Chờ CỐ ĐỊNH (lý do như trên): phép đo throttle <1000ms sau miss, đọc
-    // trạng thái ngay trong cùng cửa sổ thời gian.
     await page.waitForTimeout(1300);
     const mutePhoneLate = await remote.evaluate(() => (document.getElementById('m1-mute')?.textContent || '').trim());
-    check('Remote M1: Host mute trong <1000ms sau miss → điện thoại vẫn nhận 🔇 (không bị throttle nuốt)',
+    check('Remote v3 M1: Host mute trong <1000ms sau miss → điện thoại vẫn nhận 🔇 (không bị throttle nuốt)',
       !!muteAfterMiss && muteAfterMiss.miss && muteAfterMiss.afterMiss >= 1 &&
       muteAfterMiss.afterMute === muteAfterMiss.afterMiss + 1 && muteAfterMiss.muted && mutePhoneLate === '🔇',
       `miss=${muteAfterMiss?.miss}, pushes=${muteAfterMiss?.afterMiss}→${muteAfterMiss?.afterMute}, muted=${muteAfterMiss?.muted}, phone="${mutePhoneLate}"`);
 
-    // P1#3 — thoát M1 về Lobby Huấn luyện phải cập nhật mirror ngay.
     const lobbyExit = await page.evaluate(() => {
       window.therapeuticMenu.stopCurrentGame();
       return { game: !!window.therapeuticMenu.currentGame };
     });
-    // [FLAKE-1] Chờ mirror về trạng thái Lobby (testId null) + điện thoại rời
-    // view M1 thay vì ngủ 1200ms.
-    await waitForUi(page, 'Remote M1 thoát Lobby: room mirror có testId null',
-      (roomId) => {
+    await waitForUi(page, 'Remote M1 thoát Lobby: channel mirror có testId null',
+      (kid) => {
         try {
+          const d = window.__remoteHost.getDebugInfo();
           const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-          const m = db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror;
+          const m = ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror;
           return !!m && m.testId == null;
         } catch (e) { return false; }
-      }, qr.debug?.roomId, 10000);
+      }, kioskId, 10000);
     await waitPhoneMirror(remote, 'Remote M1 thoát Lobby: điện thoại rời view M1 (is-m1=false)',
       () => !document.getElementById('remote-app')?.classList.contains('is-m1'), 8000);
-    const lobbyExitMirror = await page.evaluate((roomId) => {
+    const lobbyExitMirror = await page.evaluate((kid) => {
+      const d = window.__remoteHost.getDebugInfo();
       const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
-    }, qr.debug?.roomId);
+      return ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror || null;
+    }, kioskId);
     const lobbyExitPhone = await remote.evaluate(() => ({
       isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
       banner: document.getElementById('remote-unsupported-banner')?.hidden === false,
       m1Hidden: getComputedStyle(document.getElementById('m1-card')).display === 'none',
     }));
-    check('Remote M1: thoát về Lobby Huấn luyện → mirror testId null + điện thoại rời view M1',
+    check('Remote v3 M1: thoát về Lobby Huấn luyện → mirror testId null + điện thoại rời view M1',
       !lobbyExit.game && !!lobbyExitMirror && lobbyExitMirror.workspace === 'therapeutic' &&
       lobbyExitMirror.testId == null && !lobbyExitPhone.isM1 && lobbyExitPhone.m1Hidden && lobbyExitPhone.banner,
       `game=${lobbyExit.game}, mirror=${lobbyExitMirror?.workspace}/${lobbyExitMirror?.testId}, phone isM1=${lobbyExitPhone.isM1}, m1Hidden=${lobbyExitPhone.m1Hidden}, banner=${lobbyExitPhone.banner}`);
 
-    // Đóng modal, quay lại ETDRS → điện thoại đổi view ngược lại.
     await page.evaluate(() => { if (typeof window.closeGlobalResultModal === 'function') window.closeGlobalResultModal(); });
     await page.waitForTimeout(600);
     await page.evaluate(() => {
@@ -3538,7 +4177,6 @@ function readSwExpectations() {
         document.getElementById('workspace-toggle-btn')?.click();
       }
     });
-    // [FLAKE-1] Chờ workspace Khám hiện lại thay vì ngủ 900ms.
     await waitForUi(page, 'Remote M1→ETDRS: workspace Khám hiển thị lại',
       () => document.getElementById('workspace-diagnostic')?.style.display !== 'none' &&
         !!document.querySelector('[data-test="far-vision-etdrs"]'), null, 8000);
@@ -3547,370 +4185,242 @@ function readSwExpectations() {
       window.__state.stepIndex = 7;
       await window.__getTestModule('far-vision-etdrs').render(7);
     });
-    // [FLAKE-1] Chờ mirror quay lại ETDRS + điện thoại hiện 5 chữ/dòng thay
-    // vì ngủ 1500ms.
-    await waitForUi(page, 'Remote M1→ETDRS: room mirror testId về far-vision-etdrs',
-      (roomId) => {
+    await waitForUi(page, 'Remote M1→ETDRS: mirror quay lại ETDRS',
+      (kid) => {
         try {
+          const d = window.__remoteHost.getDebugInfo();
           const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-          const m = db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror;
+          const m = ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror;
           return !!m && m.testId === 'far-vision-etdrs';
         } catch (e) { return false; }
-      }, qr.debug?.roomId, 10000);
-    await waitPhoneMirror(remote, 'Remote M1→ETDRS: điện thoại rời view M1 + hiện 5 chữ/Dòng X/14',
+      }, kioskId, 10000);
+    await waitPhoneMirror(remote, 'Remote M1→ETDRS: điện thoại rời M1 + hiện 5 chữ/Dòng X/14',
       () => !document.getElementById('remote-app')?.classList.contains('is-m1') &&
         /^[A-Z]{5}$/.test(Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('')) &&
         /Dòng \d+\/14/.test((document.getElementById('mirror-row')?.textContent || '')), 8000);
-    const backToEtdrs = await page.evaluate((roomId) => {
+    const backToEtdrs = await page.evaluate((kid) => {
+      const d = window.__remoteHost.getDebugInfo();
       const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      return (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
-    }, qr.debug?.roomId);
+      return ((db.channels || {})[`${kid}/${d.channelId}`] || {}).mirror || null;
+    }, kioskId);
     const backPhone = await remote.evaluate(() => ({
       isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
       letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
       row: (document.getElementById('mirror-row')?.textContent || '').trim(),
     }));
-    check('Remote M1: Host đổi ETDRS → M1 → ETDRS thì mirror testId + view điện thoại đổi theo',
+    check('Remote v3 M1: Host đổi ETDRS → M1 → ETDRS thì mirror testId + view điện thoại đổi theo',
       etdrsMirrorBefore?.testId === 'far-vision-etdrs' &&
       m1Host.mirror?.testId === 'catch' && m1Phone.isM1 &&
       backToEtdrs?.testId === 'far-vision-etdrs' && !backPhone.isM1 &&
       /^[A-Z]{5}$/.test(backPhone.letters) && /Dòng \d+\/14/.test(backPhone.row),
       `before=${etdrsMirrorBefore?.testId}, m1=${m1Host.mirror?.testId}/${m1Phone.isM1}, back=${backToEtdrs?.testId}/${backPhone.isM1}/${backPhone.letters}/"${backPhone.row}"`);
 
-    // 4) Chấm sai & Lưu (cảnh báo chưa phiên khám)
-    await page.evaluate(() => {
-      window.__currentExam = null;
-      window.__remoteHost.publishMirror(undefined, { force: true });
-    });
-    // [FLAKE-1] Chờ điện thoại hiện cảnh báo chưa phiên khám thay vì ngủ 800ms.
-    await waitPhoneMirror(remote, 'Remote chấm: điện thoại hiện cảnh báo chưa mở phiên khám',
-      () => document.getElementById('remote-warning-exam')?.hidden === false, 10000);
-    const examWarn = await remote.evaluate(() => document.getElementById('remote-warning-exam')?.hidden === false);
-    await page.evaluate(() => {
-      window.__currentExam = {
-        patientId: 'SMOKE_LOCAL', patientName: 'Smoke', patientYOB: '1990',
-        startTime: Date.now(), results: [], therapy_records: [],
-      };
-      window.__remoteHost.publishMirror(undefined, { force: true });
-    });
-    await page.waitForTimeout(800);
-
-    await remote.click('.remote-letter[data-letter-index="0"]', { timeout: 10000 });
-    await remote.click('.remote-letter[data-letter-index="1"]', { timeout: 10000 });
-    // Mirror ve dien thoai co the tre khi tab Host o nen (timer bi kep >=1000ms)
-    // + may tai nang: cho banner theo trang thai thay vi ngu co dinh 1500ms.
-    // Khang dinh giu nguyen (banner phai hien sau 2 chu sai); neu app sai thi
-    // het timeout van FAIL nhu cu.
-    // [FLAKE-1] waitForUi polling 100ms (rAF treo khi tab điện thoại ở nền);
-    // 30000 = mức timeout hiệu lực cũ (options bị truyền vào arg → mặc định 30s).
-    await waitPhoneMirror(remote, 'Remote chấm sai 2 chữ: banner dừng xuất hiện trên điện thoại',
-      () => document.getElementById('remote-stop-banner')?.hidden === false, 30000);
-    const wrongState = await page.evaluate(() => ({
-      pressed: document.querySelectorAll('.etdrs-letter[data-wrong="true"]').length,
-      note: (document.getElementById('etdrs-score-note')?.textContent || '').trim(),
-    }));
-    const stopBanner = await remote.evaluate(() => document.getElementById('remote-stop-banner')?.hidden === false);
-
-    await remote.click('#eye-seg [data-eye="OS"]');
-    // [FLAKE-1] Chờ Host đổi mắt OS thay vì ngủ 1400ms.
-    await waitForUi(page, 'Remote chấm: Host đổi mắt sang OS',
-      () => window.__getTestModule('far-vision-etdrs')._selectedEye === 'OS', null, 8000);
-    const eyeState = await page.evaluate(() => window.__getTestModule('far-vision-etdrs')._selectedEye);
-    await remote.click('#quick-score [data-correct="4"]');
-    // Chờ điện thoại nhận mirror có correctCount → nút Lưu bật (mirror có thể
-    // trễ vài trăm ms khi tab nền). Nếu app sai thì nút vẫn khóa → FAIL như cũ.
-    // [FLAKE-1] waitForUi polling 100ms thay cho ngủ 1000ms + waitForFunction rAF.
-    await waitPhoneMirror(remote, 'Remote Lưu: mirror correctCount về → nút Lưu bật',
-      () => !document.getElementById('remote-save')?.disabled, 8000);
-    await remote.click('#remote-save');
-    // Host đang ở nền sau khi tab remote thao tác: đưa Host lên xử lý lệnh,
-    // rồi đưa Remote lên nhận mirror "Đã lưu ✓" (tránh throttle tab nền).
-    await page.bringToFront();
-    // [FLAKE-1] Chờ Host xử lý SAVE (nút chuyển "Đã lưu ✓") thay vì ngủ 1200ms.
-    await waitForUi(page, 'Remote Lưu: Host xử lý SAVE → nút "Đã lưu ✓"',
-      () => (document.getElementById('etdrs-save-btn')?.textContent || '').trim() === 'Đã lưu ✓', null, 8000);
-    await remote.bringToFront();
-    // Cho mirror "Da luu" ve dien thoai theo trang thai (toi da 6s) thay vi
-    // ngu co dinh 800ms — cung ly do throttle tab nen nhu tren.
-    // [FLAKE-1] waitForUi polling 100ms (rAF treo khi tab ở nền).
-    await waitPhoneMirror(remote, 'Remote Lưu: điện thoại hiện "Đã lưu ✓" + khóa nút',
-      () => {
-        const b = document.getElementById('remote-save');
-        return b && (b.textContent || '').trim() === 'Đã lưu ✓' && b.disabled;
-      }, 8000);
-    const saveState = await page.evaluate(() => ({
-      captures: (window.__remoteCaptures || []).length,
-      osSaved: (window.__remoteCaptures || []).some((c) => c.clinical_metrics && c.clinical_metrics['OS (Mắt trái)']),
-      hostLabel: (document.getElementById('etdrs-save-btn')?.textContent || '').trim(),
-    }));
-    const remoteSave = await remote.evaluate(() => {
-      const b = document.getElementById('remote-save');
-      return { label: (b?.textContent || '').trim(), disabled: !!b?.disabled };
-    });
-    // Lưu lặp trên điện thoại không được phát thêm bản ghi (double-save).
-    await remote.evaluate(() => {
-      const b = document.getElementById('remote-save');
-      if (b) { b.disabled = false; b.click(); }
-    });
-    await page.waitForTimeout(700);
-    const capturesAfterRetry = await page.evaluate(() => (window.__remoteCaptures || []).length);
-    check('Remote: chạm 2 chữ sai → Host mờ 2 chữ + banner dừng; OS + Lưu → EMR, 2 tab "Đã lưu ✓", khóa double-save',
-      examWarn && wrongState.pressed === 2 && /ngưỡng dừng/i.test(wrongState.note) && stopBanner &&
-      eyeState === 'OS' && saveState.osSaved && saveState.captures === 1 &&
-      saveState.hostLabel === 'Đã lưu ✓' && remoteSave.label === 'Đã lưu ✓' && remoteSave.disabled &&
-      capturesAfterRetry === 1,
-      `warn=${examWarn}, wrong=${wrongState.pressed}, note="${wrongState.note.slice(0, 40)}", banner=${stopBanner}, eye=${eyeState}, os=${saveState.osSaved}, caps=${saveState.captures}→${capturesAfterRetry}, host="${saveState.hostLabel}", remote="${remoteSave.label}"/${remoteSave.disabled}`);
-
-    // 6) Responsive 390×844 (làm trước khi Ngắt)
-    const resp = await remote.evaluate(() => {
-      const app = document.getElementById('remote-app');
-      const buttons = Array.from(document.querySelectorAll('#remote-app button'))
-        .filter((b) => b.offsetParent !== null);
-      const heights = buttons.map((b) => b.getBoundingClientRect().height);
-      return {
-        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        minButton: heights.length ? Math.min(...heights) : 0,
-        width: window.innerWidth,
-        appVisible: !!app && app.getBoundingClientRect().width > 0,
-      };
-    });
-    await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-390.png') });
-    check('Remote 390×844: không tràn ngang (overflowX ≤ 2), nút chạm ≥ 44px, artifact remote-390.png',
-      resp.appVisible && resp.width === 390 && resp.overflowX <= 2 && resp.minButton >= 44,
-      `overflowX=${resp.overflowX}, minButton=${resp.minButton?.toFixed(1)}px, viewport=${resp.width}`);
-
-    // 5) Kick/Thu hồi & Offline
-    await page.evaluate(() => document.getElementById('remote-disconnect-btn').click());
-    let hostStepBefore = null;
-    // [FLAKE-1] Chờ điện thoại khóa ("Đã ngắt kết nối") thay vì ngủ 1400ms;
-    // chờ Host nhận phím (stepIndex tăng) thay vì ngủ 900ms.
-    const settleKick = async () => {
-      await remote.bringToFront();
-      await waitPhoneMirror(remote, 'Host Ngắt: điện thoại khóa "Đã ngắt kết nối"',
-        () => /Đã ngắt kết nối/.test((document.getElementById('remote-status-text')?.textContent || '')),
-        8000);
-      const kickState = await remote.evaluate(() => ({
-        status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
-        lockVisible: document.getElementById('remote-lock')?.hidden === false,
-        nextDisabled: !!document.getElementById('remote-next')?.disabled,
-      }));
-      const rejected = await remote.evaluate(async (roomId) => {
-        try {
-          await window.__remoteTransportFactory().addCommand(roomId, {
-            seq: Date.now(), type: 'NEXT', payload: {}, senderUid: window.__remoteUid,
-            createdAt: Date.now(), expiresAt: Date.now() + 60000,
-          });
-          return false;
-        } catch (e) { return true; }
-      }, qr.debug?.roomId);
-      await page.evaluate(() => document.getElementById('remote-close-btn')?.click());
-      await page.bringToFront();
-      if (hostStepBefore === null) {
-        await page.waitForTimeout(300);
-        hostStepBefore = await page.evaluate(() => window.__state.stepIndex);
-      }
-      await page.keyboard.press('ArrowRight');
-      await waitForUi(page, 'Host Ngắt: Host vẫn nhận phím điều hướng (stepIndex tăng)',
-        (base) => window.__state.stepIndex > base, hostStepBefore, 6000);
-      const hostStepAfter = await page.evaluate(() => window.__state.stepIndex);
-      return {
-        pass: /Đã ngắt kết nối/.test(kickState.status) && kickState.lockVisible && kickState.nextDisabled &&
-          rejected && hostStepAfter > hostStepBefore,
-        extra: `status="${kickState.status}", lock=${kickState.lockVisible}, disabled=${kickState.nextDisabled}, rejected=${rejected}, hostStep ${hostStepBefore}→${hostStepAfter}`,
-      };
-    };
-    // [FLAKE-4] Retry 1 lần: status "Đã ngắt kết nối" tới điện thoại trễ.
-    await checkRetry('Remote: Host Ngắt → điện thoại khóa "Đã ngắt kết nối", lệnh mới bị từ chối, Host vẫn thao tác phím',
-      'phone status lag: Host đã ngắt nhưng điện thoại chưa khóa kịp',
-      settleKick);
-
-    // 7) Host Từ chối yêu cầu ghép → điện thoại khóa NGAY, ngừng polling.
-    await page.bringToFront();
-    await page.evaluate(() => document.getElementById('remote-qr-btn').click());
-    await page.waitForTimeout(900);
-    const qr2 = await page.evaluate(() => window.__remoteHost && window.__remoteHost.getDebugInfo
-      ? window.__remoteHost.getDebugInfo() : null);
-
-    const remoteRejected = await context.newPage();
-    await remoteRejected.setViewportSize({ width: 390, height: 844 });
-    await remoteRejected.goto(qr2.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    // [FLAKE-1] Chờ client điện thoại boot thay vì ngủ 1200ms.
-    await waitForUi(remoteRejected, 'Remote Từ chối: app điện thoại boot (__remoteClient)',
-      () => !!window.__remoteClient, null, 8000);
-    // Đếm probeRoom từ đây để chứng minh client ngừng polling sau khi bị từ chối.
-    await remoteRejected.evaluate(() => {
-      const t = window.__remoteClient && window.__remoteClient.transport;
-      if (t && !t.__probeWrapped) {
-        t.__probeWrapped = true;
-        const orig = t.probeRoom.bind(t);
-        window.__probeCount = 0;
-        t.probeRoom = (...args) => { window.__probeCount++; return orig(...args); };
-      }
-    });
-    await page.bringToFront();
-    let rejectedJoin = false;
-    try {
-      const cancelDialog = page.locator('.global-dialog-cancel:visible');
-      await cancelDialog.waitFor({ timeout: 8000 });
-      await cancelDialog.first().click();
-      rejectedJoin = true;
-    } catch (e) { rejectedJoin = false; }
-    await remoteRejected.bringToFront();
-    // [FLAKE-1] Chờ khóa "Yêu cầu bị từ chối" + ngừng polling thay vì ngủ 1000ms.
-    await waitForUi(remoteRejected, 'Remote Từ chối: điện thoại khóa ngay + ngừng polling',
+    // ================================================================
+    // Bảo mật khoá: sai secret, đổi khoá (rotate), thu hồi (revoke)
+    // ================================================================
+    const wrongSecret = initialSecret === 'BBBBBBBBBBBBBBBBBBBBBBBB' ? 'CCCCCCCCCCCCCCCCCCCCCCCC' : 'BBBBBBBBBBBBBBBBBBBBBBBB';
+    const wrongUrl = link.replace(/k=[A-Z2-9]{24}$/, `k=${wrongSecret}`);
+    const remoteWrong = await context.newPage();
+    await remoteWrong.setViewportSize({ width: 390, height: 844 });
+    await remoteWrong.goto(wrongUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForUi(remoteWrong, 'Remote v3 sai secret: bị khoá ngay',
       () => document.getElementById('remote-lock')?.hidden === false &&
-        !(window.__remoteClient && window.__remoteClient._pollTimer), null, 10000);
-    const afterReject = await remoteRejected.evaluate(() => ({
-      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
-      lockVisible: document.getElementById('remote-lock')?.hidden === false,
-      title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
-      text: (document.getElementById('remote-lock-text')?.textContent || '').trim(),
-      poll: window.__remoteClient ? !!window.__remoteClient._pollTimer : null,
-    }));
-    const probesBefore = await remoteRejected.evaluate(() => window.__probeCount || 0);
-    await remoteRejected.waitForTimeout(2000);
-    const probesAfter = await remoteRejected.evaluate(() => window.__probeCount || 0);
-    check('Remote: Host Từ chối → điện thoại khóa ngay "Yêu cầu bị từ chối", ngừng polling',
-      rejectedJoin && afterReject.locked && afterReject.lockVisible && afterReject.poll === false &&
-      /từ chối/i.test(afterReject.title + ' ' + afterReject.text) && probesAfter === probesBefore,
-      `rejected=${rejectedJoin}, title="${afterReject.title}", polling=${afterReject.poll}, probes=${probesBefore}→${probesAfter}`);
-
-    // 8) TTL QR thống nhất 15 phút (hằng số + thông báo Host & Remote).
-    const ttl = await page.evaluate(async () => {
-      const p = await import('/js/remote_protocol.js');
-      const panelText = document.getElementById('remote-panel-overlay')?.textContent || '';
-      return {
-        qr: p.QR_WAITING_TTL_MS,
-        join: p.JOIN_REQUEST_TTL_MS,
-        panel15: /hết hiệu lực sau 15 phút/i.test(panelText),
-      };
+        document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        /thu hồi|thay đổi/i.test(document.getElementById('remote-lock-title')?.textContent || ''), null, 10000);
+    const wrongBefore = await page.evaluate(() => window.__state.stepIndex);
+    const wrongSend = await remoteWrong.evaluate(async () => {
+      try { return await window.__remoteClient._send('NEXT', {}); } catch (e) { return false; }
     });
-    const clientSource = await remoteRejected.evaluate(async () => {
-      try {
-        const res = await fetch('/js/remote_client.js');
-        return await res.text();
-      } catch (e) { return ''; }
-    });
-    check('Remote: TTL QR chờ duyệt thống nhất 15 phút (hằng số + thông báo hai phía)',
-      ttl.qr === 900000 && ttl.join === 900000 && ttl.panel15 &&
-      /15 phút/.test(clientSource) && !/10 phút/.test(clientSource),
-      `QR=${ttl.qr}, JOIN=${ttl.join}, panel15=${ttl.panel15}, clientHas10=${/10 phút/.test(clientSource)}`);
-
-    // 8b) Idle-close: paired không lệnh 2 giờ mới đóng (mốc cũ 30 phút không còn).
-    // Dùng mock thời gian + gọi trực tiếp callback timer, không chờ thật.
-    const idle = await page.evaluate(async () => {
-      const { RemoteHost } = await import('/js/remote_host.js');
-      const p = await import('/js/remote_protocol.js');
-      const noop = async () => {};
-      const transport = {
-        getUid: () => 'SMOKE_IDLE_UID',
-        updateRoom: noop,
-        clearCommands: noop,
-        clearJoinRequests: noop,
-      };
-      const h = new RemoteHost({ transport });
-      h.uid = 'SMOKE_IDLE_UID';
-      const now = Date.now();
-      h.room = {
-        id: 'idle-room', secret: 'x'.repeat(16), createdAt: now - 6 * 60 * 60 * 1000,
-        status: p.ROOM_STATUS.PAIRED, hostUid: 'SMOKE_IDLE_UID', remoteUid: 'REMOTE_IDLE_UID',
-      };
-      let tick = null;
-      const realSetInterval = window.setInterval;
-      window.setInterval = (fn) => { tick = fn; return 0; };
-      try { h._startQrTimer(); } finally { window.setInterval = realSetInterval; }
-      let disconnects = 0;
-      h.disconnect = async () => { disconnects += 1; };
-      const realNow = Date.now;
-      const runAfter = (offsetMs) => {
-        h._lastCommandAt = now - offsetMs;
-        Date.now = () => now;
-        if (tick) tick();
-        Date.now = realNow;
-        return disconnects;
-      };
-      return {
-        hasTick: !!tick,
-        idle: p.ROOM_IDLE_MS,
-        max: p.ROOM_MAX_TTL_MS,
-        at30m: runAfter(30 * 60 * 1000 + 5000),
-        at90m: runAfter(90 * 60 * 1000),
-        justUnder2h: runAfter(p.ROOM_IDLE_MS - 1000),
-        justOver2h: runAfter(p.ROOM_IDLE_MS + 1000),
-      };
-    });
-    check('Remote: room paired KHÔNG đóng ở mốc 30 phút cũ, chỉ đóng sau 2 giờ không lệnh',
-      idle.hasTick && idle.idle === 2 * 60 * 60 * 1000 && idle.max === 8 * 60 * 60 * 1000 &&
-      idle.at30m === 0 && idle.at90m === 0 && idle.justUnder2h === 0 && idle.justOver2h === 1,
-      `tick=${idle.hasTick}, idle=${idle.idle}, max=${idle.max}, disconnects 30m=${idle.at30m}, 90m=${idle.at90m}, <2h=${idle.justUnder2h}, >2h=${idle.justOver2h}`);
-
-    // 9) Nút "Ngắt" trên điện thoại → gửi DISCONNECT → Host đóng room.
-    const remoteEnd = await context.newPage();
-    await remoteEnd.setViewportSize({ width: 390, height: 844 });
-    await remoteEnd.goto(qr2.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.bringToFront();
-    // [FLAKE-1] Chờ app điện thoại boot thay vì ngủ 1500ms (dialog duyệt bên
-    // dưới đã có waitFor 8000 riêng).
-    await waitForUi(remoteEnd, 'Remote Ngắt (điện thoại): app boot (__remoteClient)',
-      () => !!window.__remoteClient, null, 8000);
-    let acceptedSecond = false;
-    try {
-      const confirm2 = page.locator('.global-dialog-confirm:visible');
-      await confirm2.waitFor({ timeout: 8000 });
-      await confirm2.first().click();
-      acceptedSecond = true;
-    } catch (e) { acceptedSecond = false; }
-    // [FLAKE-1] Chờ điện thoại connected (+ nút Ngắt bật) thay vì ngủ 1800ms.
-    await waitForUi(remoteEnd, 'Remote Ngắt (điện thoại): đã kết nối, nút Ngắt bật',
-      () => document.getElementById('remote-app')?.classList.contains('is-connected') &&
-        !document.getElementById('remote-close')?.disabled, null, 12000);
-    await remoteEnd.bringToFront();
     await page.waitForTimeout(400);
-    const endPaired = await remoteEnd.evaluate(() => ({
-      connected: document.getElementById('remote-app')?.classList.contains('is-connected'),
-      closeEnabled: !document.getElementById('remote-close')?.disabled,
-    }));
-    await remoteEnd.click('#remote-close');
-    await page.bringToFront();
-    // [FLAKE-1] Chờ Host đóng room (status=closed) thay vì ngủ 1600ms.
-    await waitForUi(page, 'Remote Ngắt: Host nhận DISCONNECT → room closed',
-      () => {
-        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
-          ? window.__remoteHost.getDebugInfo() : null;
-        return !!d && d.status === 'closed';
-      }, null, 12000);
-    const hostAfterEnd = await page.evaluate(() => {
-      const d = window.__remoteHost && window.__remoteHost.getDebugInfo
-        ? window.__remoteHost.getDebugInfo() : null;
-      const badge = document.getElementById('remote-status-badge');
-      return { status: d && d.status, remoteUid: d && d.remoteUid, badge: (badge?.textContent || '').trim() };
-    });
-    const roomAfterEnd = await page.evaluate((roomId) => {
+    const wrongSecretState = await remoteWrong.evaluate((kid) => {
+      let cred = {};
+      try { cred = JSON.parse(localStorage.getItem('vt.remote.phone.cred.v3') || '{}'); } catch (e) { /* ignore */ }
+      return {
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        lockVisible: document.getElementById('remote-lock')?.hidden === false,
+        title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+        letters: document.querySelectorAll('.remote-letter:not(.is-empty)').length,
+        mirrorTestId: window.__remoteClient?.mirror?.testId || null,
+        credHasKiosk: Object.prototype.hasOwnProperty.call(cred, kid),
+        nextDisabled: !!document.getElementById('remote-next')?.disabled,
+      };
+    }, kioskId);
+    const wrongHostStep = await page.evaluate(() => window.__state.stepIndex);
+    const wrongCmds = await page.evaluate((kid) => {
       try {
         const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-        return (db.rooms && db.rooms[roomId]) || null;
-      } catch (e) { return null; }
-    }, qr2.roomId);
-    await remoteEnd.bringToFront();
-    // [FLAKE-1] Chờ điện thoại tự khóa "Đã ngắt kết nối" thay vì ngủ 500ms.
-    await waitForUi(remoteEnd, 'Remote Ngắt: điện thoại khóa "Đã ngắt kết nối"',
+        return Object.values(db.commands || {}).reduce((n, m) =>
+          n + (String(m && typeof m === 'object' ? JSON.stringify(m) : '').includes('"senderUid"') ? Object.keys(m).length : 0), 0);
+      } catch (e) { return -1; }
+    }, kioskId);
+    await remoteWrong.close();
+    check('Remote v3 sai secret: khoá ngay "thu hồi hoặc thay đổi", không thấy mirror, không gửi được lệnh, xoá cred đã lưu',
+      wrongSecretState.locked && wrongSecretState.lockVisible &&
+      /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(wrongSecretState.title) &&
+      wrongSecretState.letters === 0 && wrongSecretState.credHasKiosk === false &&
+      wrongSend === false && wrongHostStep === wrongBefore &&
+      wrongSecretState.nextDisabled === true,
+      `locked=${wrongSecretState.locked}, title="${wrongSecretState.title}", letters=${wrongSecretState.letters}, credHas=${wrongSecretState.credHasKiosk}, send=${wrongSend}, step=${wrongBefore}→${wrongHostStep}, disabled=${wrongSecretState.nextDisabled}, cmds=${wrongCmds}`);
+
+    // Đổi khoá (rotate)
+    await page.evaluate(() => document.getElementById('remote-qr-btn').click());
+    await waitForUi(page, 'Remote v3 rotate: panel mở lại',
+      () => !!document.getElementById('remote-panel-overlay'), null, 5000);
+    const beforeRotate = await page.evaluate(() => {
+      const d = window.__remoteHost.getDebugInfo();
+      return { debug: d, oldLink: d.links.firestore, secret: d.secret, channelId: d.channelId, keyVersion: d.keyVersion };
+    });
+    await page.click('#remote-rotate-btn');
+    const rotateConfirm = page.locator('.global-dialog-confirm:visible');
+    await rotateConfirm.waitFor({ timeout: 5000 });
+    await rotateConfirm.first().click();
+    await waitForUi(page, 'Remote v3 rotate: keyVersion +1, channelId/link đổi',
+      (old) => {
+        const d = window.__remoteHost?.getDebugInfo?.();
+        return !!(d && d.keyVersion === old.keyVersion + 1 &&
+          d.channelId !== old.channelId && d.secret !== old.secret &&
+          d.links.firestore !== old.oldLink);
+      }, { keyVersion: beforeRotate.keyVersion, channelId: beforeRotate.channelId, secret: beforeRotate.secret, oldLink: beforeRotate.oldLink }, 10000);
+    const afterRotate = await page.evaluate(() => window.__remoteHost.getDebugInfo());
+    await waitForUi(page, 'Remote v3 rotate: kênh cũ revoked + kiosk trỏ kênh mới + kênh mới online',
+      ({ kid, oldCh, newCh }) => {
+        try {
+          const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+          const k = (db.kiosks || {})[kid] || {};
+          const oldDoc = (db.channels || {})[`${kid}/${oldCh}`] || {};
+          const newDoc = (db.channels || {})[`${kid}/${newCh}`] || {};
+          return k.activeChannelId === newCh && k.revoked === false &&
+            oldDoc.status === 'revoked' && newDoc.status === 'online' &&
+            !!newDoc.mirror && newDoc.mirror.testId === 'far-vision-etdrs';
+        } catch (e) { return false; }
+      }, { kid: kioskId, oldCh: beforeRotate.channelId, newCh: afterRotate.channelId }, 10000);
+    await waitPhoneMirror(remote, 'Remote v3 rotate: điện thoại dùng link cũ bị khoá ngay',
       () => document.getElementById('remote-lock')?.hidden === false &&
-        /Đã ngắt kết nối/.test(document.getElementById('remote-lock-title')?.textContent || ''), null, 8000);
-    const phoneAfterEnd = await remoteEnd.evaluate(() => ({
+        document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(document.getElementById('remote-lock-title')?.textContent || ''), 12000);
+    const oldPhoneState = await remote.evaluate(() => ({
       locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
       lockVisible: document.getElementById('remote-lock')?.hidden === false,
       title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+      nextDisabled: !!document.getElementById('remote-next')?.disabled,
     }));
-    check('Remote: nút Ngắt trên điện thoại → Host nhận DISCONNECT, đóng room (remoteUid null), cả 2 bên báo ngắt',
-      acceptedSecond && endPaired.connected && endPaired.closeEnabled &&
-      hostAfterEnd.status === 'closed' && hostAfterEnd.remoteUid === null &&
-      hostAfterEnd.badge === '' && !!roomAfterEnd && roomAfterEnd.status === 'closed' &&
-      phoneAfterEnd.locked && phoneAfterEnd.lockVisible && /Đã ngắt kết nối/.test(phoneAfterEnd.title),
-      `accepted=${acceptedSecond}, paired=${endPaired.connected}, host=${hostAfterEnd.status}/${hostAfterEnd.remoteUid}/"${hostAfterEnd.badge}", phone="${phoneAfterEnd.title}"/${phoneAfterEnd.locked}`);
-    await remoteEnd.close();
-    await remoteRejected.close();
+    // Mở link cũ ở tab mới cũng phải chết.
+    const oldLinkPage = await context.newPage();
+    await oldLinkPage.setViewportSize({ width: 390, height: 844 });
+    await oldLinkPage.goto(beforeRotate.oldLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForUi(oldLinkPage, 'Remote v3 rotate: link cũ mở tab mới bị khoá',
+      () => document.getElementById('remote-lock')?.hidden === false &&
+        document.getElementById('remote-app')?.classList.contains('is-locked'), null, 10000);
+    const oldLinkLocked = await oldLinkPage.evaluate(() => document.getElementById('remote-app')?.classList.contains('is-locked'));
+    await oldLinkPage.close();
+    // Link mới sống ngay (0 popup) và điều khiển được.
+    const newLink = afterRotate.links.firestore;
+    const newPhone = await context.newPage();
+    await newPhone.setViewportSize({ width: 390, height: 844 });
+    const newPhoneErrors = [];
+    newPhone.on('pageerror', (e) => newPhoneErrors.push(e.message.slice(0, 160)));
+    await newPhone.goto(newLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitPhoneMirror(newPhone, 'Remote v3 rotate: link mới kết nối ngay + thấy mirror',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        window.__remoteClient?.mirror?.testId === 'far-vision-etdrs', 12000);
+    const rotateDialogCount = await page.locator('.global-dialog-confirm:visible').count();
+    const newPhoneState = await newPhone.evaluate(() => ({
+      locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+      status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+      hash: location.hash,
+      channelId: window.__remoteClient?.channelId,
+      testId: window.__remoteClient?.mirror?.testId || null,
+    }));
+    const rotateStepBefore = await page.evaluate(() => window.__state.stepIndex);
+    await newPhone.click('#remote-next');
+    const newPhoneControl = await waitForUi(page, 'Remote v3 rotate: link mới điều khiển NEXT được',
+      (s) => window.__state.stepIndex === s + 1, rotateStepBefore, 8000);
+    check('Remote v3 rotate: keyVersion +1, kênh cũ đóng; link cũ (phiên cũ + tab mới) chết ngay, link mới sống + điều khiển được (0 popup)',
+      afterRotate.keyVersion === beforeRotate.keyVersion + 1 &&
+      afterRotate.channelId !== beforeRotate.channelId &&
+      afterRotate.secret !== beforeRotate.secret &&
+      oldPhoneState.locked && oldPhoneState.lockVisible && oldPhoneState.nextDisabled &&
+      /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(oldPhoneState.title) &&
+      oldLinkLocked && rotateDialogCount === 0 &&
+      /Đã kết nối/.test(newPhoneState.status) && !newPhoneState.locked &&
+      newPhoneState.channelId === afterRotate.channelId &&
+      newPhoneState.testId === 'far-vision-etdrs' &&
+      newPhoneState.hash === `#kiosk=${kioskId}` && newPhoneControl,
+      `v${beforeRotate.keyVersion}→${afterRotate.keyVersion}, oldLocked=${oldPhoneState.locked}/${oldLinkLocked}, oldTitle="${oldPhoneState.title}", new="${newPhoneState.status}"/${newPhoneState.channelId === afterRotate.channelId}/hash=${newPhoneState.hash}/ctl=${newPhoneControl}, dialog=${rotateDialogCount}`);
 
+    // Thu hồi (revoke)
+    await page.evaluate(() => {
+      const btn = document.getElementById('remote-revoke-btn');
+      if (btn) btn.click();
+    });
+    await waitForUi(page, 'Remote v3 revoke: Host revoked true, channel status revoked',
+      (kid) => {
+        const d = window.__remoteHost?.getDebugInfo?.();
+        if (!d || d.revoked !== true) return false;
+        try {
+          const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+          const k = (db.kiosks || {})[kid] || {};
+          const ch = (db.channels || {})[`${kid}/${d.channelId}`] || {};
+          return k.revoked === true && ch.status === 'revoked' && ch.mirror === null;
+        } catch (e) { return false; }
+      }, kioskId, 10000);
+    await waitPhoneMirror(newPhone, 'Remote v3 revoke: điện thoại bị khoá ngay',
+      () => document.getElementById('remote-lock')?.hidden === false &&
+        document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(document.getElementById('remote-lock-title')?.textContent || ''), 12000);
+    const revokeState = await page.evaluate((kid) => {
+      const d = window.__remoteHost.getDebugInfo();
+      const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+      const k = (db.kiosks || {})[kid] || {};
+      const ch = (db.channels || {})[`${kid}/${d.channelId}`] || {};
+      return { revoked: d.revoked, kioskRevoked: k.revoked, status: ch.status, mirror: ch.mirror };
+    }, kioskId);
+    const revokePhone = await newPhone.evaluate(async (kid) => {
+      const locked = document.getElementById('remote-app')?.classList.contains('is-locked');
+      const title = (document.getElementById('remote-lock-title')?.textContent || '').trim();
+      const nextDisabled = !!document.getElementById('remote-next')?.disabled;
+      const sendRes = await window.__remoteClient._send('NEXT', {});
+      let addRejected = false;
+      try {
+        const tr = window.__remoteTransportFactory();
+        await tr.addCommand(kid, window.__remoteClient.channelId, {
+          seq: Date.now(), type: 'NEXT', payload: {}, senderUid: window.__remoteUid,
+          createdAt: Date.now(), expiresAt: Date.now() + 60000,
+        });
+      } catch (e) { addRejected = true; }
+      return { locked, title, nextDisabled, sendRes, addRejected };
+    }, kioskId);
+    check('Remote v3 revoke: Host đánh dấu revoked + đóng kênh; điện thoại khoá ngay, nút tắt, lệnh mới bị Rules/từ chối',
+      revokeState.revoked && revokeState.kioskRevoked && revokeState.status === 'revoked' &&
+      revokeState.mirror === null && revokePhone.locked &&
+      /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(revokePhone.title) &&
+      revokePhone.nextDisabled && revokePhone.sendRes === false && revokePhone.addRejected,
+      `revoked=${revokeState.revoked}/${revokeState.kioskRevoked}/${revokeState.status}/mirror=${revokeState.mirror}, phone=${revokePhone.locked}/"${revokePhone.title}"/nextOff=${revokePhone.nextDisabled}/send=${revokePhone.sendRes}/addRejected=${revokePhone.addRejected}`);
+    await newPhone.close();
     await remote.close();
+
+    // Bật lại Remote sau thu hồi để các block VA/Remote phía sau dùng kiosk online.
+    await page.evaluate(() => window.__remoteHost.reEnable());
+    await waitForUi(page, 'Remote v3 reEnable sau thu hồi: kiosk/channel online + mirror trở lại',
+      (kid) => {
+        const d = window.__remoteHost?.getDebugInfo?.();
+        if (!d || d.revoked !== false || d.online !== true) return false;
+        try {
+          const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+          const k = (db.kiosks || {})[kid] || {};
+          const ch = (db.channels || {})[`${kid}/${d.channelId}`] || {};
+          return k.revoked === false && ch.status === 'online' && !!ch.mirror;
+        } catch (e) { return false; }
+      }, kioskId, 10000);
+
+    await page.bringToFront();
+    await page.evaluate(() => {
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      }
+    });
+    await page.waitForTimeout(400);
 
     // ================================================================
     // Bảng thị lực hợp nhất v2.1.1 — menu, đổi optotype, 3 kiểu hiển thị,
@@ -5539,34 +6049,32 @@ function readSwExpectations() {
     let vaApproved = false;
     if (qrVa && qrVa.url) {
       await remoteVa.goto(qrVa.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      // [FLAKE-1] Chờ app điện thoại boot thay vì ngủ 1500ms.
-      await waitForUi(remoteVa, 'Remote bảng hợp nhất: app điện thoại boot (__remoteClient)',
-        () => !!window.__remoteClient, null, 8000);
+      // [FLAKE-1] Chờ app điện thoại boot v3 thay vì ngủ 1500ms.
+      await waitForUi(remoteVa, 'Remote bảng hợp nhất: app điện thoại boot (__remoteClient v3)',
+        () => !!window.__remoteClient && window.__remoteClient.protocol === 'v3', null, 8000);
+      // Zero-confirm: kiosk v3 nối thẳng, không có popup duyệt trên Host.
       await page.bringToFront();
-      try {
-        const confirm = page.locator('.global-dialog-confirm:visible');
-        await confirm.waitFor({ timeout: 8000 });
-        await confirm.first().click();
-        vaApproved = true;
-      } catch (e) { vaApproved = false; }
-      // [FLAKE-1] Chờ điện thoại nhận ghép cặp thay vì ngủ 2200ms.
-      await waitForUi(remoteVa, 'Remote bảng hợp nhất: điện thoại báo "Đã kết nối"',
-        () => /Đã kết nối/.test((document.getElementById('remote-status-text')?.textContent || '')), null, 12000);
+      const vaDialogCount = await page.locator('.global-dialog-confirm:visible').count();
+      const vaConnected = await waitPhoneMirror(remoteVa, 'Remote bảng hợp nhất: zero-confirm kết nối ngay + thấy mirror',
+        () => /Đã kết nối/.test((document.getElementById('remote-status-text')?.textContent || '')) &&
+          !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+          window.__remoteClient?.mirror?.testId === 'far-vision-unified', 12000);
+      vaApproved = vaDialogCount === 0 && vaConnected;
       await remoteVa.bringToFront();
       await page.waitForTimeout(500);
-      // Đảm bảo mirror của bảng hiện tại đã ghi vào room sau khi ghép (tránh
-      // đọc đúng lúc _acceptJoin/render còn đang bắt tay).
+      // Đảm bảo mirror của bảng hiện tại đã ghi vào channel sau khi kết nối.
       await page.bringToFront();
       await page.evaluate(() => window.__remoteHost.publishMirror(undefined, { force: true }));
       await page.waitForTimeout(700);
       await remoteVa.bringToFront();
     }
 
-    const readVaMirror = async (testId) => page.evaluate(async ({ tid, roomId }) => {
+    const readVaMirror = async (testId) => page.evaluate(async ({ tid, kid, ch }) => {
       const mod = window.__getTestModule(tid);
       const state = mod.getMirrorState ? mod.getMirrorState() : null;
       const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-      const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+      const channel = (db.channels && db.channels[`${kid}/${ch}`]) || null;
+      const mirror = (channel && channel.mirror) || null;
       const proto = await import('/js/remote_protocol.js');
       return {
         state,
@@ -5575,7 +6083,7 @@ function readSwExpectations() {
         json: JSON.stringify(mirror || {}),
         noPhi: !/patientId|patientName|Smoke|SMOKE_LOCAL|1990|\bphone\b|\byob\b/i.test(JSON.stringify(mirror || {})),
       };
-    }, { tid: testId, roomId: qrVa?.roomId });
+    }, { tid: testId, kid: qrVa?.kioskId, ch: qrVa?.channelId });
 
     const phoneVaView = async () => remoteVa.evaluate(() => ({
       card: getComputedStyle(document.getElementById('va-card')).display !== 'none',
@@ -5936,16 +6444,17 @@ function readSwExpectations() {
       for (let i = 0; i < count; i++) {
         await remoteVa.click('#remote-optotype');
         await page.waitForTimeout(900);
-        const hostRow = await page.evaluate(({ tid, roomId }) => {
+        const hostRow = await page.evaluate(({ tid, kid, ch }) => {
           const m = window.__getTestModule(tid);
           const st = m.getMirrorState();
           const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
-          const mirror = (db.rooms && db.rooms[roomId] && db.rooms[roomId].mirror) || null;
+          const channel = (db.channels && db.channels[`${kid}/${ch}`]) || null;
+          const mirror = (channel && channel.mirror) || null;
           return {
             host: m._optotype, label: st.optotypeLabel, step: window.__state.stepIndex,
             mirrorOpt: mirror ? mirror.optotype : null,
           };
-        }, { tid: testId, roomId: qrVa?.roomId });
+        }, { tid: testId, kid: qrVa?.kioskId, ch: qrVa?.channelId });
         // Chờ mirror về điện thoại (tab nền có thể trễ vài trăm ms).
         // [FLAKE-1] waitForUi polling 100ms (rAF treo khi tab ở nền).
         const phoneHas = () => waitForUi(remoteVa,
@@ -5955,9 +6464,9 @@ function readSwExpectations() {
         const seen = await phoneHas();
         if (!seen) {
           // Transport mock chạy trên BroadcastChannel có thể lỡ 1 sự kiện khi
-          // tab bị ẩn lâu: đọc lại room đúng 1 lần qua đường reconnect của app
+          // tab bị ẩn lâu: đọc lại channel đúng 1 lần qua đường reconnect của app
           // rồi chờ tiếp. Nếu Host/mirror sai thì vẫn FAIL như cũ.
-          await remoteVa.evaluate(() => window.__remoteClient?._probeOnce?.());
+          await remoteVa.evaluate(() => window.__remoteClient?._refreshChannel?.());
           await phoneHas();
         }
         const phone = await remoteVa.evaluate(() => ({
@@ -6003,13 +6512,13 @@ function readSwExpectations() {
     // Cho dien thoai hien dung dong moi (rowIndex = step truoc + 1). Mirror
     // co the CHAM hoac MAT han khi tab dien thoai bi an (BroadcastChannel
     // mock lo su kien — dung loi cycleVa da gap): het 6s chua thay thi doc
-    // lai room 1 lan qua _probeOnce roi cho tiep.
+    // lai channel 1 lan qua _refreshChannel roi cho tiep.
     const vaNextRowExp = `Dòng ${vaNavBefore.step + 2}/${vaNavBefore.total}`;
     // [FLAKE-1] waitForUi polling 100ms thay cho rAF (tab điện thoại ở nền).
     const vaPhoneHasRow = (exp) => waitForUi(remoteVa, `Bảng hợp nhất Remote: điện thoại hiện "${exp}"`,
       (e) => (document.getElementById('va-row')?.textContent || '').trim() === e, exp, 6000);
     if (!(await vaPhoneHasRow(vaNextRowExp))) {
-      await remoteVa.evaluate(() => window.__remoteClient?._probeOnce?.());
+      await remoteVa.evaluate(() => window.__remoteClient?._refreshChannel?.());
       await vaPhoneHasRow(vaNextRowExp);
     }
     const vaNavNext = await page.evaluate(() => ({
@@ -6045,15 +6554,15 @@ function readSwExpectations() {
         commands: p.COMMAND_WHITELIST.join(','),
       };
     });
-    const badCommandRejected = await remoteVa.evaluate(async (roomId) => {
+    const badCommandRejected = await remoteVa.evaluate(async ({ kid, ch }) => {
       try {
-        await window.__remoteTransportFactory().addCommand(roomId, {
+        await window.__remoteTransportFactory().addCommand(kid, ch, {
           seq: Date.now(), type: 'DROP_TABLE', payload: {}, senderUid: window.__remoteUid,
           createdAt: Date.now(), expiresAt: Date.now() + 60000,
         });
         return false;
       } catch (e) { return true; }
-    }, qrVa?.roomId);
+    }, { kid: qrVa?.kioskId, ch: qrVa?.channelId });
     check('Remote SET_OPTOTYPE chỉ thêm vào whitelist: lệnh ngoài danh sách bị từ chối, rules giữ createdAt timestamp + payload ≤ 5 + update=false',
       protoVa.hasSetOptotype && !protoVa.hasUnknown && badCommandRejected &&
       /'SET_OPTOTYPE'/.test(rulesVa) && /createdAt is timestamp/.test(rulesVa) &&
@@ -6074,7 +6583,11 @@ function readSwExpectations() {
     await remoteVa.screenshot({ path: path.join(ARTIFACTS, 'remote-unified-390.png') });
 
     await page.bringToFront();
-    await page.evaluate(() => document.getElementById('remote-disconnect-btn')?.click());
+    await page.evaluate(() => {
+      if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
+        window.__remoteHost.closePanel();
+      }
+    });
     await page.waitForTimeout(500);
     await remoteVa.close();
     const realVaErrors = remoteVaErrors.filter(e =>
@@ -6094,9 +6607,6 @@ function readSwExpectations() {
       if (lobby && closeLobby && lobby.offsetParent !== null) closeLobby.click();
       if (window.__remoteHost && typeof window.__remoteHost.closePanel === 'function') {
         window.__remoteHost.closePanel();
-      } else {
-        const remoteClose = document.getElementById('remote-close-btn');
-        if (remoteClose) remoteClose.click();
       }
       if (typeof window.ensureDiagnosticWorkspace === 'function') window.ensureDiagnosticWorkspace();
       window.__currentExam = {
@@ -12662,17 +13172,19 @@ function readSwExpectations() {
     }
 
     // ================================================================
-    // B9 — Remote LAN WebSocket song song Remote Firestore
-    // Context riêng: relay THẬT (spawn python3 tools/lan-relay) + 2 trang
-    // host/phone. Mô phỏng mất WAN bằng cách chặn /version.json (probe của
-    // NetworkMonitor) + Firestore/gstatic trên context; LAN (localhost relay)
-    // vẫn sống. Không ghi Firestore thật, không dùng dữ liệu bệnh nhân thật.
+    // B9 — Remote v3 dual-transport THẬT: LAN Relay (spawn python3) song song
+    // Firestore mock. Phone LAN + phone Firestore cùng thấy mirror/điều khiển;
+    // rút WAN (NetworkMonitor offline) → phone LAN vẫn điều khiển.
+    // Không ghi Firestore thật, không dùng dữ liệu bệnh nhân thật.
     // ================================================================
     const LAN_RELAY_SCRIPT = path.join(ROOT, 'tools/lan-relay/lan-relay.py');
     const lanPort = await getFreePort();
     let lanRelayProc = null;
     let lanRelayLog = '';
     let b9Ctx = null;
+    let b9Page = null;
+    let phonePage = null;
+    let wanPhone = null;
     try {
       lanRelayProc = spawn('python3', [LAN_RELAY_SCRIPT, '--port', String(lanPort), '--root', ROOT], {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -12682,25 +13194,29 @@ function readSwExpectations() {
       lanRelayProc.stderr.on('data', relayOut);
       const lanHealth = await waitRelayHealth(lanPort);
       const lanBase = lanHealth && lanHealth.lanUrls && lanHealth.lanUrls[0];
-      const langPageRes = lanBase ? await fetch(`${lanBase}/remote-lan.html`) : null;
-      const lanPageHtml = langPageRes && langPageRes.ok ? await langPageRes.text() : '';
-      const lanClientRes = lanBase ? await fetch(`${lanBase}/js/remote_client.js`) : null;
-      const lanProtocolRes = lanBase ? await fetch(`${lanBase}/js/remote_protocol.js`) : null;
-      const lanCssRes = lanBase ? await fetch(`${lanBase}/css/remote.css`) : null;
-      // Trang LAN phải DÙNG CHUNG markup id + client/protocol với remote.html.
+      const lanPageRes = lanBase ? await fetch(`${lanBase}/remote-lan.html`) : null;
+      const lanPageHtml = lanPageRes && lanPageRes.ok ? await lanPageRes.text() : '';
+      const fetchOk = async (rel) => {
+        if (!lanBase) return false;
+        try { const r = await fetch(`${lanBase}${rel}`); return !!(r && r.ok); } catch (e) { return false; }
+      };
+      const assetsOk = (await Promise.all([
+        fetchOk('/js/remote_client.js'), fetchOk('/js/remote_protocol.js'),
+        fetchOk('/js/remote_catalog.js'), fetchOk('/js/remote_ui.js'),
+        fetchOk('/css/remote.css'),
+      ])).every(Boolean);
       const idsOf = (html) => new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g)).map((m) => m[1]));
       const sharedIds = idsOf(fs.readFileSync(path.join(ROOT, 'remote.html'), 'utf8'));
       const lanIds = idsOf(fs.readFileSync(path.join(ROOT, 'remote-lan.html'), 'utf8'));
       const idsEqual = sharedIds.size > 20 && lanIds.size === sharedIds.size &&
         Array.from(sharedIds).every((id) => lanIds.has(id));
-      check('B9 relay: /health OK, LAN URL tự dò (không 127.0.0.1), phục vụ trang LAN dùng chung markup + client/protocol (không CDN Firebase)',
+      check('B9 v3 relay: /health OK, LAN URL tự dò (không 127.0.0.1), phục vụ remote-lan.html dùng chung markup + client/protocol/catalog/ui/css (không CDN Firebase)',
         !!lanHealth && !!lanBase && /^http:\/\/\d+\.\d+\.\d+\.\d+:\d+$/.test(lanBase) &&
         !/^http:\/\/(127\.|0\.0\.0\.0|localhost)/.test(lanBase) &&
-        !!langPageRes && langPageRes.ok && !!lanClientRes && lanClientRes.ok &&
-        !!lanProtocolRes && lanProtocolRes.ok && !!lanCssRes && lanCssRes.ok &&
+        !!lanPageRes && lanPageRes.ok && assetsOk &&
         /js\/remote_client\.js/.test(lanPageHtml) && !/gstatic\.com|firebase-app-compat/.test(lanPageHtml) &&
         idsEqual,
-        `health=${!!lanHealth}, base=${lanBase}, page=${langPageRes?.status}, client=${lanClientRes?.status}, protocol=${lanProtocolRes?.status}, ids=${lanIds.size}/${sharedIds.size}, equal=${idsEqual}`);
+        `health=${!!lanHealth}, base=${lanBase}, page=${lanPageRes?.status}, assets=${assetsOk}, ids=${lanIds.size}/${sharedIds.size}, equal=${idsEqual}`);
 
       // --- Policy Chrome bắt buộc cho kiosk (LNA chặn WS, không prompt) ---
       const policyPath = path.join(ROOT, 'tools/lan-relay/chrome-policy/vision-remote-lan.json');
@@ -12712,11 +13228,10 @@ function readSwExpectations() {
         Array.isArray(lanPolicy.LocalNetworkAllowedForUrls) &&
         lanPolicy.LocalNetworkAllowedForUrls.includes('https://app.matcauvong.com') &&
         !JSON.stringify(lanPolicy).includes('"*"');
-      check('B9 kiosk policy: LoopbackNetworkAllowedForUrls chỉ mở đúng origin app (Chrome 147+ chặn WS tới loopback, không prompt)',
+      check('B9 v3 kiosk policy: LoopbackNetworkAllowedForUrls chỉ mở đúng origin app (Chrome 147+ chặn WS tới loopback, không prompt)',
         policyOk,
         `file=${fs.existsSync(policyPath)}, keys=${lanPolicy ? Object.keys(lanPolicy).join(',') : 'none'}, wildcard=${JSON.stringify(lanPolicy || {}).includes('"*"')}`);
 
-      // --- Mixed content: trang gốc HTTPS thật (route fulfill) mở ws://127.0.0.1 ---
       b9Ctx = await browser.newContext({
         viewport: { width: 1600, height: 900 },
         serviceWorkers: 'block',
@@ -12739,369 +13254,277 @@ function readSwExpectations() {
       await b9Ctx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
       await b9Ctx.route('**/securetoken.googleapis.com/**', r => r.abort());
       await b9Ctx.route('**/www.gstatic.com/**', r => r.abort());
-      // Mất WAN nhưng LAN còn: probe /version.json bị chặn.
-      await b9Ctx.route('**/version.json*', r => r.abort());
       const mcPage = await b9Ctx.newPage();
       await mcPage.goto('https://lan-mixed.test/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       const mc = await mcPage.waitForFunction(() => window.__mc && window.__mc.done, null, { timeout: 8000 })
         .then(() => mcPage.evaluate(() => window.__mc)).catch(() => null);
       await mcPage.close();
-      check('B9 mixed content: trang gốc HTTPS (isSecureContext) nối ws://127.0.0.1 relay không bị CHẶN MIXED CONTENT (quyền LNA của kiosk mô phỏng bằng flag test)',
+      check('B9 v3 mixed content: trang gốc HTTPS (isSecureContext) nối ws://127.0.0.1 relay không bị CHẶN MIXED CONTENT (quyền LNA mô phỏng bằng flag test)',
         !!mc && mc.secure === true && mc.opened === true && !mc.blocked,
         `secure=${mc?.secure}, opened=${mc?.opened}, blocked=${mc?.blocked || false}`);
 
-      const b9Page = await b9Ctx.newPage();
+      b9Page = await b9Ctx.newPage();
       const b9Errors = [];
       b9Page.on('console', m => { if (m.type() === 'error') b9Errors.push(m.text().slice(0, 200)); });
       b9Page.on('pageerror', e => b9Errors.push('PAGEERROR: ' + e.message.slice(0, 200)));
       await b9Page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await b9Page.waitForFunction(
-        () => !!(window.__remoteHost && window.NetworkMonitor && window.universalInput),
-        null, { timeout: 20000 });
-      await b9Page.waitForFunction(() => window.NetworkMonitor.isOnline() === false, null, { timeout: 15000 });
-      await b9Page.waitForTimeout(400);
+      await waitForUi(b9Page, 'B9 v3 Host boot: RemoteHost dual LAN + Firestore online',
+        () => {
+          const d = window.__remoteHost?.getDebugInfo?.();
+          return !!(d && d.lanOnline === true && d.firestoreOnline === true &&
+            d.mode === 'dual' && d.online === true && d.links && d.links.lan && d.links.firestore);
+        }, null, 25000);
       await dismissCalibrationGate(b9Page);
-      await b9Page.waitForTimeout(300);
-      await dismissCalibrationGate(b9Page);
-      await b9Page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
-      await b9Page.waitForTimeout(900);
+      await b9Page.evaluate(() => {
+        if (window.__state.currentTest !== 'far-vision-etdrs') {
+          document.querySelector('[data-test="far-vision-etdrs"]')?.click();
+        }
+      });
+      await waitForUi(b9Page, 'B9 v3 Host: ETDRS render',
+        () => window.__state.currentTest === 'far-vision-etdrs' &&
+          document.querySelectorAll('#display-board svg').length > 0, null, 10000);
       await b9Page.evaluate(async () => {
         window.__state.stepIndex = 7;
         await window.__getTestModule('far-vision-etdrs').render(7);
       });
-      await b9Page.waitForTimeout(600);
-
-      // --- Mất WAN + có relay LAN → panel Remote LAN + QR LAN ---
+      await waitForUi(b9Page, 'B9 v3 Host: mirror ETDRS đẩy cả 2 kênh',
+        () => {
+          const d = window.__remoteHost?.getDebugInfo?.();
+          return !!(d && d.lastMirror && d.lastMirror.testId === 'far-vision-etdrs');
+        }, null, 10000);
       await b9Page.evaluate(() => document.getElementById('remote-qr-btn').click());
-      const lanPanel = await b9Page.waitForFunction(() => {
-        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
-          ? window.__remoteHost.getDebugInfo() : null;
-        return d && d.mode === 'lan' ? d : null;
-      }, null, { timeout: 10000 }).then(h => h.jsonValue()).catch(() => null);
-      const lanPanelUi = await b9Page.evaluate(() => ({
-        svg: !!document.querySelector('#remote-qr-svg svg'),
-        panelMode: document.getElementById('remote-panel-overlay')?.dataset.mode || '',
-        statusMode: document.getElementById('remote-panel-status')?.dataset.mode || '',
-        statusText: (document.getElementById('remote-panel-status')?.textContent || '').trim(),
-        urlText: (document.getElementById('remote-qr-url')?.textContent || '').trim(),
-      }));
-      const lanUrlOk = !!(lanPanel && lanPanel.url &&
-        new RegExp(`^${lanBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/remote-lan\\.html#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$`).test(lanPanel.url) &&
-        !/\?r=|\?k=/.test(lanPanel.url));
-      check('B9 offline WAN + LAN: Remote QR mở panel LAN + QR http://<IP-LAN>:port/remote-lan.html#r&k (không query)',
-        !!lanPanel && lanPanel.transportKind === 'lan' && lanPanel.lanLinkOpen === true &&
-        lanUrlOk && lanPanelUi.svg && lanPanelUi.panelMode === 'lan' && lanPanelUi.statusMode === 'lan' &&
-        /Chờ điện thoại quét QR LAN/.test(lanPanelUi.statusText),
-        `mode=${lanPanel?.mode}/${lanPanel?.transportKind}, link=${lanPanel?.lanLinkOpen}, url=${lanPanel?.url}, ` +
-        `qr=${lanPanelUi.svg}, panel=${lanPanelUi.panelMode}/${lanPanelUi.statusMode}, text="${lanPanelUi.statusText}"`);
+      await waitForUi(b9Page, 'B9 v3 panel: hiện 2 khối link LAN + Internet',
+        () => !!document.getElementById('remote-panel-overlay') &&
+          /remote-lan\.html#kiosk=/.test(document.getElementById('remote-lan-url')?.textContent || '') &&
+          /remote\.html#kiosk=/.test(document.getElementById('remote-firestore-url')?.textContent || ''), null, 8000);
+      const b9Host = await b9Page.evaluate(() => {
+        const d = window.__remoteHost.getDebugInfo();
+        return {
+          debug: d,
+          panelMode: document.getElementById('remote-panel-overlay')?.dataset.mode || '',
+          statusMode: document.getElementById('remote-panel-status')?.dataset.mode || '',
+          statusText: (document.getElementById('remote-panel-status')?.textContent || '').trim(),
+          lanUrlUi: (document.getElementById('remote-lan-url')?.textContent || '').trim(),
+          fsUrlUi: (document.getElementById('remote-firestore-url')?.textContent || '').trim(),
+          lanQr: !!document.querySelector('#remote-lan-qr-svg svg'),
+          fsQr: !!document.querySelector('#remote-firestore-qr-svg svg'),
+        };
+      });
+      await b9Page.evaluate(() => window.__remoteHost.closePanel());
+      const b9KioskId = b9Host.debug.kioskId;
+      const b9Secret = b9Host.debug.secret;
+      const lanLink = b9Host.debug.links.lan;
+      const fsLink = b9Host.debug.links.firestore;
+      const lanLinkOk = !!(lanLink && lanLink.startsWith(`${lanBase}/remote-lan.html#kiosk=`) &&
+        new RegExp(`#kiosk=${b9KioskId}&k=${b9Secret}$`).test(lanLink) && !/\?/.test(lanLink));
+      const fsLinkOk = !!(fsLink && /\/remote\.html#kiosk=/.test(fsLink) &&
+        new RegExp(`#kiosk=${b9KioskId}&k=${b9Secret}$`).test(fsLink) && !/\?/.test(fsLink));
+      check('B9 v3 dual panel: cả 2 kênh online song song, link LAN http://<IP>:port/remote-lan.html#kiosk&k + link Internet /remote.html#kiosk&k (không query), QR đủ',
+        b9Host.debug.lanOnline && b9Host.debug.firestoreOnline &&
+        b9Host.panelMode === 'dual' && b9Host.statusMode === 'dual' &&
+        /LAN \+ Internet|song song/i.test(b9Host.statusText) &&
+        b9Host.lanUrlUi === lanLink && b9Host.fsUrlUi === fsLink &&
+        b9Host.lanQr && b9Host.fsQr && lanLinkOk && fsLinkOk,
+        `lan=${b9Host.debug.lanOnline}, fs=${b9Host.debug.firestoreOnline}, mode=${b9Host.panelMode}/${b9Host.statusMode}, text="${b9Host.statusText}", lanOk=${lanLinkOk}, fsOk=${fsLinkOk}, qr=${b9Host.lanQr}/${b9Host.fsQr}`);
 
-      // --- pairSecret sai → relay từ chối ngay, Host không nhận yêu cầu ---
-      const wrongPhone = await b9Ctx.newPage();
-      await wrongPhone.goto(lanPanel.url.replace(/k=[A-Z2-9]{16}$/, 'k=AAAAAAAAAAAAAAAA'), { waitUntil: 'domcontentloaded', timeout: 20000 });
-      // [FLAKE-1] Chờ điện thoại sai pairSecret bị khóa thay vì ngủ 1800ms.
-      await waitForUi(wrongPhone, 'B9 pairSecret sai: điện thoại khóa "Không gửi được yêu cầu ghép"',
-        () => document.getElementById('remote-app')?.classList.contains('is-locked') &&
-          /Không gửi được yêu cầu ghép/.test(document.getElementById('remote-lock-title')?.textContent || ''),
-        null, 10000);
-      const wrongState = await wrongPhone.evaluate(() => ({
-        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
-        title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
-      }));
-      const hostWaiting = await b9Page.evaluate(() => ({
-        status: window.__remoteHost?.getDebugInfo?.()?.status || null,
-        dialog: !!document.querySelector('.global-dialog-confirm'),
-      }));
-      await wrongPhone.close();
-      check('B9 pairSecret sai: relay từ chối, điện thoại khóa "Không gửi được yêu cầu ghép", room vẫn waiting',
-        wrongState.locked && /Không gửi được yêu cầu ghép/.test(wrongState.title) &&
-        hostWaiting.status === 'waiting' && hostWaiting.dialog === false,
-        `locked=${wrongState.locked}, title="${wrongState.title}", host=${hostWaiting.status}, dialog=${hostWaiting.dialog}`);
-
-      // --- Ghép nối thật qua LAN + Host xác nhận như Remote Firestore ---
-      const phonePage = await b9Ctx.newPage();
+      // --- Phone LAN: kết nối zero-confirm qua WebSocket relay thật ---
+      phonePage = await b9Ctx.newPage();
       await phonePage.setViewportSize({ width: 390, height: 844 });
       const phoneErrors = [];
       phonePage.on('console', m => { if (m.type() === 'error') phoneErrors.push(m.text().slice(0, 200)); });
       phonePage.on('pageerror', e => phoneErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
-      await phonePage.goto(lanPanel.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await b9Page.bringToFront();
-      let lanApproved = false;
-      try {
-        const confirm = b9Page.locator('.global-dialog-confirm:visible');
-        await confirm.waitFor({ timeout: 10000 });
-        await confirm.first().click();
-        lanApproved = true;
-      } catch (e) { lanApproved = false; }
-      await phonePage.waitForFunction(
-        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
-        null, { timeout: 10000 }).catch(() => {});
-      const lanPair = await b9Page.evaluate(() => ({
-        debug: window.__remoteHost?.getDebugInfo?.() || null,
-        badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
-        lanState: document.getElementById('remote-status-badge')?.dataset.lan || '',
-      }));
-      const phonePair = await phonePage.evaluate(() => ({
+      await phonePage.goto(lanLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await waitPhoneMirror(phonePage, 'B9 v3 LAN phone: kết nối ngay, thấy mirror ETDRS',
+        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+          !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+          window.__remoteClient?.mirror?.testId === 'far-vision-etdrs' &&
+          document.querySelectorAll('.remote-letter').length === 5, 15000);
+      const lanPair = await phonePage.evaluate(() => ({
         status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
         locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
         isLan: !!window.__remoteClient?.isLan,
+        protocol: window.__remoteClient?.protocol,
         transport: window.__remoteClient?.transport?.kind,
         wsUrl: window.__remoteClient?.transport?.url || '',
         pageProtocol: location.protocol,
         pageHost: location.host,
+        hash: location.hash,
+        letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
       }));
       const wsSameHost = (() => {
         try {
-          const u = new URL(phonePair.wsUrl);
-          return u.protocol === 'ws:' && u.host === phonePair.pageHost && u.pathname === '/ws';
+          const u = new URL(lanPair.wsUrl);
+          return u.protocol === 'ws:' && u.host === lanPair.pageHost && u.pathname === '/ws';
         } catch (e) { return false; }
       })();
-      check('B9 LAN pairing: Host duyệt → 2 phía "đã kết nối", badge "Remote LAN đã kết nối", ws:// cùng host với trang http',
-        lanApproved && lanPair.debug?.status === 'paired' && lanPair.debug?.mode === 'lan' &&
-        /Remote LAN đã kết nối/.test(lanPair.badge) && lanPair.lanState === 'online' &&
-        /Đã kết nối/.test(phonePair.status) && !phonePair.locked && phonePair.isLan &&
-        phonePair.transport === 'lan' && phonePair.pageProtocol === 'http:' && wsSameHost,
-        `approved=${lanApproved}, host=${lanPair.debug?.status}/${lanPair.debug?.mode}/${lanPair.badge}/${lanPair.lanState}, ` +
-        `phone="${phonePair.status}", lan=${phonePair.isLan}/${phonePair.transport}, ws=${phonePair.wsUrl}, page=${phonePair.pageProtocol}//${phonePair.pageHost}`);
+      const lanDialogCount = await b9Page.locator('.global-dialog-confirm:visible').count();
+      const hostLetters0 = await b9Page.evaluate(() => {
+        const m = window.__getTestModule('far-vision-etdrs');
+        return { letters: m._letters.slice(0, m._total).join(''), row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim() };
+      });
+      check('B9 v3 LAN phone: zero-confirm qua ws:// cùng host với trang http, thấy mirror đúng 5 chữ + Dòng X/14, hash ẩn k=',
+        /Đã kết nối/.test(lanPair.status) && !lanPair.locked &&
+        lanPair.isLan && lanPair.protocol === 'v3' && lanPair.transport === 'lan' &&
+        lanPair.pageProtocol === 'http:' && wsSameHost && lanDialogCount === 0 &&
+        lanPair.letters === hostLetters0.letters &&
+        lanPair.hash === `#kiosk=${b9KioskId}`,
+        `status="${lanPair.status}", lan=${lanPair.isLan}/${lanPair.transport}/${lanPair.protocol}, ws=${lanPair.wsUrl}, page=${lanPair.pageProtocol}//${lanPair.pageHost}, dialog=${lanDialogCount}, letters=${lanPair.letters} vs ${hostLetters0.letters}, hash=${lanPair.hash}`);
 
-      // --- ETDRS NEXT/PREV qua WebSocket LAN + mirror cập nhật ---
-      const lanHostLetters = await b9Page.evaluate(() => {
+      // --- Phone Firestore (mock) cùng lúc: thấy mirror + điều khiển ---
+      wanPhone = await b9Ctx.newPage();
+      await wanPhone.setViewportSize({ width: 390, height: 844 });
+      const wanPhoneErrors = [];
+      wanPhone.on('console', m => { if (m.type() === 'error') wanPhoneErrors.push(m.text().slice(0, 200)); });
+      wanPhone.on('pageerror', e => wanPhoneErrors.push('PAGEERROR: ' + e.message.slice(0, 200)));
+      await wanPhone.goto(fsLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await waitPhoneMirror(wanPhone, 'B9 v3 Firestore phone: kết nối đồng thời, thấy mirror ETDRS',
+        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+          !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+          window.__remoteClient?.mirror?.testId === 'far-vision-etdrs' &&
+          document.querySelectorAll('.remote-letter').length === 5, 15000);
+      const fsPair = await wanPhone.evaluate(() => ({
+        status: (document.getElementById('remote-status-text')?.textContent || '').trim(),
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        protocol: window.__remoteClient?.protocol,
+        transport: window.__remoteClient?.transport?.kind,
+        letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
+        row: (document.getElementById('mirror-row')?.textContent || '').trim(),
+      }));
+      const fsDialogCount = await b9Page.locator('.global-dialog-confirm:visible').count();
+      check('B9 v3 dual-transport: phone Firestore mock kết nối đồng thời với phone LAN → cùng thấy mirror 5 chữ khớp Host (0 popup)',
+        /Đã kết nối/.test(fsPair.status) && !fsPair.locked &&
+        fsPair.protocol === 'v3' && fsPair.transport === 'mock' &&
+        fsPair.letters === hostLetters0.letters && fsPair.row === hostLetters0.row &&
+        fsDialogCount === 0,
+        `status="${fsPair.status}", transport=${fsPair.transport}/${fsPair.protocol}, letters=${fsPair.letters} vs ${hostLetters0.letters}, row="${fsPair.row}", dialog=${fsDialogCount}`);
+
+      // --- Điều khiển từng kênh: LAN NEXT, Firestore PREV ---
+      const stepB9 = await b9Page.evaluate(() => window.__state.stepIndex);
+      await phonePage.click('#remote-next');
+      const lanNextOk = await waitForUi(b9Page, 'B9 v3 LAN NEXT: Host sang bước kế tiếp',
+        (s) => window.__state.stepIndex === s + 1, stepB9, 8000);
+      const hostAfterLanNext = await b9Page.evaluate(() => {
         const m = window.__getTestModule('far-vision-etdrs');
         return { letters: m._letters.slice(0, m._total).join(''), row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(), step: window.__state.stepIndex };
       });
-      await waitForUi(phonePage, 'B9 LAN ETDRS: mirror LAN khớp 5 chữ + dòng X/14 (trước NEXT)', (expected) => {
-        const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
-        const row = (document.getElementById('mirror-row')?.textContent || '').trim();
-        return letters === expected.letters && row === expected.row;
-      }, lanHostLetters, 8000);
-      const lanMirrorFirst = await phonePage.evaluate((expected) => {
-        const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
-        const row = (document.getElementById('mirror-row')?.textContent || '').trim();
-        return letters === expected.letters && row === expected.row;
-      }, lanHostLetters);
-      const stepBeforeLan = lanHostLetters.step;
-      await phonePage.click('#remote-next');
-      await waitForUi(b9Page, 'B9 LAN: NEXT trên điện thoại → Host sang bước kế tiếp',
-        (s) => window.__state.stepIndex === s + 1, stepBeforeLan, 6000);
-      const lanNext = await b9Page.evaluate(() => window.__state.stepIndex);
-      await phonePage.click('#remote-prev');
-      await waitForUi(b9Page, 'B9 LAN: PREV trên điện thoại → Host về bước cũ',
-        (s) => window.__state.stepIndex === s, stepBeforeLan, 6000);
-      const lanPrev = await b9Page.evaluate(() => window.__state.stepIndex);
-      const lanHostAfter = await b9Page.evaluate(() => ({
-        letters: (() => { const m = window.__getTestModule('far-vision-etdrs'); return m._letters.slice(0, m._total).join(''); })(),
-        row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(),
-      }));
-      // [FLAKE-4] Retry 1 lần: mirror LAN tới điện thoại trễ (Host đã đúng bước).
-      const settleLanEtdrs = async () => {
-        await waitForUi(phonePage, 'B9 LAN ETDRS: mirror LAN khớp 5 chữ + dòng X/14 (sau ▶/◀)', (expected) => {
-          const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
-          const row = (document.getElementById('mirror-row')?.textContent || '').trim();
-          return letters === expected.letters && row === expected.row;
-        }, lanHostAfter, 8000);
-        const lanMirrorAfter = await phonePage.evaluate(() => ({
-          letters: Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join(''),
-          row: (document.getElementById('mirror-row')?.textContent || '').trim(),
-        }));
-        const firstMirror = lanMirrorFirst || await phonePage.evaluate((expected) => {
-          const letters = Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('');
-          const row = (document.getElementById('mirror-row')?.textContent || '').trim();
-          return letters === expected.letters && row === expected.row;
-        }, lanHostLetters);
-        return {
-          pass: firstMirror && /^[A-Z]{5}$/.test(lanHostLetters.letters) && lanNext === stepBeforeLan + 1 &&
-            lanPrev === stepBeforeLan && lanMirrorAfter.letters === lanHostAfter.letters &&
-            lanMirrorAfter.row === lanHostAfter.row,
-          extra: `step ${stepBeforeLan}→${lanNext}→${lanPrev}, host=${lanHostAfter.letters} "${lanHostAfter.row}", phone=${lanMirrorAfter.letters} "${lanMirrorAfter.row}", firstMirror=${firstMirror}`,
-        };
-      };
-      await checkRetry('B9 LAN ETDRS: ▶/◀ qua WebSocket đổi đúng bước trên Host, mirror LAN khớp 5 chữ + dòng X/14',
-        'LAN mirror lag: Host đổi bước đúng nhưng số dòng/5 chữ trên điện thoại LAN cập nhật chậm',
-        settleLanEtdrs);
-
-      // --- M1 PAUSE/MUTE qua LAN ---
-      // M1 yêu cầu đã mở phiên khám (guard currentPatientId) — dùng mã test giả.
-      await b9Page.evaluate(() => {
-        localStorage.setItem('currentPatientId', 'SMOKE_B9');
-        // Fresh context chưa có hiệu chuẩn → M1 preflight sẽ chặn fullscreen.
-        localStorage.setItem('vision-therapy-cc-pxpermm', '4.1');
-        try { window.__calibrator.pxPerMm = 4.1; } catch (e) { /* ignore */ }
-        window.__currentExam = { patientId: 'SMOKE_B9', patientName: 'Bệnh Nhân Kiểm Thử B9', patientYOB: '1991', results: [], therapy_records: [] };
-      });
-      await b9Page.evaluate(() => window.startTherapyModule('M1'));
-      await b9Page.waitForTimeout(900);
-      await waitForUi(b9Page, 'B9 LAN M1: Lobby hiện nút bắt đầu fullscreen',
-        () => !!document.getElementById('btn-start-fullscreen'), null, 6000);
-      await b9Page.evaluate(() => document.getElementById('btn-start-fullscreen')?.click());
-      await waitForUi(b9Page, 'B9 LAN M1: game M1 khởi động (currentGame)',
-        () => !!(window.therapeuticMenu && window.therapeuticMenu.currentGame), null, 8000);
-      await waitForUi(phonePage, 'B9 LAN M1: điện thoại chuyển view M1 (is-m1)',
-        () => document.getElementById('remote-app')?.classList.contains('is-m1'), null, 8000);
-      const phoneIsM1 = await phonePage.evaluate(() => ({
-        isM1: document.getElementById('remote-app')?.classList.contains('is-m1'),
-        level: (document.getElementById('m1-level')?.textContent || '').trim(),
-      }));
-      await phonePage.click('#m1-pause');
-      // [FLAKE-1] waitForUi dùng polling 100ms (không rAF): tab điện thoại LAN
-      // thường ở nền, polling rAF bị treo → timeout oan.
-      const settleLanM1Pause = async () => {
-        await waitForUi(b9Page, 'B9 LAN M1 PAUSE: Host _paused',
-          () => !!(window.therapeuticMenu?.currentGame?._paused), null, 6000);
-        await waitForUi(phonePage, 'B9 LAN M1 PAUSE: điện thoại hiện "Tiếp tục"/"Tạm dừng"', () => {
-          return /Tiếp tục/.test((document.getElementById('m1-pause')?.textContent || '')) &&
-            /Tạm dừng/.test((document.getElementById('m1-state')?.textContent || ''));
-        }, null, 8000);
-        const lanPaused = await b9Page.evaluate(() => !!window.therapeuticMenu?.currentGame?._paused);
-        const lanPausePhone = await phonePage.evaluate(() => ({
-          btn: (document.getElementById('m1-pause')?.textContent || '').trim(),
-          state: (document.getElementById('m1-state')?.textContent || '').trim(),
-        }));
-        return {
-          pass: phoneIsM1.isM1 && phoneIsM1.level !== '—' && lanPaused &&
-            /Tiếp tục/.test(lanPausePhone.btn) && /Tạm dừng/.test(lanPausePhone.state),
-          extra: `isM1=${phoneIsM1.isM1}, level=${phoneIsM1.level}, hostPaused=${lanPaused}, phone="${lanPausePhone.btn}"/"${lanPausePhone.state}"`,
-        };
-      };
-      // [FLAKE-4] Retry 1 lần: mirror/trạng thái M1 qua LAN tới điện thoại trễ.
-      await checkRetry('B9 LAN M1: PAUSE qua WebSocket LAN → Host tạm dừng thật, điện thoại hiện "Tiếp tục"/"Tạm dừng"',
-        'LAN mirror lag: Host đã pause nhưng nút/trạng thái M1 trên điện thoại LAN cập nhật chậm',
-        settleLanM1Pause);
-
-      await phonePage.click('#m1-mute');
-      const settleLanM1Mute = async () => {
-        await waitForUi(b9Page, 'B9 LAN M1 MUTE: Host _muted',
-          () => !!window.therapeuticMenu?.currentGame?._muted, null, 6000);
-        await waitForUi(phonePage, 'B9 LAN M1 MUTE: điện thoại hiện 🔇',
-          () => (document.getElementById('m1-mute')?.textContent || '').trim() === '🔇', null, 8000);
-        const lanMuted = await b9Page.evaluate(() => !!window.therapeuticMenu?.currentGame?._muted);
-        const lanMutePhone = await phonePage.evaluate(() => (document.getElementById('m1-mute')?.textContent || '').trim());
-        return {
-          pass: lanMuted && lanMutePhone === '🔇',
-          extra: `hostMuted=${lanMuted}, phone="${lanMutePhone}"`,
-        };
-      };
-      // [FLAKE-4] Retry 1 lần: mirror LAN tới điện thoại trễ.
-      await checkRetry('B9 LAN M1: MUTE qua WebSocket LAN → Host tắt tiếng thật, cả 2 nút hiện 🔇',
-        'LAN mirror lag: Host đã mute nhưng nút 🔇 trên điện thoại LAN cập nhật chậm',
-        settleLanM1Mute);
+      await waitPhoneMirror(wanPhone, 'B9 v3 Firestore phone nhận mirror sau LAN NEXT',
+        (exp) => Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('') === exp.letters &&
+          (document.getElementById('mirror-row')?.textContent || '').trim() === exp.row,
+        hostAfterLanNext, 8000);
+      await waitPhoneMirror(phonePage, 'B9 v3 LAN phone nhận mirror sau LAN NEXT',
+        (exp) => Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('') === exp.letters &&
+          (document.getElementById('mirror-row')?.textContent || '').trim() === exp.row,
+        hostAfterLanNext, 8000);
+      await wanPhone.click('#remote-prev');
+      const fsPrevOk = await waitForUi(b9Page, 'B9 v3 Firestore PREV: Host về bước cũ',
+        (s) => window.__state.stepIndex === s, stepB9, 8000);
+      check('B9 v3 dual control: LAN NEXT + Firestore PREV cùng thao tác đúng Host; mirror đồng bộ tới cả 2 điện thoại',
+        lanNextOk && fsPrevOk && hostAfterLanNext.step === stepB9 + 1,
+        `step ${stepB9}→${hostAfterLanNext.step}→${await b9Page.evaluate(() => window.__state.stepIndex)}, lanNext=${lanNextOk}, fsPrev=${fsPrevOk}, letters=${hostAfterLanNext.letters}`);
 
       // --- Không PHI + relay không log nội dung ---
-      const lanNoPhi = await b9Page.evaluate(async () => {
-        window.__currentExam = { patientId: 'SMOKE_B9', patientName: 'Bệnh Nhân Kiểm Thử B9', patientYOB: '1991', results: [], therapy_records: [] };
+      await b9Page.evaluate(() => {
+        window.__currentExam = {
+          patientId: 'SMOKE_B9', patientName: 'Bệnh Nhân Kiểm Thử B9',
+          patientYOB: '1991', results: [], therapy_records: [],
+        };
         window.__remoteHost.publishMirror(undefined, { force: true });
-        await new Promise((r) => setTimeout(r, 700));
-        const mirror = window.__remoteHost.getDebugInfo()?.lastMirror || {};
-        return { json: JSON.stringify(mirror), secret: window.__remoteHost.getDebugInfo()?.secret || '' };
       });
+      await b9Page.waitForTimeout(700);
+      const lanNoPhi = await b9Page.evaluate((kid) => {
+        const d = window.__remoteHost.getDebugInfo();
+        const db = JSON.parse(localStorage.getItem('__remote_mock_db_v1') || '{}');
+        const ch = (db.channels || {})[`${kid}/${d.channelId}`] || {};
+        return { json: JSON.stringify(ch.mirror || {}), secret: d.secret };
+      }, b9KioskId);
       const phoneText = await phonePage.evaluate(() => document.body.innerText);
+      const fsPhoneText = await wanPhone.evaluate(() => document.body.innerText);
       const relayLeak = /SMOKE_B9|Bệnh Nhân Kiểm Thử B9|patientName|patientId/.test(lanRelayLog) ||
         (lanNoPhi.secret && lanRelayLog.includes(lanNoPhi.secret));
-      check('B9 LAN: mirror không PHI, relay không log pairSecret/mirror/commands (chỉ log khởi động)',
+      check('B9 v3: mirror Firestore mock + LAN không PHI; relay không log pairSecret/mirror/commands (chỉ log khởi động)',
         !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9|patientName|patientId/i.test(lanNoPhi.json) &&
-        !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9/.test(phoneText) && !relayLeak,
-        `mirrorPhi=${/SMOKE_B9|patientName|patientId/i.test(lanNoPhi.json)}, phonePhi=${/Bệnh Nhân Kiểm Thử B9/.test(phoneText)}, relayLeak=${relayLeak}, relayLogLines=${lanRelayLog.trim().split('\n').length}`);
+        !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9/.test(phoneText) &&
+        !/SMOKE_B9|Bệnh Nhân Kiểm Thử B9/.test(fsPhoneText) && !relayLeak,
+        `mirrorPhi=${/SMOKE_B9|patientName|patientId/i.test(lanNoPhi.json)}, phonePhi=${/Bệnh Nhân Kiểm Thử B9/.test(phoneText)}, fsPhonePhi=${/Bệnh Nhân Kiểm Thử B9/.test(fsPhoneText)}, relayLeak=${relayLeak}, relayLogLines=${lanRelayLog.trim().split('\n').length}`);
 
-      // --- Relay chết khi mất WAN: badge LAN phải báo mất kết nối (không "Remote mất mạng") ---
-      try { lanRelayProc.kill('SIGTERM'); } catch (e) { /* ignore */ }
-      const settleLanDown = async () => {
-        await waitForUi(phonePage, 'B9 rút relay: điện thoại báo "Mất kết nối"',
-          () => /Mất kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
-          null, 10000);
-        await waitForUi(b9Page, 'B9 rút relay: badge Host "Remote LAN mất kết nối"',
-          () => /Remote LAN mất kết nối/.test((document.getElementById('remote-status-badge')?.textContent || '')),
-          null, 8000);
-        const lanDown = await b9Page.evaluate(() => ({
-          badge: (document.getElementById('remote-status-badge')?.textContent || '').trim(),
-          lanState: document.getElementById('remote-status-badge')?.dataset.lan || '',
-        }));
-        const lanDownPhone = await phonePage.evaluate(() => (document.getElementById('remote-status-text')?.textContent || '').trim());
-        return {
-          pass: /Remote LAN mất kết nối/.test(lanDown.badge) && lanDown.lanState === 'offline' &&
-            /Mất kết nối/.test(lanDownPhone),
-          extra: `badge="${lanDown.badge}"/${lanDown.lanState}, phone="${lanDownPhone}"`,
-        };
-      };
-      // [FLAKE-4] Retry 1 lần: badge LAN + trạng thái điện thoại báo mất kết nối trễ.
-      await checkRetry('B9 rút relay khi đang mất WAN: badge "Remote LAN mất kết nối" (LAN tách khỏi WAN), điện thoại báo mất kết nối',
-        'LAN status lag: relay đã chết nhưng badge/điện thoại chưa kịp báo mất kết nối',
-        settleLanDown);
+      // --- Sai secret qua LAN: relay từ chối, điện thoại khoá ngay ---
+      const wrongLanSecret = b9Secret === 'BBBBBBBBBBBBBBBBBBBBBBBB' ? 'CCCCCCCCCCCCCCCCCCCCCCCC' : 'BBBBBBBBBBBBBBBBBBBBBBBB';
+      const wrongLanPhone = await b9Ctx.newPage();
+      await wrongLanPhone.goto(lanLink.replace(/k=[A-Z2-9]{24}$/, `k=${wrongLanSecret}`), { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await waitForUi(wrongLanPhone, 'B9 v3 LAN sai secret: khoá ngay',
+        () => document.getElementById('remote-app')?.classList.contains('is-locked') &&
+          /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(document.getElementById('remote-lock-title')?.textContent || ''), null, 12000);
+      const wrongLanState = await wrongLanPhone.evaluate(() => ({
+        locked: document.getElementById('remote-app')?.classList.contains('is-locked'),
+        title: (document.getElementById('remote-lock-title')?.textContent || '').trim(),
+        letters: document.querySelectorAll('.remote-letter:not(.is-empty)').length,
+        nextDisabled: !!document.getElementById('remote-next')?.disabled,
+      }));
+      const wrongLanHost = await b9Page.evaluate(() => ({
+        dlg: !!document.querySelector('.global-dialog-confirm'),
+        lan: window.__remoteHost?.getDebugInfo?.()?.lanOnline === true,
+        fs: window.__remoteHost?.getDebugInfo?.()?.firestoreOnline === true,
+      }));
+      await wrongLanPhone.close();
+      check('B9 v3 LAN sai secret: relay từ chối, điện thoại khoá "thu hồi hoặc thay đổi", không thấy mirror, Host vẫn dual online (0 dialog)',
+        wrongLanState.locked && /Khóa Remote đã bị thu hồi hoặc thay đổi/.test(wrongLanState.title) &&
+        wrongLanState.letters === 0 && wrongLanState.nextDisabled &&
+        wrongLanHost.lan && wrongLanHost.fs && !wrongLanHost.dlg,
+        `locked=${wrongLanState.locked}, title="${wrongLanState.title}", letters=${wrongLanState.letters}, host lan/fs=${wrongLanHost.lan}/${wrongLanHost.fs}, dlg=${wrongLanHost.dlg}`);
 
-      // --- Có WAN lại → quay về Remote Firestore cũ (không đổi giao thức) ---
-      // Đưa Host về ETDRS trước: M1 đang chạy suspend UniversalInput nên NEXT
-      // sẽ bị từ chối (đúng thiết kế), không dùng để kiểm transport Firestore.
-      await b9Page.evaluate(() => {
-        try { window.therapeuticMenu?.stopCurrentGame?.(); } catch (e) { /* ignore */ }
-        try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch (e) { /* ignore */ }
+      // --- Giả lập rút WAN (NetworkMonitor offline): LAN vẫn điều khiển bình thường ---
+      await b9Ctx.route('**/version.json*', r => r.abort());
+      await b9Page.evaluate(async () => { try { await window.NetworkMonitor.checkNow('b9-wan-off'); } catch (e) { /* ignore */ } });
+      await waitForUi(b9Page, 'B9 v3 rút WAN: Host Firestore offline, LAN vẫn online',
+        () => {
+          const d = window.__remoteHost?.getDebugInfo?.();
+          return !!(d && d.firestoreOnline === false && d.lanOnline === true);
+        }, null, 12000);
+      const wanOffHost = await b9Page.evaluate(() => {
+        const d = window.__remoteHost.getDebugInfo();
+        return { wan: window.NetworkMonitor.isOnline(), lan: d.lanOnline, fs: d.firestoreOnline };
       });
-      await b9Page.waitForTimeout(700);
-      await b9Page.evaluate(() => {
-        if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
-          document.getElementById('workspace-toggle-btn')?.click();
-        }
+      const stepWanOff = await b9Page.evaluate(() => window.__state.stepIndex);
+      await phonePage.click('#remote-next');
+      const lanStillWorks = await waitForUi(b9Page, 'B9 v3 rút WAN: LAN phone NEXT vẫn đổi bước trên Host',
+        (s) => window.__state.stepIndex !== s, stepWanOff, 8000);
+      const hostAfterWanOff = await b9Page.evaluate(() => {
+        const m = window.__getTestModule('far-vision-etdrs');
+        return { letters: m._letters.slice(0, m._total).join(''), row: (document.getElementById('etdrs-row-indicator')?.textContent || '').trim(), step: window.__state.stepIndex };
       });
-      await b9Page.waitForTimeout(700);
-      await b9Page.evaluate(() => document.querySelector('[data-test="far-vision-etdrs"]').click());
-      await b9Page.waitForTimeout(900);
-      await b9Page.evaluate(async () => {
-        window.__state.stepIndex = 7;
-        await window.__getTestModule('far-vision-etdrs').render(7);
-      });
-      await b9Page.waitForTimeout(600);
+      await waitPhoneMirror(phonePage, 'B9 v3 rút WAN: LAN phone nhận mirror mới',
+        (exp) => Array.from(document.querySelectorAll('.remote-letter')).map((e) => e.dataset.letter || '').join('') === exp.letters &&
+          (document.getElementById('mirror-row')?.textContent || '').trim() === exp.row,
+        hostAfterWanOff, 8000);
+      // Có WAN lại → Firestore tự gắn lại song song LAN.
       await b9Ctx.unroute('**/version.json*');
-      await b9Page.waitForFunction(async () => await window.NetworkMonitor.checkNow() === true, null, { timeout: 15000 }).catch(() => {});
-      const wanBack = await b9Page.evaluate(() => window.NetworkMonitor.isOnline());
-      await b9Page.evaluate(() => document.getElementById('remote-close-btn')?.click());
-      await b9Page.waitForTimeout(300);
-      await b9Page.evaluate(() => document.getElementById('remote-qr-btn').click());
-      const wanPanel = await b9Page.waitForFunction(() => {
-        const d = window.__remoteHost && window.__remoteHost.getDebugInfo
-          ? window.__remoteHost.getDebugInfo() : null;
-        return d && d.mode === 'wan' ? d : null;
-      }, null, { timeout: 12000 }).then(h => h.jsonValue()).catch(() => null);
-      const wanUrlOk = !!(wanPanel && /\/remote\.html#r=[A-Z2-9]{8}&k=[A-Z2-9]{16}$/.test(wanPanel.url) &&
-        !/remote-lan\.html/.test(wanPanel.url));
-      check('B9 có WAN lại: transport Firestore cũ được chọn (mode=wan, URL remote.html#r&k), không kẹt LAN',
-        wanBack === true && !!wanPanel && wanPanel.mode === 'wan' &&
-        wanPanel.transportKind === 'mock' && wanUrlOk,
-        `wan=${wanBack}, mode=${wanPanel?.mode}/${wanPanel?.transportKind}, url=${wanPanel?.url}`);
-
-      // --- Đường Firestore cũ vẫn ghép + điều khiển được (không regression) ---
-      const wanPhone = await b9Ctx.newPage();
-      await wanPhone.setViewportSize({ width: 390, height: 844 });
-      await wanPhone.goto(wanPanel.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await b9Page.bringToFront();
-      let wanApproved = false;
-      try {
-        const confirm = b9Page.locator('.global-dialog-confirm:visible');
-        await confirm.waitFor({ timeout: 8000 });
-        await confirm.first().click();
-        wanApproved = true;
-      } catch (e) { wanApproved = false; }
-      await wanPhone.waitForFunction(
-        () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || ''),
-        null, { timeout: 10000 }).catch(() => {});
-      const wanPairState = await b9Page.evaluate(() => window.__remoteHost?.getDebugInfo?.()?.status || null);
-      const wanPhoneStatus = await wanPhone.evaluate(() => (document.getElementById('remote-status-text')?.textContent || '').trim());
-      await wanPhone.click('#remote-next');
-      await b9Page.waitForFunction((s) => window.__state.stepIndex === s + 1, stepBeforeLan, { timeout: 6000 }).catch(() => {});
-      const wanStep = await b9Page.evaluate(() => window.__state.stepIndex);
-      check('B9 WAN trở lại: Remote Firestore ghép + NEXT hoạt động như cũ (test cũ vẫn xanh)',
-        wanApproved && wanPairState === 'paired' && /Đã kết nối/.test(wanPhoneStatus) &&
-        wanStep === stepBeforeLan + 1,
-        `approved=${wanApproved}, host=${wanPairState}, phone="${wanPhoneStatus}", step ${stepBeforeLan}→${wanStep}`);
+      await b9Page.evaluate(async () => { try { await window.NetworkMonitor.checkNow('b9-wan-on'); } catch (e) { /* ignore */ } });
+      const wanRestored = await waitForUi(b9Page, 'B9 v3 có WAN lại: Host Firestore online trở lại song song LAN',
+        () => {
+          const d = window.__remoteHost?.getDebugInfo?.();
+          return !!(d && d.firestoreOnline === true && d.lanOnline === true);
+        }, null, 20000);
+      check('B9 v3 rút WAN thật: NetworkMonitor offline → Firestore offline nhưng LAN phone vẫn NEXT + mirror bình thường; có WAN lại tự đồng bộ song song',
+        wanOffHost.wan === false && wanOffHost.fs === false && wanOffHost.lan === true &&
+        lanStillWorks && hostAfterWanOff.step !== stepWanOff &&
+        wanRestored,
+        `wan=${wanOffHost.wan}, host lan/fs=${wanOffHost.lan}/${wanOffHost.fs}, step ${stepWanOff}→${hostAfterWanOff.step}, lanWorks=${lanStillWorks}, restored=${wanRestored}`);
 
       const realB9Errors = b9Errors.filter(e =>
-        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied|Service Worker|serviceWorker|ERR_CONNECTION_REFUSED|WebSocket connection to .* failed/i.test(e));
+        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied|Service Worker|serviceWorker|ERR_CONNECTION_REFUSED|WebSocket connection to .* failed|version\.json/i.test(e));
       const realPhoneErrors = phoneErrors.filter(e =>
         !/favicon|Deprecation|network|Failed to fetch|ERR_FAILED|ERR_CONNECTION_REFUSED|WebSocket connection to .* failed/i.test(e));
-      check('B9 LAN pages: không lỗi console nghiêm trọng (host LAN + điện thoại LAN)',
-        realB9Errors.length === 0 && realPhoneErrors.length === 0,
-        realB9Errors.length || realPhoneErrors.length
-          ? [...realB9Errors.slice(0, 2), ...realPhoneErrors.slice(0, 2)].join(' | ')
+      const realWanPhoneErrors = wanPhoneErrors.filter(e =>
+        !/favicon|Deprecation|network|Failed to fetch|ERR_FAILED|ERR_CONNECTION_REFUSED/i.test(e));
+      check('B9 v3 LAN pages: không lỗi console nghiêm trọng (host + phone LAN + phone Firestore)',
+        realB9Errors.length === 0 && realPhoneErrors.length === 0 && realWanPhoneErrors.length === 0,
+        (realB9Errors.length || realPhoneErrors.length || realWanPhoneErrors.length)
+          ? [...realB9Errors.slice(0, 2), ...realPhoneErrors.slice(0, 2), ...realWanPhoneErrors.slice(0, 2)].join(' | ')
           : 'sạch');
-
-      await wanPhone.close();
-      await phonePage.close();
     } finally {
+      try { if (wanPhone) await wanPhone.close(); } catch (e) { /* ignore */ }
+      try { if (phonePage) await phonePage.close(); } catch (e) { /* ignore */ }
+      try { if (b9Page) await b9Page.close(); } catch (e) { /* ignore */ }
       if (lanRelayProc && lanRelayProc.exitCode === null) {
         try { lanRelayProc.kill('SIGKILL'); } catch (e) { /* ignore */ }
       }

@@ -85,6 +85,7 @@ class MaddoxGridModule {
         
         this.isRunning = false;
         this._animationFrameId = null;
+        this._focusPollTimers = new Set();
         
         // ================================================================
         // INTERNAL STATE: Class-level properties for authoritative mode tracking
@@ -128,6 +129,10 @@ class MaddoxGridModule {
 
     stop(userInitiated = false) {
         this.isRunning = false;
+        if (this._focusPollTimers) {
+            this._focusPollTimers.forEach((timer) => clearInterval(timer));
+            this._focusPollTimers.clear();
+        }
         
         // Task 3 Fix: Hiển thị lại nút "Lưu Kết Quả" toàn cục khi đóng Maddox Grid
         const globalSaveBtn = document.getElementById('btn-save-result');
@@ -455,11 +460,17 @@ class MaddoxGridModule {
         const pollInterval = 100;
 
         const tryFocus = setInterval(() => {
+            if (!this.isRunning) {
+                clearInterval(tryFocus);
+                this._focusPollTimers.delete(tryFocus);
+                return;
+            }
             attempts++;
             const targetInput = document.getElementById(targetId);
 
             if (targetInput) {
                 clearInterval(tryFocus);
+                this._focusPollTimers.delete(tryFocus);
                 // Sidebar ẩn mặc định: không focus ô nằm trong panel ẩn,
                 // và không báo lỗi vì ô vẫn tồn tại trong DOM.
                 const panelHidden = !!(this.sidebar && this.sidebar.hidden);
@@ -474,9 +485,11 @@ class MaddoxGridModule {
 
             if (attempts >= maxAttempts) {
                 clearInterval(tryFocus);
+                this._focusPollTimers.delete(tryFocus);
                 console.error(errorLog);
             }
         }, pollInterval);
+        this._focusPollTimers.add(tryFocus);
     }
 
     /**

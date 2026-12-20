@@ -471,6 +471,11 @@ class TherapeuticMenuController {
      */
     _handleFullscreenExit() {
         if (!document.fullscreenElement) {
+            // Kết thúc bài trong fullscreen: Global Result Modal tự exitFullscreen
+            // để modal không bị che. Giữ nguyên game/mirror gameOver tới khi
+            // người dùng đóng modal (closeGlobalResultModal → closeTherapyModule).
+            const resultModal = document.getElementById('global-result-modal');
+            if (resultModal && resultModal.style.display === 'flex') return;
             // [CHỐNG TRẮNG MÀN] Reset style/innerHTML workspace TRƯỚC khi
             // stopCurrentGame(): nếu stop() subclass ném lỗi, workspace vẫn
             // được trả về luồng trang bình thường (hết nền trắng fixed).

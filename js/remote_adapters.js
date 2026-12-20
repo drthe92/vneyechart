@@ -23,7 +23,7 @@ function fail(message) { return { ok: false, message: message || 'Không thực 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function num(v, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
 function hasSession() { return typeof window !== 'undefined' && !!window.__currentExam; }
-function actionName(payload) { return String((payload && payload.name) || '').toLowerCase(); }
+function actionName(payload) { return String((payload && (payload.action || payload.name)) || '').toLowerCase(); }
 function payloadValue(payload) { return payload && payload.value !== undefined ? payload.value : ''; }
 function metric(k, v) {
   return { k: String(k), v: (v === null || v === undefined || v === '') ? '—' : String(v) };

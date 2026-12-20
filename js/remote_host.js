@@ -83,6 +83,24 @@ function sleep(ms) {
  * Dò relay LAN bằng HTTP /health trước khi mở WebSocket để tránh log
  * ERR_CONNECTION_REFUSED của trình duyệt khi kiosk không chạy relay.
  */
+/**
+ * Chỉ dò loopback relay khi môi trường thực sự có thể có relay: kiosk HTTPS
+ * (production), origin LAN không phải loopback, hoặc cổng test chỉ định rõ.
+ * Tránh fetch loopback trên dev localhost không relay (gây ERR_CONNECTION_REFUSED
+ * rác console/audit).
+ */
+function isLanProbeExpected() {
+  try {
+    if (typeof window !== 'undefined' && (window.__lanRelayPort || window.__remoteLanConfig)) return true;
+    if (typeof location !== 'undefined') {
+      if (location.protocol === 'https:') return true;
+      const host = String(location.hostname || '').toLowerCase();
+      if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]') return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+
 async function probeLanRelay(port, timeoutMs = 800) {
   if (typeof fetch !== 'function') return false;
   let timer = null;
@@ -241,9 +259,13 @@ class RemoteHostV3 {
   }
 
   _loadKioskAndAutoStart() {
+    // Chỉ auto-start khi kiosk đã được tạo và đang bật (enabled !== false).
+    // Không tự sinh kiosk trên trang thường/điện thoại: tránh fetch/WebSocket
+    // loopback → Chrome Local Network Access sẽ hỏi quyền mạng nội bộ.
+    // Kiosk mới chỉ được tạo khi người dùng mở panel Remote/QR hoặc bấm Kết nối LAN.
     try {
-      this.kiosk = this.kioskStore.ensure();
-      this._applyKioskDerived();
+      this.kiosk = this.kioskStore.read();
+      if (this.kiosk) this._applyKioskDerived();
     } catch (e) {
       this.kiosk = null;
       this._lastError = e && e.message ? e.message : String(e);
@@ -518,6 +540,7 @@ class RemoteHostV3 {
           tr = this._injectedLanTransport;
         } else {
           if (typeof WebSocket === 'undefined') throw new Error('LAN_WEBSOCKET_UNAVAILABLE');
+          if (!isLanProbeExpected()) throw new Error('LAN_RELAY_ABSENT');
           const lanPort = lanRelayPort();
           const relayAlive = await probeLanRelay(lanPort);
           if (!relayAlive) throw new Error('LAN_RELAY_ABSENT');
@@ -761,6 +784,25 @@ class RemoteHostV3 {
   async openPanel() {
     if (!this.kiosk) {
       try {
+        const existing = this.kioskStore.read();
+        if (existing) {
+          this.kiosk = existing;
+          this._applyKioskDerived();
+        }
+      } catch (e) { /* ignore */ }
+    }
+    // Offline + chưa có kiosk bật: báo ngay, không tạo kiosk/không dò LAN.
+    if (!isWanOnline() && (!this.kiosk || this.kiosk.enabled === false)) {
+      this._toast(
+        'Remote điện thoại qua Internet tạm không khả dụng khi mất mạng. ' +
+        'Không thấy relay LAN trên máy chính — hãy điều khiển trực tiếp bằng bàn phím/chuột/màn cảm ứng.',
+        'warning'
+      );
+      this._updateBadge();
+      return this;
+    }
+    if (!this.kiosk) {
+      try {
         this.kiosk = this.kioskStore.ensure();
         this._applyKioskDerived();
       } catch (e) { /* ignore */ }
@@ -770,6 +812,41 @@ class RemoteHostV3 {
     }
     this._renderPanel();
     return this;
+  }
+
+  /**
+   * Người dùng chủ động bấm "Kết nối LAN": bật kiosk nếu cần rồi dò relay
+   * loopback NGAY. Trước đó trang thường chỉ dò LAN khi kiosk đang enabled.
+   */
+  async connectLan() {
+    if (!this.kiosk) {
+      try {
+        this.kiosk = this.kioskStore.ensure();
+      } catch (e) {
+        this._updateUi();
+        return false;
+      }
+      this._applyKioskDerived();
+    }
+    if (!this.kiosk) return false;
+    if (this.kiosk.enabled === false) {
+      try {
+        this.kiosk = this.kioskStore.setEnabled(true);
+        this._applyKioskDerived();
+      } catch (e) { /* vẫn thử kết nối */ }
+    }
+    if (!this._started) {
+      this._started = true;
+      this._startHeartbeat();
+    }
+    if (this._lanRetryTimer) {
+      clearTimeout(this._lanRetryTimer);
+      this._lanRetryTimer = null;
+    }
+    this._lanRetryDelay = LAN_RETRY_MIN_MS;
+    const ok = await this._connectLanOnce();
+    this._updateUi();
+    return ok;
   }
 
   closePanel() {
@@ -876,6 +953,7 @@ class RemoteHostV3 {
             <div id="remote-lan-qr-svg" data-test="remote-lan-qr-svg" style="display:flex;justify-content:center;background:#fff;border-radius:10px;padding:8px;min-width:120px;min-height:120px;align-items:center;color:#334155;font-size:11px;"></div>
             <div style="flex:1 1 220px;min-width:0;">
               <div id="remote-lan-url" data-test="remote-lan-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;word-break:break-all;color:#94a3b8;background:#0b1220;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:8px;">${lanUrl ? escapeHtml(lanUrl) : (lanBase ? 'Đang tạo link LAN…' : 'Chưa có địa chỉ LAN — relay LAN chưa chạy')}</div>
+              <button type="button" id="remote-lan-connect" data-test="remote-lan-connect" style="min-height:44px;width:100%;border:1px solid #0ea5e9;border-radius:9px;background:#0c4a6e;color:#e0f2fe;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:8px;">🔌 Kết nối LAN</button>
               <button type="button" id="remote-copy-lan" data-test="remote-copy-lan" ${lanUrl ? '' : 'disabled'} style="min-height:44px;width:100%;border:1px solid ${lanUrl ? '#3b82f6' : '#334155'};border-radius:9px;background:${lanUrl ? '#1d4ed8' : '#1e293b'};color:${lanUrl ? '#fff' : '#64748b'};font-weight:700;font-size:14px;cursor:${lanUrl ? 'pointer' : 'not-allowed'};">📋 Sao chép link LAN</button>
             </div>
           </div>
@@ -909,6 +987,10 @@ class RemoteHostV3 {
     if (closeBtn) closeBtn.addEventListener('click', () => this.closePanel());
     overlay.onclick = (e) => { if (e.target === overlay) this.closePanel(); };
 
+    const connectLanBtn = overlay.querySelector('#remote-lan-connect');
+    if (connectLanBtn) connectLanBtn.addEventListener('click', () => {
+      this.connectLan().catch(() => {});
+    });
     const copyLan = overlay.querySelector('#remote-copy-lan');
     if (copyLan) copyLan.addEventListener('click', () => this._copyLink(lanUrl, 'link LAN'));
     const copyFs = overlay.querySelector('#remote-copy-firestore');
@@ -1607,6 +1689,31 @@ class RemoteHostV3 {
     let text = '';
     let color = '#94a3b8';
     let state = 'off';
+    // Tương thích trạng thái room cũ (test/nâng cấp): nếu không có kiosk v3
+    // nhưng có room legacy đang paired/waiting vẫn phản ánh đúng badge.
+    const legacyStatus = this.room && this.room.status ? this.room.status : null;
+    if (!k && legacyStatus) {
+      const online = isWanOnline();
+      if (legacyStatus === 'paired') {
+        text = online ? 'Remote đã kết nối' : 'Remote mất mạng';
+        color = online ? '#4ade80' : '#fbbf24';
+        state = 'paired';
+      } else if (legacyStatus === 'waiting') {
+        text = 'Chờ quét QR';
+        color = '#fbbf24';
+        state = 'waiting';
+      }
+      badge.textContent = text;
+      badge.style.display = text ? 'inline-block' : 'none';
+      badge.style.color = color;
+      badge.style.borderColor = color;
+      badge.dataset.state = state;
+      badge.dataset.mode = 'legacy';
+      badge.dataset.lan = 'off';
+      badge.dataset.wan = online ? 'online' : 'off';
+      if (btn) btn.classList.toggle('remote-active', legacyStatus === 'paired');
+      return;
+    }
     if (!k) {
       text = '';
     } else if (k.enabled === false) {
@@ -1686,7 +1793,7 @@ class RemoteHostV3 {
 
   /** Debug cho kiểm thử (không render ra UI). */
   getDebugInfo() {
-    const k = this.kiosk || (() => { try { return this.kioskStore.ensure(); } catch (e) { return null; } })();
+    const k = this.kiosk || (() => { try { return this.kioskStore.read(); } catch (e) { return null; } })();
     if (!k) return null;
     const channelId = this.channelId || deriveChannelId(k.kioskId, k.pairSecret);
     const hostProof = this.hostProof || deriveHostProof(k.kioskId, k.hostMasterKey);
@@ -1768,9 +1875,8 @@ function shouldUseKioskV3(opts = {}) {
   if (opts.legacy === true) return false;
   const tr = opts.firestoreTransport || opts.transport || null;
   if (!supportsKioskV3(tr)) return false;
-  // Firestore compat thật giữ RemoteRooms cũ trong giai đoạn chuyển đợt để
-  // không đứt client v2.1 đang chạy; transport mock v3 dùng đường kiosk v3.
-  if (tr.__firestoreCompat === true) return false;
+  // Firestore compat thật cũng dùng RemoteKiosks v3 (firestore.rules mới).
+  // RemoteRooms cũ chỉ còn cho transport/client legacy (#r=&k=) 1 bản.
   return true;
 }
 

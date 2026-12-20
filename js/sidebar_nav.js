@@ -378,6 +378,9 @@ function setupSidebar(deps) {
   /** Detect fullscreen overlays that do not carry a modal class or id. */
   function isFullscreenOverlay(element) {
     if (!element || !element.getAttribute) return false;
+    // Workspace Huấn luyện được game đặt fixed inset:0 khi chạy fullscreen;
+    // đó là vùng nội dung chính, không phải modal/overlay chặn phím.
+    if (element.id === 'workspace-therapeutic') return false;
     const inlineStyle = element.getAttribute('style') || '';
     const style = window.getComputedStyle(element);
     const position = style.position || '';

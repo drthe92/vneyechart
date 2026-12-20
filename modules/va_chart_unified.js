@@ -1219,7 +1219,7 @@ function createVaChart(config) {
           return { ok: true, message: `Đã đổi kính ${lens}` };
         }
         case 'ACTION': {
-          const name = String(payload.name || '').toLowerCase();
+          const name = String(payload.action || payload.name || '').toLowerCase();
           if (name !== 'toggle_layout') return { ok: false, message: 'Lệnh không hỗ trợ' };
           const list = this._layoutsFor(this._optotype);
           if (!list.length) return { ok: false, message: 'Không có kiểu hiển thị khả dụng' };

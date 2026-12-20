@@ -133,7 +133,7 @@ export class RemoteUI {
       this._emit(REMOTE_COMMANDS.SET_OPTOTYPE, {});
     });
     el('remote-layout')?.addEventListener('click', () => {
-      this._emit(REMOTE_COMMANDS.ACTION, { name: 'toggle_layout' });
+      this._emit(REMOTE_COMMANDS.ACTION, { action: 'toggle_layout' });
     });
     el('remote-save')?.addEventListener('click', () => {
       const m = this._mirror || {};
@@ -235,7 +235,7 @@ export class RemoteUI {
       const choice = Array.isArray(m.choices) ? m.choices[idx] : null;
       if (!choice) return;
       const name = choice.action ? String(choice.action) : 'choice';
-      const payload = { name };
+      const payload = { action: name };
       const value = choice.value !== undefined && choice.value !== null ? choice.value : choice.id;
       if (value !== undefined && value !== null) payload.value = value;
       this._emit(REMOTE_COMMANDS.ACTION, payload);
@@ -261,7 +261,7 @@ export class RemoteUI {
 
   _emitAction(action, extra) {
     if (!action || !action.name) return;
-    const payload = { name: String(action.name) };
+    const payload = { action: String(action.name) };
     if (action.value !== undefined && action.value !== null && action.value !== '') {
       payload.value = action.value;
     }
@@ -717,7 +717,7 @@ export class RemoteUI {
 
     if (eyes.length) {
       const eye = m.eye || eyes[0];
-      const btns = eyes.map((e) => `<button type="button" class="generic-eye-btn" data-generic-eye="${esc(e)}" aria-pressed="${e === eye ? 'true' : 'false'}"${disabled ? ' disabled' : ''}>${esc(e)}</button>`).join('');
+      const btns = eyes.map((e) => `<button type="button" class="generic-eye-btn" data-generic-eye="${esc(e)}" data-test="generic-eye-${esc(e)}" aria-pressed="${e === eye ? 'true' : 'false'}"${disabled ? ' disabled' : ''}>${esc(e)}</button>`).join('');
       html.push(`<div class="seg-section">
         <div class="seg-label">Mắt</div>
         <div class="segmented generic-eyes" data-test="generic-eyes">${btns}</div>
