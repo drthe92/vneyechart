@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lan-relay.py — Relay WebSocket LAN cho Remote (PWA B9).
+"""lan-relay.py — Relay WebSocket LAN cho Remote v3 (kiosk cố định) + B9.
 
 MỤC ĐÍCH
   Chạy trên CHÍNH KIOSK (AOpen DE3450). Khi mất Internet (WAN) nhưng còn mạng
@@ -12,7 +12,9 @@ MỤC ĐÍCH
       KHÔNG ghi cứng IP: mỗi máy clone có IP riêng.
 
 PHẠM VI
-  - Chỉ chuyển tiếp room/mirror/commands đúng giao thức remote hiện có.
+  - KIOSKS[kioskId] (v3): xác thực channelId bằng hmac.compare_digest, không
+    duyệt tay; phone nối trước Host nhận channel:waiting_host rồi tự nhận
+    mirror khi Host mở. Vẫn giữ ROOMS cũ 1 bản phát hành.
   - KHÔNG lưu PHI, KHÔNG ghi log nội dung mirror/commands, không ghi đĩa.
   - pairSecret nằm trong fragment của URL (do Host tạo); relay chỉ kiểm tra.
   - Bind 0.0.0.0 (mặc định), cổng cố định 8787.
@@ -47,10 +49,11 @@ MAX_FRAME_BYTES = 256 * 1024
 ROOM_KEEP_AFTER_EXPIRY_SEC = 600
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
-# Khớp COMMAND_WHITELIST trong js/remote_protocol.js — không thêm lệnh mới ở đây.
+# Khớp COMMAND_WHITELIST (17 lệnh) trong js/remote_protocol.js — không thêm ở đây.
 COMMAND_WHITELIST = {
-    "NEXT", "PREV", "SHUFFLE", "BACK", "SCORE_SET", "LETTER_TOGGLE",
-    "SET_EYE", "SET_LENS", "SET_OPTOTYPE", "SAVE",
+    "SELECT_TEST", "NEXT", "PREV", "SHUFFLE", "BACK",
+    "SET_EYE", "SET_LENS", "SET_OPTOTYPE", "SCORE_SET", "LETTER_TOGGLE", "SAVE",
+    "ACTION", "DPAD",
     "PAUSE", "MUTE", "STOP_AND_SAVE", "DISCONNECT",
 }
 
@@ -69,6 +72,10 @@ MIME_TYPES = {
 
 ROOMS = {}
 ROOMS_LOCK = threading.RLock()
+KIOSKS = {}
+KIOSKS_LOCK = threading.RLock()
+# kioskId -> [{"conn": WsConn, "channelId": str}] — phone chờ Host mở kiosk/kênh.
+WAITING = {}
 SERVER_STATE = {"lan_urls": [], "port": DEFAULT_PORT}
 
 
@@ -139,6 +146,13 @@ def collect_lan_ips():
 def lan_urls_for(port):
     return ["http://%s:%d" % (ip, port) for ip in
             sorted(collect_lan_ips(), key=_lan_rank)]
+
+
+def refresh_lan_urls():
+    """Dò lại IPv4 LAN mỗi lần /health hoặc WS hello (tránh rỗng khi boot trước DHCP)."""
+    urls = lan_urls_for(SERVER_STATE.get("port") or DEFAULT_PORT)
+    SERVER_STATE["lan_urls"] = urls
+    return urls
 
 
 # ----------------------------------------------------------------------------
@@ -212,6 +226,183 @@ def _push_commands(room):
     host.send_json_safe({"t": "commands:list", "roomId": room.id, "commands": commands})
 
 
+# ----------------------------------------------------------------------------
+# Kiosk v3 (in-memory; không ghi đĩa, không log nội dung)
+# ----------------------------------------------------------------------------
+class Kiosk:
+    def __init__(self, kiosk_id, data, host_conn):
+        self.id = kiosk_id
+        self.host_uid = str(data.get("hostUid") or "")
+        self.host_proof = str(data.get("hostProof") or "")
+        self.active_channel_id = str(data.get("activeChannelId") or "")
+        self.revoked = bool(data.get("revoked"))
+        self.key_version = data.get("keyVersion", 1)
+        self.channels = {}          # channelId -> data
+        self.commands = {}          # cmdId -> data (chỉ kênh active)
+        self.phones = set()         # conn đang subscribe channel
+        self.cmd_subs = {}          # conn -> channelId (host nghe lệnh)
+        self.host = host_conn
+        self.last_seen = time.time()
+        self.cmd_counter = 0
+
+    @property
+    def channel_data(self):
+        return self.channels.get(self.active_channel_id)
+
+
+def kiosk_view(kiosk):
+    return {
+        "kioskId": kiosk.id,
+        "hostUid": kiosk.host_uid,
+        "activeChannelId": kiosk.active_channel_id,
+        "revoked": kiosk.revoked,
+        "keyVersion": kiosk.key_version,
+    }
+
+
+def _channel_available_state(kiosk, channel_id):
+    """'ok' | 'waiting' | 'denied' — chỉ denied khi kiosk tồn tại và sai/revoked."""
+    if kiosk is None:
+        return "waiting"
+    if kiosk.revoked:
+        return "denied"
+    if not channel_id or not hmac.compare_digest(str(channel_id), str(kiosk.active_channel_id)):
+        return "denied"
+    ch = kiosk.channels.get(kiosk.active_channel_id)
+    if not isinstance(ch, dict):
+        return "waiting"
+    status = ch.get("status")
+    if status == "online":
+        return "ok"
+    if status == "revoked":
+        return "denied"
+    return "waiting"
+
+
+def _channel_view(kiosk, channel_id):
+    ch = kiosk.channels.get(channel_id)
+    return dict(ch) if isinstance(ch, dict) else None
+
+
+def _waiting_add(kiosk_id, conn, channel_id):
+    with KIOSKS_LOCK:
+        entries = WAITING.setdefault(kiosk_id, [])
+        exists = any(e["conn"] is conn and e["channelId"] == channel_id for e in entries)
+        if not exists:
+            entries.append({"conn": conn, "channelId": channel_id})
+    conn.waiting_kiosks.add((kiosk_id, channel_id))
+
+
+def _notify_waiting_kiosk(kiosk):
+    deliver = []
+    denied = []
+    with KIOSKS_LOCK:
+        entries = WAITING.get(kiosk.id) or []
+        keep = []
+        for entry in entries:
+            conn = entry["conn"]
+            cid = entry["channelId"]
+            if conn.closed:
+                continue
+            state = _channel_available_state(kiosk, cid)
+            if state == "ok":
+                conn.kiosk_channels[kiosk.id] = cid
+                kiosk.phones.add(conn)
+                deliver.append((conn, cid))
+            elif state == "denied":
+                denied.append((conn, cid))
+            else:
+                keep.append(entry)
+        if keep:
+            WAITING[kiosk.id] = keep
+        else:
+            WAITING.pop(kiosk.id, None)
+        views = {cid: _channel_view(kiosk, cid) for _, cid in deliver}
+    for conn, cid in denied:
+        conn.waiting_kiosks.discard((kiosk.id, cid))
+        conn.send_json_safe({
+            "t": "permission-denied", "kioskId": kiosk.id, "channelId": cid,
+            "message": "Kênh Remote không hợp lệ hoặc đã bị thu hồi",
+        })
+    for conn, cid in deliver:
+        conn.waiting_kiosks.discard((kiosk.id, cid))
+        conn.send_json_safe({
+            "t": "channel:state", "kioskId": kiosk.id, "channelId": cid,
+            "channel": views.get(cid),
+        })
+
+
+def _push_kiosk_channel(kiosk, channel_id):
+    with KIOSKS_LOCK:
+        view = _channel_view(kiosk, channel_id)
+        if view is None:
+            return
+        conns = [c for c in kiosk.phones if c.kiosk_channels.get(kiosk.id) == channel_id]
+    payload = {
+        "t": "channel:state", "kioskId": kiosk.id,
+        "channelId": channel_id, "channel": view,
+    }
+    for conn in conns:
+        conn.send_json_safe(payload)
+
+
+def _revoke_kiosk_channel_watchers(kiosk, channel_id):
+    with KIOSKS_LOCK:
+        targets = [c for c in kiosk.phones if c.kiosk_channels.get(kiosk.id) == channel_id]
+        view = _channel_view(kiosk, channel_id) or {"hostUid": kiosk.host_uid, "status": "revoked", "mirror": None}
+        view = dict(view)
+        view["status"] = "revoked"
+        view["mirror"] = None
+        for conn in targets:
+            kiosk.phones.discard(conn)
+            conn.kiosk_channels.pop(kiosk.id, None)
+    payload = {
+        "t": "channel:state", "kioskId": kiosk.id,
+        "channelId": channel_id, "channel": view,
+    }
+    for conn in targets:
+        conn.send_json_safe(payload)
+
+
+def _revoke_inactive_kiosk_channels(kiosk, keep_channel_id=None):
+    with KIOSKS_LOCK:
+        targets = []
+        for conn in list(kiosk.phones):
+            cid = conn.kiosk_channels.get(kiosk.id)
+            if cid is None:
+                continue
+            if keep_channel_id is not None and cid == keep_channel_id:
+                continue
+            targets.append((conn, cid))
+            kiosk.phones.discard(conn)
+            conn.kiosk_channels.pop(kiosk.id, None)
+            view = _channel_view(kiosk, cid) or {"hostUid": kiosk.host_uid}
+            view = dict(view)
+            view["status"] = "revoked"
+            view["mirror"] = None
+            targets[-1] = (conn, cid, view)
+    for conn, cid, view in targets:
+        conn.send_json_safe({
+            "t": "channel:state", "kioskId": kiosk.id,
+            "channelId": cid, "channel": view,
+        })
+
+
+def _push_kiosk_commands(kiosk, channel_id):
+    with KIOSKS_LOCK:
+        conns = [c for c, cid in kiosk.cmd_subs.items() if cid == channel_id]
+        if channel_id == kiosk.active_channel_id:
+            commands = [dict(v, id=cid) for cid, v in kiosk.commands.items()]
+        else:
+            commands = []
+    payload = {
+        "t": "commands:list", "kioskId": kiosk.id,
+        "channelId": channel_id, "commands": commands,
+    }
+    for conn in conns:
+        conn.send_json_safe(payload)
+
+
 def janitor():
     """Dọn room đã hết hạn quá lâu để relay chạy dài ngày không phình RAM."""
     while True:
@@ -242,6 +433,9 @@ class WsConn:
         self.uid = None
         self.host_room = None
         self.phone_room = None
+        self.kiosk_channels = {}    # kioskId -> channelId đang subscribe
+        self.kiosk_cmd_subs = {}    # kioskId -> channelId (host nghe lệnh)
+        self.waiting_kiosks = set() # {(kioskId, channelId)} đang chờ waiting_host
         self.closed = False
 
     # --- gửi ---
@@ -301,6 +495,7 @@ class WsConn:
 
     def serve(self):
         # Chào ngay để Host biết relay sống + địa chỉ LAN (không log nội dung).
+        self.lan_urls = refresh_lan_urls()
         self.send_json_safe({"t": "net", "lanUrls": self.lan_urls,
                              "port": SERVER_STATE["port"]})
         buffer = bytearray()
@@ -352,6 +547,7 @@ class WsConn:
         if kind == "hello":
             self.role = "host" if msg.get("role") == "host" else "phone"
             self.uid = str(msg.get("uid") or "")[:64]
+            self.lan_urls = refresh_lan_urls()
             room_id = msg.get("roomId")
             if room_id:
                 self._resume(str(room_id))
@@ -372,7 +568,19 @@ class WsConn:
                                      "room": room_view(room)})
             return
 
-        if kind == "room:set":
+        if kind == "kiosk:register":
+            self._handle_kiosk_register(msg, rid)
+        elif kind == "kiosk:update":
+            self._handle_kiosk_update(msg, rid)
+        elif kind == "channel:set":
+            self._handle_channel_set(msg, rid)
+        elif kind == "channel:update":
+            self._handle_channel_update(msg, rid)
+        elif kind == "channel:probe":
+            self._handle_channel_probe(msg, rid)
+        elif kind == "channel:subscribe":
+            self._handle_channel_subscribe(msg, rid)
+        elif kind == "room:set":
             self._handle_room_set(msg, rid)
         elif kind == "room:update":
             self._handle_room_update(msg, rid)
@@ -389,13 +597,25 @@ class WsConn:
         elif kind == "join:clear":
             self._handle_join_clear(msg, rid)
         elif kind == "cmd:subscribe":
-            self._handle_cmd_subscribe(msg, rid)
+            if msg.get("kioskId"):
+                self._handle_kiosk_cmd_subscribe(msg, rid)
+            else:
+                self._handle_cmd_subscribe(msg, rid)
         elif kind == "cmd:add":
-            self._handle_cmd_add(msg, rid)
+            if msg.get("kioskId"):
+                self._handle_kiosk_cmd_add(msg, rid)
+            else:
+                self._handle_cmd_add(msg, rid)
         elif kind == "cmd:delete":
-            self._handle_cmd_delete(msg, rid)
+            if msg.get("kioskId"):
+                self._handle_kiosk_cmd_delete(msg, rid)
+            else:
+                self._handle_cmd_delete(msg, rid)
         elif kind == "cmd:clear":
-            self._handle_cmd_clear(msg, rid)
+            if msg.get("kioskId"):
+                self._handle_kiosk_cmd_clear(msg, rid)
+            else:
+                self._handle_cmd_clear(msg, rid)
 
     # --- tiện ích ---
     def _reply(self, rid, result=None):
@@ -433,7 +653,316 @@ class WsConn:
             _push_join(room)
             _push_commands(room)
 
-    # --- room ---
+    # --- kiosk v3 ---
+    def _kiosk(self, kiosk_id):
+        with KIOSKS_LOCK:
+            return KIOSKS.get(kiosk_id)
+
+    def _handle_kiosk_register(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        data = msg.get("data")
+        if not kiosk_id or not isinstance(data, dict):
+            self._fail(rid, "invalid-argument", "Thiếu kioskId/data")
+            return
+        host_uid = str(data.get("hostUid") or self.uid or "")
+        if host_uid != self.uid:
+            self._fail(rid, "permission-denied", "hostUid không khớp")
+            return
+        host_proof = str(data.get("hostProof") or "")
+        active = str(data.get("activeChannelId") or "")
+        if len(host_proof) != 32 or len(active) != 32:
+            self._fail(rid, "invalid-argument", "hostProof/activeChannelId phải 32 ký tự")
+            return
+        fail_msg = None
+        with KIOSKS_LOCK:
+            kiosk = KIOSKS.get(kiosk_id)
+            if kiosk is None:
+                kiosk = Kiosk(kiosk_id, data, self)
+                KIOSKS[kiosk_id] = kiosk
+            elif kiosk.host_uid == self.uid:
+                kiosk.host_proof = host_proof
+                kiosk.active_channel_id = active
+                kiosk.revoked = bool(data.get("revoked"))
+                kiosk.key_version = data.get("keyVersion", kiosk.key_version)
+                kiosk.host = self
+                kiosk.last_seen = time.time()
+            elif len(kiosk.host_proof) == 32 and hmac.compare_digest(host_proof, kiosk.host_proof):
+                # Reclaim hợp lệ khi cùng hostProof (đúng chủ kiosk).
+                kiosk.host_uid = self.uid
+                kiosk.host_proof = host_proof
+                kiosk.active_channel_id = active
+                kiosk.revoked = bool(data.get("revoked"))
+                kiosk.key_version = data.get("keyVersion", kiosk.key_version)
+                kiosk.host = self
+                kiosk.last_seen = time.time()
+            else:
+                fail_msg = "Kiosk thuộc Host khác"
+        if fail_msg:
+            self._fail(rid, "permission-denied", fail_msg)
+            return
+        self._reply(rid, {"kiosk": kiosk_view(kiosk)})
+        if kiosk.revoked:
+            _revoke_inactive_kiosk_channels(kiosk, keep_channel_id=None)
+        else:
+            _revoke_inactive_kiosk_channels(kiosk, keep_channel_id=kiosk.active_channel_id)
+        _notify_waiting_kiosk(kiosk)
+
+    def _handle_kiosk_update(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        patch = msg.get("patch")
+        if not kiosk_id or not isinstance(patch, dict):
+            self._fail(rid, "invalid-argument", "Thiếu kioskId/patch")
+            return
+        fail = None
+        with KIOSKS_LOCK:
+            kiosk = KIOSKS.get(kiosk_id)
+            if kiosk is None:
+                self._fail(rid, "not-found", "Kiosk không tồn tại")
+                return
+            is_owner = kiosk.host_uid == self.uid
+            is_reclaim = (
+                not is_owner
+                and str(patch.get("hostUid") or "") == self.uid
+                and str(patch.get("hostProof") or "") == kiosk.host_proof
+                and len(kiosk.host_proof) == 32
+            )
+            if not is_owner and not is_reclaim:
+                self._fail(rid, "permission-denied", "Không phải Host của kiosk")
+                return
+            old_active = kiosk.active_channel_id
+            old_revoked = kiosk.revoked
+            if is_reclaim:
+                kiosk.host_uid = self.uid
+                kiosk.host = self
+            if is_owner and "hostUid" in patch:
+                kiosk.host_uid = str(patch.get("hostUid") or kiosk.host_uid)
+            if is_owner and "hostProof" in patch:
+                np = str(patch.get("hostProof") or "")
+                if len(np) == 32:
+                    kiosk.host_proof = np
+            if "activeChannelId" in patch:
+                na = str(patch.get("activeChannelId") or "")
+                if len(na) == 32:
+                    kiosk.active_channel_id = na
+            if "revoked" in patch:
+                kiosk.revoked = bool(patch.get("revoked"))
+            if "keyVersion" in patch:
+                kiosk.key_version = patch.get("keyVersion")
+            kiosk.last_seen = time.time()
+            active_changed = old_active != kiosk.active_channel_id
+            became_revoked = kiosk.revoked and not old_revoked
+            if active_changed or became_revoked:
+                kiosk.commands.clear()
+        if fail:
+            self._fail(rid, "permission-denied", fail)
+            return
+        self._reply(rid, {"kiosk": kiosk_view(kiosk)})
+        if kiosk.revoked:
+            _revoke_inactive_kiosk_channels(kiosk, keep_channel_id=None)
+        else:
+            _revoke_inactive_kiosk_channels(kiosk, keep_channel_id=kiosk.active_channel_id)
+        _notify_waiting_kiosk(kiosk)
+
+    def _handle_channel_set(self, msg, rid):
+        self._store_channel(msg, rid, merge=False)
+
+    def _handle_channel_update(self, msg, rid):
+        self._store_channel(msg, rid, merge=True)
+
+    def _store_channel(self, msg, rid, merge):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        data = msg.get("data") if not merge else msg.get("patch")
+        if not kiosk_id or not channel_id or not isinstance(data, dict):
+            self._fail(rid, "invalid-argument", "Thiếu kioskId/channelId/data")
+            return
+        fail = None
+        with KIOSKS_LOCK:
+            kiosk = KIOSKS.get(kiosk_id)
+            if kiosk is None:
+                self._fail(rid, "not-found", "Kiosk không tồn tại")
+                return
+            if kiosk.host_uid != self.uid:
+                self._fail(rid, "permission-denied", "Không phải Host của kiosk")
+                return
+            if merge:
+                ch = kiosk.channels.get(channel_id)
+                if not isinstance(ch, dict):
+                    ch = {"hostUid": kiosk.host_uid}
+                    kiosk.channels[channel_id] = ch
+                ch.update(data)
+            else:
+                ch = dict(data)
+                ch.setdefault("hostUid", kiosk.host_uid)
+                kiosk.channels[channel_id] = ch
+            kiosk.host = self
+            kiosk.last_seen = time.time()
+            view = dict(ch)
+            if view.get("status") == "revoked" and channel_id == kiosk.active_channel_id:
+                kiosk.commands.clear()
+        if fail:
+            self._fail(rid, "permission-denied", fail)
+            return
+        self._reply(rid, {"channel": view})
+        if view.get("status") == "revoked":
+            _revoke_kiosk_channel_watchers(kiosk, channel_id)
+        else:
+            _push_kiosk_channel(kiosk, channel_id)
+            if channel_id == kiosk.active_channel_id and view.get("status") == "online" and not kiosk.revoked:
+                _notify_waiting_kiosk(kiosk)
+
+    def _handle_channel_probe(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        if not kiosk_id or not channel_id:
+            self._fail(rid, "invalid-argument", "Thiếu kioskId/channelId")
+            return
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is not None and kiosk.host_uid == self.uid:
+            ch = _channel_view(kiosk, channel_id)
+            if ch is not None:
+                self._reply(rid, {"channel": ch})
+            else:
+                _waiting_add(kiosk_id, self, channel_id)
+                self.send_json_safe({"t": "channel:waiting_host", "id": rid,
+                                     "kioskId": kiosk_id, "channelId": channel_id})
+            return
+        state = _channel_available_state(kiosk, channel_id)
+        if state == "waiting":
+            _waiting_add(kiosk_id, self, channel_id)
+            self.send_json_safe({"t": "channel:waiting_host", "id": rid,
+                                 "kioskId": kiosk_id, "channelId": channel_id})
+        elif state == "denied":
+            self._fail(rid, "permission-denied", "Kênh Remote không hợp lệ hoặc đã bị thu hồi")
+        else:
+            self._reply(rid, {"channel": _channel_view(kiosk, kiosk.active_channel_id)})
+
+    def _handle_channel_subscribe(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        if not kiosk_id or not channel_id:
+            self._fail(rid, "invalid-argument", "Thiếu kioskId/channelId")
+            return
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is not None and kiosk.host_uid == self.uid:
+            ch = _channel_view(kiosk, channel_id)
+            if ch is not None:
+                with KIOSKS_LOCK:
+                    kiosk.phones.add(self)
+                    self.kiosk_channels[kiosk_id] = channel_id
+                self._reply(rid, {"channel": ch})
+            else:
+                _waiting_add(kiosk_id, self, channel_id)
+                self.send_json_safe({"t": "channel:waiting_host", "id": rid,
+                                     "kioskId": kiosk_id, "channelId": channel_id})
+            return
+        state = _channel_available_state(kiosk, channel_id)
+        if state == "waiting":
+            _waiting_add(kiosk_id, self, channel_id)
+            self.send_json_safe({"t": "channel:waiting_host", "id": rid,
+                                 "kioskId": kiosk_id, "channelId": channel_id})
+        elif state == "denied":
+            self._fail(rid, "permission-denied", "Kênh Remote không hợp lệ hoặc đã bị thu hồi")
+        else:
+            with KIOSKS_LOCK:
+                kiosk.phones.add(self)
+                self.kiosk_channels[kiosk_id] = channel_id
+                kiosk.last_seen = time.time()
+                view = _channel_view(kiosk, kiosk.active_channel_id)
+            self._reply(rid, {"channel": view})
+
+    def _handle_kiosk_cmd_subscribe(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is None:
+            self._fail(rid, "not-found", "Kiosk không tồn tại")
+            return
+        if kiosk.host_uid != self.uid:
+            self._fail(rid, "permission-denied", "Không phải Host của kiosk")
+            return
+        with KIOSKS_LOCK:
+            kiosk.cmd_subs[self] = channel_id
+            self.kiosk_cmd_subs[kiosk_id] = channel_id
+            if channel_id == kiosk.active_channel_id:
+                commands = [dict(v, id=cid) for cid, v in kiosk.commands.items()]
+            else:
+                commands = []
+        self._reply(rid, {"commands": commands})
+
+    def _handle_kiosk_cmd_add(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        data = msg.get("data")
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is None:
+            self._fail(rid, "not-found", "Kiosk không tồn tại")
+            return
+        if not isinstance(data, dict):
+            self._fail(rid, "invalid-argument", "Thiếu lệnh")
+            return
+        if data.get("senderUid") != self.uid:
+            self._fail(rid, "permission-denied", "senderUid không khớp")
+            return
+        if data.get("type") not in COMMAND_WHITELIST:
+            self._fail(rid, "permission-denied", "Lệnh không hợp lệ")
+            return
+        payload = data.get("payload")
+        if payload is not None and (not isinstance(payload, dict) or len(payload) > 6):
+            self._fail(rid, "invalid-argument", "payload không hợp lệ")
+            return
+        cmd_id = None
+        fail_msg = None
+        with KIOSKS_LOCK:
+            if kiosk.revoked or not hmac.compare_digest(channel_id, kiosk.active_channel_id):
+                fail_msg = "Kênh đã thu hồi hoặc đổi khóa"
+            else:
+                ch = kiosk.channels.get(kiosk.active_channel_id)
+                if not isinstance(ch, dict) or ch.get("status") != "online":
+                    fail_msg = "Kênh chưa online"
+            if fail_msg is None:
+                kiosk.cmd_counter += 1
+                cmd_id = "c%d%d" % (int(time.time() * 1000), kiosk.cmd_counter)
+                kiosk.commands[cmd_id] = dict(data, id=cmd_id)
+                kiosk.last_seen = time.time()
+        if fail_msg:
+            self._fail(rid, "permission-denied", fail_msg)
+            return
+        self._reply(rid, {"id": cmd_id})
+        _push_kiosk_commands(kiosk, channel_id)
+
+    def _handle_kiosk_cmd_delete(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        cmd_id = str(msg.get("cmdId") or "")
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is None:
+            self._fail(rid, "not-found", "Kiosk không tồn tại")
+            return
+        if kiosk.host_uid != self.uid:
+            self._fail(rid, "permission-denied", "Không phải Host của kiosk")
+            return
+        with KIOSKS_LOCK:
+            kiosk.commands.pop(cmd_id, None)
+        self._reply(rid, {})
+        _push_kiosk_commands(kiosk, channel_id)
+
+    def _handle_kiosk_cmd_clear(self, msg, rid):
+        kiosk_id = str(msg.get("kioskId") or "")
+        channel_id = str(msg.get("channelId") or "")
+        kiosk = self._kiosk(kiosk_id)
+        if kiosk is None:
+            self._fail(rid, "not-found", "Kiosk không tồn tại")
+            return
+        if kiosk.host_uid != self.uid:
+            self._fail(rid, "permission-denied", "Không phải Host của kiosk")
+            return
+        with KIOSKS_LOCK:
+            kiosk.commands.clear()
+        self._reply(rid, {})
+        _push_kiosk_commands(kiosk, channel_id)
+
+    # --- room (legacy 1 bản) ---
     def _handle_room_set(self, msg, rid):
         room_id = str(msg.get("roomId") or "")
         data = msg.get("data")
@@ -618,6 +1147,18 @@ class WsConn:
                 self.host_room.host = None
             if self.phone_room:
                 self.phone_room.phones.discard(self)
+        with KIOSKS_LOCK:
+            for kiosk in KIOSKS.values():
+                kiosk.phones.discard(self)
+                kiosk.cmd_subs.pop(self, None)
+                if kiosk.host is self:
+                    kiosk.host = None
+            for kiosk_id, entries in list(WAITING.items()):
+                kept = [e for e in entries if e["conn"] is not self]
+                if kept:
+                    WAITING[kiosk_id] = kept
+                else:
+                    WAITING.pop(kiosk_id, None)
 
 
 # ----------------------------------------------------------------------------
@@ -675,6 +1216,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             self._handle_websocket()
             return
         if path == "/health":
+            refresh_lan_urls()
             body = json.dumps({
                 "ok": True,
                 "port": SERVER_STATE["port"],
@@ -750,7 +1292,7 @@ def main(argv=None):
 
     RelayHandler.root = root
     SERVER_STATE["port"] = args.port
-    SERVER_STATE["lan_urls"] = lan_urls_for(args.port)
+    refresh_lan_urls()
 
     server = RelayServer((args.host, args.port), RelayHandler)
     threading.Thread(target=janitor, daemon=True).start()

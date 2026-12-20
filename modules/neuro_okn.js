@@ -38,6 +38,13 @@ const CPD_MAX = 40.0;
 const VEL_MIN = 0.3;
 const VEL_MAX = 20.0;
 
+/**
+ * Phím tắt hiện/ẩn bảng thông số kỹ thuật (HUD) trên màn hình bệnh nhân.
+ * Chọn H (HUD/thông số) — không trùng ESC, Space, Enter, ←/→, ↑/↓, +/-, S lưu.
+ * Mặc định HUD ẩn; thông số vẫn gửi Remote mirror như cũ.
+ */
+export const OKN_HUD_KEY = 'h';
+
 const INFANT_PRESETS = [
   { cpd: 0.5, vel: 10.0, label: '0.5 cpd · Đếm ngón tay / làm quen', note: '≥ 20/1200 · f_t 5 Hz' },
   { cpd: 1.5, vel: 4.0,  label: '1.5 cpd · Sơ sinh 0–1 tháng', note: '≈ 20/400 (6/120) · f_t 6 Hz' },
@@ -253,6 +260,7 @@ class WebGLOKNRenderer {
   constructor(canvas, hudElement) {
     this.canvas = canvas;
     this.hud = hudElement;
+    this.hudVisible = false;
     this.gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
     this.ctx2d = null;
     this.disabled = false;
@@ -269,6 +277,7 @@ class WebGLOKNRenderer {
     this.mode = 'infant';
     this.autoLock = true;
     this.onExit = null;
+    this.onHudChange = null;
     this.onParamsChange = null;
 
     this.running = false;
@@ -412,7 +421,7 @@ class WebGLOKNRenderer {
     window.addEventListener('resize', this._boundResize);
     this._startTime = performance.now();
     this._totalPausedDuration = 0;
-    this.hud.hidden = false;
+    this.hud.hidden = !this.hudVisible;
     this._updateHUD();
     this._animId = requestAnimationFrame(this._loop.bind(this));
   }
@@ -426,6 +435,14 @@ class WebGLOKNRenderer {
     document.removeEventListener('keydown', this._boundKeydown);
     window.removeEventListener('resize', this._boundResize);
     if (this.hud) this.hud.hidden = true;
+  }
+
+  toggleHUD(force) {
+    if (!this.hud) return;
+    this.hudVisible = typeof force === 'boolean' ? force : !this.hudVisible;
+    this.hud.hidden = !this.hudVisible;
+    if (this.hudVisible) this._updateHUD();
+    if (typeof this.onHudChange === 'function') this.onHudChange(this.hudVisible);
   }
 
   togglePause() {
@@ -501,11 +518,19 @@ class WebGLOKNRenderer {
       <div class="oknx-hud-line oknx-hud-ft" data-tone="${ftTone}">f_t: ${ft.toFixed(1)} Hz</div>
       <div class="oknx-hud-line oknx-hud-muted">Stripe: ${sw} px · PPD: ${this._ppd.toFixed(1)}</div>
       <div class="oknx-hud-line oknx-hud-muted">Distance: ${(this.distanceM * 100).toFixed(0)} cm · ${this.ctx2d ? 'Canvas 2D' : 'WebGL'}</div>
-      <div class="oknx-hud-keys">[ESC] Thoát &nbsp; [SPACE] Pause &nbsp; [←→] Hướng &nbsp; [↑↓] Vận tốc &nbsp; [+/-] cpd</div>
+      <div class="oknx-hud-keys">[ESC] Thoát &nbsp; [SPACE] Pause &nbsp; [←→] Hướng &nbsp; [↑↓] Vận tốc &nbsp; [+/-] cpd &nbsp; [H] Ẩn thông số</div>
     `;
   }
 
   _onKeydown(e) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat &&
+      String(e.key || '').toLowerCase() === OKN_HUD_KEY) {
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+      this.toggleHUD();
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       if (typeof this.onExit === 'function') this.onExit();
@@ -705,6 +730,9 @@ const neuroOknModule = {
               <span data-vt-save-label>Lưu kết quả</span>
             </button>
             ${renderVtDocsLink({ href: VT_DOCS_HREF.okn, id: 'oknx-live-docs', testId: 'oknx-live-doc-link', className: 'oknx-btn' })}
+            <button type="button" class="oknx-btn oknx-hud-toggle" id="oknx-live-hud-toggle"
+              data-test="oknx-hud-toggle" aria-pressed="false" aria-keyshortcuts="H"
+              title="Hiện/ẩn bảng thông số kỹ thuật (H)">📊 TS</button>
           </div>
         </div>
       </div>
@@ -871,6 +899,12 @@ const neuroOknModule = {
       this._renderer.setParams({ cpd: this._renderer.cpd + 0.5 });
       this._updateLiveControls();
     });
+    const hudToggle = document.getElementById('oknx-live-hud-toggle');
+    if (hudToggle) hudToggle.addEventListener('click', () => {
+      if (!this._renderer) return;
+      this._renderer.toggleHUD();
+      this._updateLiveControls();
+    });
 
     const startExam = document.getElementById('oknx-start-exam-btn');
     if (startExam) {
@@ -1027,6 +1061,7 @@ const neuroOknModule = {
     setup.hidden = true;
     stage.hidden = false;
     canvas.hidden = false;
+    hud.hidden = true; // mặc định ẩn thông số trên màn hình bệnh nhân
 
     const renderer = new WebGLOKNRenderer(canvas, hud);
     if (renderer.disabled) {
@@ -1040,6 +1075,7 @@ const neuroOknModule = {
     renderer.eye = this._eye;
     renderer.autoLock = this._autoLock;
     renderer.onExit = () => this._stopOKN();
+    renderer.onHudChange = () => this._updateLiveControls();
     renderer.onParamsChange = (p) => {
       this._cpd = p.cpd;
       this._velocity = p.angVel;
@@ -1068,9 +1104,11 @@ const neuroOknModule = {
   _stopOKN() {
     this._stopRenderer();
     const canvas = document.getElementById('okn-canvas');
+    const hud = document.getElementById('okn-hud');
     const setup = document.getElementById('oknx-setup');
     const stage = document.getElementById('oknx-stage');
     if (canvas) canvas.hidden = true;
+    if (hud) hud.hidden = true;
     if (stage) stage.hidden = true;
     if (setup) setup.hidden = false;
     this._refreshControls();
@@ -1083,6 +1121,14 @@ const neuroOknModule = {
       const paused = !!(this._renderer && this._renderer.paused);
       pauseBtn.textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
       pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    }
+    const hudToggle = document.getElementById('oknx-live-hud-toggle');
+    if (hudToggle) {
+      const shown = !!(this._renderer && this._renderer.hudVisible);
+      hudToggle.setAttribute('aria-pressed', shown ? 'true' : 'false');
+      hudToggle.title = shown
+        ? 'Ẩn bảng thông số kỹ thuật (H)'
+        : 'Hiện bảng thông số kỹ thuật (H)';
     }
     try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },

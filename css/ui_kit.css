@@ -3174,6 +3174,13 @@
 }
 
 /* ---------- 24. Duochrome (Red–Green) ---------- */
+/* Nới khung tối đa: bỏ padding ngoài của #display-board khi mở Duochrome. */
+#display-board:has(.duo-shell) {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
 .duo-shell {
   display: flex;
   flex-direction: column;
@@ -3245,8 +3252,8 @@
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--vt-gap-sm, 8px);
-  padding: 10px 14px;
+  gap: 4px;
+  padding: 6px 12px;
   background: var(--vt-surface-muted, #f8fafc);
   border-top: 1px solid var(--vt-border-strong, #cbd5e1);
 }
@@ -3256,7 +3263,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
+  gap: 4px 8px;
 }
 
 .duo-eye-wrap {
@@ -3314,8 +3321,8 @@
 
 .duo-suggestion {
   flex-shrink: 0;
-  min-height: 1.5em;
-  padding: 4px 14px;
+  min-height: 0;
+  padding: 2px 12px;
   border-top: 1px dashed var(--vt-border, #e2e8f0);
   background: var(--vt-surface-muted, #f8fafc);
   color: var(--vt-text-soft, #475569);
@@ -3323,14 +3330,40 @@
   text-align: center;
 }
 
+.duo-suggestion:empty {
+  display: none;
+}
+
+.duo-banner .vt-banner {
+  padding: 4px 10px;
+  gap: 4px 8px;
+}
+
 .duo-status {
+  min-height: 0;
   text-align: center;
 }
 
-.duo-actions {
-  display: flex;
-  justify-content: flex-end;
+/* HUD dưới: tối đa 2 dòng, tốt nhất 1 dòng (desktop gộp nút + link + gợi ý). */
+.duo-actions.vt-hud-bottom {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
+  width: 100%;
+  gap: 4px 12px;
+  padding: 4px 0 0;
+}
+
+.duo-actions .vt-hud-bottom__actions {
+  width: auto;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+
+.duo-actions .vt-hud-bottom__foot {
+  width: auto;
+  flex: 0 1 auto;
 }
 
 .duo-actions > .vt-btn {
@@ -3905,7 +3938,7 @@
   }
 
   .duo-panel {
-    padding: 8px 10px;
+    padding: 6px 10px;
   }
 
   .duo-choices {
@@ -3914,6 +3947,14 @@
 
   .duo-choice-btn {
     flex: 1 1 100%;
+  }
+
+  .duo-actions.vt-hud-bottom {
+    gap: 2px 8px;
+  }
+
+  .duo-actions .vt-hud-bottom__actions {
+    justify-content: center;
   }
 
   .duo-actions > .vt-btn {
@@ -5483,6 +5524,22 @@
 
 .oknx-live-actions .oknx-btn-save:hover {
   background: var(--vt-success-hover, #047857);
+}
+
+/* Nút kỹ thuật viên nhỏ: hiện/ẩn bảng thông số (không che vùng đo). */
+.oknx-live-actions .oknx-hud-toggle {
+  min-height: 30px;
+  min-width: 30px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.oknx-live-actions .oknx-hud-toggle[aria-pressed="true"] {
+  opacity: 1;
+  border-color: var(--vt-primary, #2563eb);
+  color: var(--vt-primary-hover, #1d4ed8);
 }
 
 .oknx-docs-overlay {

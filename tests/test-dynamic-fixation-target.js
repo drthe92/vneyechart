@@ -2,9 +2,11 @@
 /**
  * tests/test-dynamic-fixation-target.js
  * Kiểm tra Định thị Nhi khoa (dynamic_fixation.js):
- * - Cỡ vật tiêu 2,5–3,0 cm (user duyệt 18/12/2026) — cũ 1,5 cm; scale pxPerMm.
- * - Nhiều kiểu icon khác nhau (sao/tim/hoa/bướm), path hợp lệ và phân biệt.
- * - Tự đổi icon + bíp mỗi 1,5s; interval clear khi sang Phase 3/cleanup/đóng phiên.
+ * - Cỡ vật tiêu 5×5 cm (user duyệt 20/12/2026) — thay spec cũ 2,5–3,0 cm; scale pxPerMm.
+ * - 40 kiểu icon động vật ghép khối, path hợp lệ và phân biệt.
+ * - Tự đổi icon + bíp mỗi 3s (user duyệt 20/12/2026 — thay 1,5s);
+ *   interval clear khi sang Phase 3/cleanup/đóng phiên.
+ * - Xoay nửa vòng 9 giờ (-180°) → 3 giờ (0°) trong 3 giây.
  * - Nút tắt tiếng chặn bíp nhưng icon vẫn đổi.
  */
 'use strict';
@@ -76,32 +78,31 @@ function near(actual, expected, tol, label) {
     }
   };
 
-  ok('Cỡ vật tiêu 2,5–3,0 cm (duyệt 18/12), lớn hơn cỡ cũ 1,5 cm', () => {
+  // Spec user đổi 20/12/2026: hình tổng thể cố định 5×5 cm (bỏ 2,5–3,0 cm + pulse).
+  ok('Cỡ vật tiêu 5×5 cm (duyệt 20/12), thay cỡ cũ 2,5–3,0 cm', () => {
     assert.ok(Array.isArray(FIXATION_TARGET_RANGE_CM));
-    assert.strictEqual(FIXATION_TARGET_RANGE_CM[0], 2.5);
-    assert.strictEqual(FIXATION_TARGET_RANGE_CM[1], 3.0);
-    assert.ok(FIXATION_TARGET_SIZE_CM >= 2.5 && FIXATION_TARGET_SIZE_CM <= 3.0,
-      `phải trong 2,5–3,0 cm (got ${FIXATION_TARGET_SIZE_CM})`);
-    assert.ok(FIXATION_TARGET_SIZE_CM > 1.5, 'phải lớn hơn cỡ cũ 1,5 cm');
-    // Pulse ±8% vẫn nằm trong khoảng user duyệt
-    assert.ok(FIXATION_TARGET_SIZE_CM * 1.08 <= 3.0 + 1e-9);
+    assert.strictEqual(FIXATION_TARGET_RANGE_CM[0], 5.0);
+    assert.strictEqual(FIXATION_TARGET_RANGE_CM[1], 5.0);
+    assert.strictEqual(FIXATION_TARGET_SIZE_CM, 5.0);
+    assert.ok(FIXATION_TARGET_SIZE_CM > 2.5, 'phải lớn hơn cận trên cỡ cũ 2,5 cm');
   });
 
-  ok('Scale theo pxPerMm (2,5 cm → 25 × pxPerMm), px lỗi → fallback 60px', () => {
+  ok('Scale theo pxPerMm (5 cm → 50 × pxPerMm), px lỗi → fallback 60px', () => {
     const ppm = 3.78;
     const px = getFixationTargetPx(ppm);
     assert.strictEqual(px, Math.round(FIXATION_TARGET_SIZE_CM * 10 * ppm));
     near(px / ppm / 10, FIXATION_TARGET_SIZE_CM, 0.5 / (ppm * 10) + 1e-9, 'cm từ px (sai số làm tròn 0,5px)');
-    assert.ok(px > Math.round(15 * ppm), 'phải lớn hơn cỡ cũ 15 × pxPerMm');
+    assert.ok(px > Math.round(25 * ppm), 'phải lớn hơn cỡ cũ 2,5 cm = 25 × pxPerMm');
     assert.strictEqual(getFixationTargetPx(0), FIXATION_FALLBACK_SIZE_PX);
     assert.strictEqual(getFixationTargetPx(-2), FIXATION_FALLBACK_SIZE_PX);
     assert.strictEqual(getFixationTargetPx(NaN), FIXATION_FALLBACK_SIZE_PX);
     assert.strictEqual(getFixationTargetPx(undefined), FIXATION_FALLBACK_SIZE_PX);
   });
 
-  ok('~20 kiểu icon con vật/món quà khác nhau, path SVG hợp lệ', () => {
+  ok('40 kiểu icon động vật ghép khối khác nhau, path SVG hợp lệ', () => {
     assert.ok(Array.isArray(FIXATION_TARGET_ICONS));
-    assert.ok(FIXATION_TARGET_ICONS.length >= 20, `cần ≥20 icon, got ${FIXATION_TARGET_ICONS.length}`);
+    assert.strictEqual(FIXATION_TARGET_ICONS.length, 40,
+      `cần đúng 40 icon (spec 20/12), got ${FIXATION_TARGET_ICONS.length}`);
     const ids = new Set();
     const paths = new Set();
     for (const icon of FIXATION_TARGET_ICONS) {
@@ -119,18 +120,19 @@ function near(actual, expected, tol, label) {
     }
   });
 
-  ok('Tự đổi icon + bíp mỗi 1,5 giây; callback dừng khi rời Phase 2/cleanup/đóng phiên', () => {
-    assert.strictEqual(FIXATION_AUTO_INTERVAL_MS, 1500);
+  // Spec user đổi 20/12/2026: đổi icon + bíp mỗi 3 giây (thay 1,5 giây).
+  ok('Tự đổi icon + bíp mỗi 3 giây; callback dừng khi rời Phase 2/cleanup/đóng phiên', () => {
+    assert.strictEqual(FIXATION_AUTO_INTERVAL_MS, 3000);
     fakeTimers((t) => {
       const fake = makeFake();
       let changes = 0;
       fake._changeTarget = () => { changes += 1; };
       fake._startAutoCycle();
-      assert.strictEqual(t.ms, 1500);
+      assert.strictEqual(t.ms, 3000);
       assert.notStrictEqual(fake._autoTimerId, null);
       const firstId = fake._autoTimerId;
       t.fn();
-      assert.strictEqual(changes, 1, 'mỗi 1,5s phải đổi vật tiêu');
+      assert.strictEqual(changes, 1, 'mỗi 3s phải đổi vật tiêu');
 
       // Rời Phase 2 → callback tự clear, không đổi/bíp nữa
       fake._currentPhase = 3;
@@ -165,6 +167,41 @@ function near(actual, expected, tol, label) {
     });
   });
 
+  ok('Xoay nửa vòng 9 giờ (-180°) → 3 giờ (0°) trong 3 giây, kẹp không quá 0°', () => {
+    const fake = makeFake();
+    fake._canvasWidth = 800;
+    fake._canvasHeight = 600;
+    const groupAttrs = {};
+    fake._starGroup = { setAttribute(k, v) { groupAttrs[k] = String(v); } };
+    const origRaf = global.requestAnimationFrame;
+    const origCancel = global.cancelAnimationFrame;
+    const origNow = performance.now;
+    let rafCb = null;
+    let now = 1000;
+    global.requestAnimationFrame = (cb) => { rafCb = cb; return 42; };
+    global.cancelAnimationFrame = () => {};
+    performance.now = () => now;
+    try {
+      fake._startAnimation();
+      assert.strictEqual(typeof rafCb, 'function');
+      rafCb();
+      assert.ok(/rotate\(-180\)/.test(groupAttrs.transform), `bắt đầu 9 giờ: ${groupAttrs.transform}`);
+      now = 2500; // 1,5s / 3s → nửa vòng -90°
+      rafCb();
+      assert.ok(/rotate\(-90\)/.test(groupAttrs.transform), `nửa chu kỳ -90°: ${groupAttrs.transform}`);
+      now = 4000; // đủ 3s → 3 giờ 0°
+      rafCb();
+      assert.ok(/rotate\(0\)/.test(groupAttrs.transform), `kết thúc 3 giờ: ${groupAttrs.transform}`);
+      now = 7000; // quá 3s vẫn kẹp 0°, không vượt 3 giờ
+      rafCb();
+      assert.ok(/rotate\(0\)/.test(groupAttrs.transform), `kẹp 0°: ${groupAttrs.transform}`);
+    } finally {
+      global.requestAnimationFrame = origRaf;
+      global.cancelAnimationFrame = origCancel;
+      performance.now = origNow;
+    }
+  });
+
   ok('Nút tắt tiếng chặn bíp nhưng icon vẫn tự đổi', () => {
     const fake = makeFake();
     let initCalls = 0;
@@ -184,7 +221,7 @@ function near(actual, expected, tol, label) {
     assert.strictEqual(fake._muted, false);
   });
 
-  ok('Icon đổi ngẫu nhiên, không lặp liên tiếp, giữ cỡ vật tiêu 2,5cm', () => {
+  ok('Icon đổi ngẫu nhiên, không lặp liên tiếp, giữ cỡ vật tiêu 5cm', () => {
     const fake = makeFake();
     fake._changeColor = () => {};
     const origRandom = Math.random;
@@ -215,7 +252,7 @@ function near(actual, expected, tol, label) {
     } finally {
       Math.random = origRandom;
     }
-    assert.strictEqual(FIXATION_TARGET_SIZE_CM, 2.5);
+    assert.strictEqual(FIXATION_TARGET_SIZE_CM, 5.0);
     assert.strictEqual(fake._targetSizePx, getFixationTargetPx(3.78));
   });
 
@@ -303,7 +340,7 @@ function near(actual, expected, tol, label) {
     }
   });
 
-  console.log(`\nRESULT: ${passed}/9 PASS`);
+  console.log(`\nRESULT: ${passed}/10 PASS`);
   console.log('Dynamic Fixation target: ALL PASS');
 })().catch((err) => {
   console.error('FATAL', err);

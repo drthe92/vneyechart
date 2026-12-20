@@ -12,9 +12,10 @@
  * Features:
  *   - Black background (#000000) — giữ nguyên yêu cầu lâm sàng
  *   - Animated target at center (rotation + subtle scaling)
- *   - Physical size calculation using ccPxPerMm from localStorage (2,5 cm target;
- *     user duyệt 18/12/2026 khoảng 2,5–3,0 cm, cũ 1,5 cm)
- *   - Nhiều kiểu icon trẻ em (sao, tim, hoa, bướm) tự đổi + bíp mỗi 1,5 giây
+ *   - Physical size calculation using ccPxPerMm from localStorage
+ *     (hình tổng thể 5×5 cm — user duyệt 20/12/2026)
+ *   - 40 icon động vật ghép khối tự đổi + bíp mỗi 3 giây; mỗi hình xoay
+ *     nửa vòng 9 giờ → 3 giờ trong 3 giây
  *   - Nút tắt tiếng (mute) cho tiếng bíp; icon vẫn tự đổi khi tắt tiếng
  *   - Space/Left-click: đổi icon + màu + beep (Phase 2)
  *   - Enter/Right-click/nút cảm ứng: transition to grading (Phase 2 → 3)
@@ -42,14 +43,13 @@ const HIDE_GUIDE_KEY = 'hide-fixation-guide';
 
 /**
  * Target physical size in cm (for fovea stimulation).
- * User duyệt 18/12/2026: 2,5–3,0 cm (cũ 1,5 cm). Chọn 2,5 cm để cả biên độ
- * pulse ±8% vẫn nằm trong khoảng duyệt (tối đa ≈2,7 cm).
+ * User duyệt 20/12/2026: hình tổng thể 5×5 cm.
  */
-export const FIXATION_TARGET_SIZE_CM = 2.5;
-export const FIXATION_TARGET_RANGE_CM = [2.5, 3.0];
+export const FIXATION_TARGET_SIZE_CM = 5;
+export const FIXATION_TARGET_RANGE_CM = [5.0, 5.0];
 
-/** Auto change icon + beep interval (ms) */
-export const FIXATION_AUTO_INTERVAL_MS = 1500;
+/** Auto change icon + beep interval (ms) — mỗi hình 3 giây */
+export const FIXATION_AUTO_INTERVAL_MS = 3000;
 
 /** Phím tắt bật/tắt tiếng bíp (không trùng Space/Enter/C/S/M) */
 export const FIXATION_MUTE_KEY = 't';
@@ -63,6 +63,13 @@ export function getFixationTargetPx(pxPerMm) {
   const ppm = Number(pxPerMm);
   if (!Number.isFinite(ppm) || ppm <= 0) return FALLBACK_SIZE_PX;
   return Math.round(FIXATION_TARGET_SIZE_CM * 10 * ppm);
+}
+
+/** Mốc thời gian ms (performance.now khi có, fallback Date.now). */
+function nowMs() {
+  return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+    ? performance.now()
+    : Date.now();
 }
 
 /** Định dạng số gọn cho SVG path. */
@@ -102,61 +109,15 @@ function joinPaths(...parts) {
   return parts.join(' ');
 }
 
-/** Icon 1: ngôi sao 5 cánh. */
-function buildStarPath(R) {
-  let path = '';
-  const points = 5;
-  const innerRadius = R * 0.42;
-  const angleStep = Math.PI / points;
-  for (let i = 0; i < 2 * points; i++) {
-    const radius = i % 2 === 0 ? R : innerRadius;
-    const angle = i * angleStep - Math.PI / 2;
-    const x = svgNum(radius * Math.cos(angle));
-    const y = svgNum(radius * Math.sin(angle));
-    path += i === 0 ? `M ${x} ${y} ` : `L ${x} ${y} `;
-  }
-  return path + 'Z';
-}
-
-/** Icon 2: trái tim. */
-function buildHeartPath(R) {
-  const v = (n) => svgNum(R * n);
-  return `M 0 ${v(0.92)} ` +
-    `C ${v(-0.22)} ${v(0.68)} ${v(-0.92)} ${v(0.18)} ${v(-0.92)} ${v(-0.28)} ` +
-    `C ${v(-0.92)} ${v(-0.76)} ${v(-0.34)} ${v(-0.92)} 0 ${v(-0.48)} ` +
-    `C ${v(0.34)} ${v(-0.92)} ${v(0.92)} ${v(-0.76)} ${v(0.92)} ${v(-0.28)} ` +
-    `C ${v(0.92)} ${v(0.18)} ${v(0.22)} ${v(0.68)} 0 ${v(0.92)} Z`;
-}
-
-/** Icon 3: bông hoa 5 cánh. */
-function buildFlowerPath(R) {
-  const petalR = R * 0.36;
-  const offset = R * 0.52;
-  let path = '';
-  for (let i = 0; i < 5; i++) {
-    const angle = (i * 2 * Math.PI) / 5 - Math.PI / 2;
-    const cx = offset * Math.cos(angle);
-    const cy = offset * Math.sin(angle);
-    path += `M ${svgNum(cx - petalR)} ${svgNum(cy)} ` +
-      `a ${svgNum(petalR)} ${svgNum(petalR)} 0 1 0 ${svgNum(petalR * 2)} 0 ` +
-      `a ${svgNum(petalR)} ${svgNum(petalR)} 0 1 0 ${svgNum(-petalR * 2)} 0 Z `;
-  }
-  return path.trim();
-}
-
-/** Icon 4: con bướm (4 cánh + thân). */
+/** Icon 1: con bướm (4 cánh + thân) — ghép khối ellipse. */
 function buildButterflyPath(R) {
-  const circle = (cx, cy, r) =>
-    `M ${svgNum(cx - r)} ${svgNum(cy)} ` +
-    `a ${svgNum(r)} ${svgNum(r)} 0 1 0 ${svgNum(r * 2)} 0 ` +
-    `a ${svgNum(r)} ${svgNum(r)} 0 1 0 ${svgNum(-r * 2)} 0 Z `;
-  return (
-    circle(-R * 0.40, -R * 0.24, R * 0.38) +
-    circle(R * 0.40, -R * 0.24, R * 0.38) +
-    circle(-R * 0.32, R * 0.36, R * 0.28) +
-    circle(R * 0.32, R * 0.36, R * 0.28) +
-    circle(0, R * 0.06, R * 0.15)
-  ).trim();
+  return joinPaths(
+    ellipsePath(-R * 0.40, -R * 0.24, R * 0.38, R * 0.30),
+    ellipsePath(R * 0.40, -R * 0.24, R * 0.38, R * 0.30),
+    ellipsePath(-R * 0.32, R * 0.36, R * 0.28, R * 0.24),
+    ellipsePath(R * 0.32, R * 0.36, R * 0.28, R * 0.24),
+    ellipsePath(0, R * 0.06, R * 0.15, R * 0.30)
+  );
 }
 
 /** Icon 5: mèo con. */
@@ -305,67 +266,305 @@ function buildMonkeyPath(R) {
   );
 }
 
-/** Icon 19: bóng bay. */
-function buildBalloonPath(R) {
+/** Icon 19: bò sữa. */
+function buildCowPath(R) {
   return joinPaths(
-    ellipsePath(0, -R * 0.16, R * 0.52, R * 0.60),
-    polyPath([[-R * 0.13, R * 0.40], [R * 0.13, R * 0.40], [0, R * 0.56]]),
-    polyPath([[-R * 0.035, R * 0.54], [R * 0.035, R * 0.54], [R * 0.10, R * 0.92], [-R * 0.02, R * 0.92]])
+    ellipsePath(0, R * 0.10, R * 0.60, R * 0.48),
+    ellipsePath(-R * 0.64, R * 0.02, R * 0.22, R * 0.14),
+    ellipsePath(R * 0.64, R * 0.02, R * 0.22, R * 0.14),
+    polyPath([[-R * 0.48, -R * 0.34], [-R * 0.70, -R * 0.84], [-R * 0.26, -R * 0.48]]),
+    polyPath([[R * 0.48, -R * 0.34], [R * 0.70, -R * 0.84], [R * 0.26, -R * 0.48]]),
+    ellipsePath(0, R * 0.42, R * 0.32, R * 0.20)
   );
 }
 
-/** Icon 20: hộp quà. */
-function buildGiftPath(R) {
+/** Icon 20: ngựa. */
+function buildHorsePath(R) {
   return joinPaths(
-    polyPath([[-R * 0.66, -R * 0.02], [R * 0.66, -R * 0.02], [R * 0.66, R * 0.84], [-R * 0.66, R * 0.84]]),
-    polyPath([[-R * 0.74, -R * 0.28], [R * 0.74, -R * 0.28], [R * 0.74, R * 0.04], [-R * 0.74, R * 0.04]]),
-    ellipsePath(-R * 0.28, -R * 0.46, R * 0.24, R * 0.18),
-    ellipsePath(R * 0.28, -R * 0.46, R * 0.24, R * 0.18),
-    ellipsePath(0, -R * 0.44, R * 0.12, R * 0.12)
+    ellipsePath(0, R * 0.04, R * 0.46, R * 0.52),
+    polyPath([[-R * 0.28, -R * 0.40], [-R * 0.22, -R * 0.90], [-R * 0.04, -R * 0.46]]),
+    polyPath([[R * 0.28, -R * 0.40], [R * 0.22, -R * 0.90], [R * 0.04, -R * 0.46]]),
+    ellipsePath(0, -R * 0.46, R * 0.20, R * 0.34),
+    ellipsePath(0, R * 0.46, R * 0.30, R * 0.22)
   );
 }
 
-/** Icon 21: kẹo mút. */
-function buildLollipopPath(R) {
+/** Icon 21: cừu. */
+function buildSheepPath(R) {
   return joinPaths(
-    ellipsePath(0, -R * 0.24, R * 0.56, R * 0.56),
-    polyPath([[-R * 0.07, R * 0.26], [R * 0.07, R * 0.26], [R * 0.07, R * 0.92], [-R * 0.07, R * 0.92]])
+    ellipsePath(0, R * 0.04, R * 0.50, R * 0.44),
+    ellipsePath(-R * 0.32, -R * 0.34, R * 0.30, R * 0.26),
+    ellipsePath(R * 0.32, -R * 0.34, R * 0.30, R * 0.26),
+    ellipsePath(-R * 0.40, R * 0.14, R * 0.26, R * 0.28),
+    ellipsePath(R * 0.40, R * 0.14, R * 0.26, R * 0.28),
+    ellipsePath(0, R * 0.36, R * 0.32, R * 0.34),
+    ellipsePath(-R * 0.38, R * 0.04, R * 0.16, R * 0.10),
+    ellipsePath(R * 0.38, R * 0.04, R * 0.16, R * 0.10)
   );
 }
 
-/** Icon 22: kem ốc quế. */
-function buildIceCreamPath(R) {
+/** Icon 22: dê. */
+function buildGoatPath(R) {
   return joinPaths(
-    polyPath([[-R * 0.36, R * 0.04], [R * 0.36, R * 0.04], [0, R * 0.92]]),
-    ellipsePath(0, -R * 0.24, R * 0.50, R * 0.44),
-    ellipsePath(0, -R * 0.68, R * 0.15, R * 0.15)
+    ellipsePath(0, R * 0.14, R * 0.50, R * 0.44),
+    ellipsePath(-R * 0.52, R * 0.06, R * 0.18, R * 0.12),
+    ellipsePath(R * 0.52, R * 0.06, R * 0.18, R * 0.12),
+    polyPath([[-R * 0.24, -R * 0.28], [-R * 0.46, -R * 0.72], [-R * 0.16, -R * 0.90], [-R * 0.04, -R * 0.48]]),
+    polyPath([[R * 0.24, -R * 0.28], [R * 0.46, -R * 0.72], [R * 0.16, -R * 0.90], [R * 0.04, -R * 0.48]]),
+    polyPath([[-R * 0.12, R * 0.50], [R * 0.12, R * 0.50], [0, R * 0.90]])
   );
 }
 
-/** Icon 23: bánh cupcake. */
-function buildCupcakePath(R) {
+/** Icon 23: chuột. */
+function buildMousePath(R) {
   return joinPaths(
-    polyPath([[-R * 0.46, R * 0.08], [R * 0.46, R * 0.08], [R * 0.32, R * 0.86], [-R * 0.32, R * 0.86]]),
-    ellipsePath(0, -R * 0.04, R * 0.58, R * 0.32),
-    ellipsePath(0, -R * 0.34, R * 0.36, R * 0.26),
-    ellipsePath(0, -R * 0.66, R * 0.16, R * 0.16)
+    ellipsePath(0, R * 0.18, R * 0.46, R * 0.42),
+    ellipsePath(-R * 0.40, -R * 0.34, R * 0.30, R * 0.30),
+    ellipsePath(R * 0.40, -R * 0.34, R * 0.30, R * 0.30),
+    ellipsePath(0, R * 0.46, R * 0.16, R * 0.12),
+    polyPath([[R * 0.40, R * 0.24], [R * 0.86, R * 0.38], [R * 0.92, R * 0.70], [R * 0.70, R * 0.50], [R * 0.36, R * 0.42]])
   );
 }
 
-/** Icon 24: kẹo bọc giấy. */
-function buildCandyPath(R) {
+/** Icon 24: sóc. */
+function buildSquirrelPath(R) {
   return joinPaths(
-    ellipsePath(0, 0, R * 0.42, R * 0.30),
-    polyPath([[-R * 0.38, 0], [-R * 0.90, -R * 0.34], [-R * 0.76, 0], [-R * 0.90, R * 0.34]]),
-    polyPath([[R * 0.38, 0], [R * 0.90, -R * 0.34], [R * 0.76, 0], [R * 0.90, R * 0.34]])
+    ellipsePath(0, R * 0.14, R * 0.40, R * 0.50),
+    ellipsePath(R * 0.56, R * 0.10, R * 0.32, R * 0.58),
+    polyPath([[-R * 0.24, -R * 0.38], [-R * 0.18, -R * 0.78], [-R * 0.02, -R * 0.46]]),
+    polyPath([[R * 0.24, -R * 0.38], [R * 0.18, -R * 0.78], [R * 0.02, -R * 0.46]]),
+    ellipsePath(-R * 0.22, R * 0.44, R * 0.16, R * 0.12),
+    ellipsePath(R * 0.22, R * 0.44, R * 0.16, R * 0.12)
   );
 }
 
-/** Các kiểu icon thu hút trẻ — dùng chung 1 path SVG, đổi ngẫu nhiên mỗi 1,5s. */
+/** Icon 25: cáo. */
+function buildFoxPath(R) {
+  return joinPaths(
+    polyPath([[0, -R * 0.58], [R * 0.58, 0], [0, R * 0.56], [-R * 0.58, 0]]),
+    polyPath([[-R * 0.52, -R * 0.18], [-R * 0.42, -R * 0.86], [-R * 0.06, -R * 0.42]]),
+    polyPath([[R * 0.52, -R * 0.18], [R * 0.42, -R * 0.86], [R * 0.06, -R * 0.42]]),
+    ellipsePath(0, R * 0.28, R * 0.26, R * 0.16)
+  );
+}
+
+/** Icon 26: chó sói. */
+function buildWolfPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.04, R * 0.52, R * 0.48),
+    polyPath([[-R * 0.54, -R * 0.16], [-R * 0.48, -R * 0.90], [-R * 0.10, -R * 0.48]]),
+    polyPath([[R * 0.54, -R * 0.16], [R * 0.48, -R * 0.90], [R * 0.10, -R * 0.48]]),
+    ellipsePath(-R * 0.44, R * 0.32, R * 0.22, R * 0.20),
+    ellipsePath(R * 0.44, R * 0.32, R * 0.22, R * 0.20),
+    ellipsePath(0, R * 0.36, R * 0.28, R * 0.20)
+  );
+}
+
+/** Icon 27: hươu. */
+function buildDeerPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.14, R * 0.42, R * 0.46),
+    ellipsePath(-R * 0.50, R * 0.12, R * 0.22, R * 0.12),
+    ellipsePath(R * 0.50, R * 0.12, R * 0.22, R * 0.12),
+    polyPath([[-R * 0.20, -R * 0.28], [-R * 0.34, -R * 0.78], [-R * 0.20, -R * 0.74], [-R * 0.10, -R * 0.36]]),
+    polyPath([[-R * 0.34, -R * 0.78], [-R * 0.64, -R * 0.86], [-R * 0.58, -R * 0.64], [-R * 0.32, -R * 0.60]]),
+    polyPath([[R * 0.20, -R * 0.28], [R * 0.34, -R * 0.78], [R * 0.20, -R * 0.74], [R * 0.10, -R * 0.36]]),
+    polyPath([[R * 0.34, -R * 0.78], [R * 0.64, -R * 0.86], [R * 0.58, -R * 0.64], [R * 0.32, -R * 0.60]]),
+    ellipsePath(0, R * 0.44, R * 0.26, R * 0.18)
+  );
+}
+
+/** Icon 28: hươu cao cổ. */
+function buildGiraffePath(R) {
+  return joinPaths(
+    polyPath([[-R * 0.22, R * 0.34], [R * 0.22, R * 0.34], [R * 0.16, -R * 0.28], [-R * 0.16, -R * 0.28]]),
+    ellipsePath(0, -R * 0.42, R * 0.34, R * 0.28),
+    ellipsePath(-R * 0.14, -R * 0.72, R * 0.08, R * 0.16),
+    ellipsePath(R * 0.14, -R * 0.72, R * 0.08, R * 0.16),
+    ellipsePath(-R * 0.42, -R * 0.36, R * 0.18, R * 0.10),
+    ellipsePath(R * 0.42, -R * 0.36, R * 0.18, R * 0.10),
+    ellipsePath(0, -R * 0.24, R * 0.22, R * 0.15)
+  );
+}
+
+/** Icon 29: ngựa vằn. */
+function buildZebraPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.10, R * 0.44, R * 0.44),
+    polyPath([[-R * 0.24, R * 0.42], [R * 0.24, R * 0.42], [R * 0.34, R * 0.86], [-R * 0.34, R * 0.86]]),
+    polyPath([[-R * 0.14, -R * 0.30], [R * 0.14, -R * 0.30], [R * 0.10, -R * 0.72], [0, -R * 0.90], [-R * 0.10, -R * 0.72]]),
+    polyPath([[-R * 0.40, -R * 0.24], [-R * 0.46, -R * 0.72], [-R * 0.18, -R * 0.46]]),
+    polyPath([[R * 0.40, -R * 0.24], [R * 0.46, -R * 0.72], [R * 0.18, -R * 0.46]]),
+    ellipsePath(0, R * 0.34, R * 0.28, R * 0.18)
+  );
+}
+
+/** Icon 30: lạc đà. */
+function buildCamelPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.28, R * 0.62, R * 0.28),
+    ellipsePath(-R * 0.24, -R * 0.04, R * 0.22, R * 0.34),
+    ellipsePath(R * 0.24, -R * 0.04, R * 0.22, R * 0.34),
+    ellipsePath(-R * 0.60, -R * 0.24, R * 0.24, R * 0.22),
+    ellipsePath(-R * 0.64, -R * 0.52, R * 0.10, R * 0.14),
+    ellipsePath(-R * 0.36, R * 0.68, R * 0.12, R * 0.20),
+    ellipsePath(R * 0.36, R * 0.68, R * 0.12, R * 0.20)
+  );
+}
+
+/** Icon 31: hà mã. */
+function buildHippoPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.10, R * 0.62, R * 0.52),
+    ellipsePath(-R * 0.46, -R * 0.40, R * 0.18, R * 0.18),
+    ellipsePath(R * 0.46, -R * 0.40, R * 0.18, R * 0.18),
+    ellipsePath(0, R * 0.44, R * 0.50, R * 0.28),
+    ellipsePath(-R * 0.18, R * 0.42, R * 0.10, R * 0.07),
+    ellipsePath(R * 0.18, R * 0.42, R * 0.10, R * 0.07)
+  );
+}
+
+/** Icon 32: tê giác. */
+function buildRhinoPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.08, R * 0.52, R * 0.46),
+    polyPath([[-R * 0.20, -R * 0.32], [R * 0.20, -R * 0.32], [0, -R * 0.94]]),
+    polyPath([[-R * 0.44, -R * 0.26], [-R * 0.46, -R * 0.80], [-R * 0.14, -R * 0.44]]),
+    polyPath([[R * 0.44, -R * 0.26], [R * 0.46, -R * 0.80], [R * 0.14, -R * 0.44]]),
+    ellipsePath(0, R * 0.40, R * 0.34, R * 0.20)
+  );
+}
+
+/** Icon 33: gấu trúc. */
+function buildPandaPath(R) {
+  return joinPaths(
+    ellipsePath(0, 0, R * 0.60, R * 0.54),
+    ellipsePath(-R * 0.48, -R * 0.42, R * 0.24, R * 0.24),
+    ellipsePath(R * 0.48, -R * 0.42, R * 0.24, R * 0.24),
+    ellipsePath(-R * 0.24, -R * 0.02, R * 0.17, R * 0.23),
+    ellipsePath(R * 0.24, -R * 0.02, R * 0.17, R * 0.23),
+    ellipsePath(0, R * 0.34, R * 0.28, R * 0.20)
+  );
+}
+
+/** Icon 34: gấu túi koala. */
+function buildKoalaPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.06, R * 0.52, R * 0.50),
+    ellipsePath(-R * 0.52, -R * 0.30, R * 0.34, R * 0.36),
+    ellipsePath(R * 0.52, -R * 0.30, R * 0.34, R * 0.36),
+    ellipsePath(0, R * 0.18, R * 0.24, R * 0.34),
+    ellipsePath(0, R * 0.42, R * 0.16, R * 0.10)
+  );
+}
+
+/** Icon 35: chuột túi kangaroo. */
+function buildKangarooPath(R) {
+  return joinPaths(
+    ellipsePath(0, -R * 0.10, R * 0.42, R * 0.40),
+    ellipsePath(-R * 0.30, -R * 0.52, R * 0.16, R * 0.36),
+    ellipsePath(R * 0.30, -R * 0.52, R * 0.16, R * 0.36),
+    ellipsePath(0, R * 0.22, R * 0.30, R * 0.20),
+    ellipsePath(0, R * 0.62, R * 0.42, R * 0.26),
+    polyPath([[-R * 0.34, R * 0.48], [-R * 0.84, R * 0.70], [-R * 0.66, R * 0.40], [-R * 0.34, R * 0.34]]),
+    ellipsePath(-R * 0.24, R * 0.84, R * 0.16, R * 0.10),
+    ellipsePath(R * 0.24, R * 0.84, R * 0.16, R * 0.10)
+  );
+}
+
+/** Icon 36: nhím. */
+function buildHedgehogPath(R) {
+  return joinPaths(
+    starPolyPath(0, -R * 0.02, R * 0.86, R * 0.58, 16),
+    ellipsePath(0, R * 0.28, R * 0.46, R * 0.38),
+    ellipsePath(0, R * 0.44, R * 0.30, R * 0.20),
+    ellipsePath(0, R * 0.54, R * 0.12, R * 0.09)
+  );
+}
+
+/** Icon 37: dơi. */
+function buildBatPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.08, R * 0.22, R * 0.36),
+    polyPath([[-R * 0.10, -R * 0.10], [-R * 0.78, -R * 0.42], [-R * 0.88, 0], [-R * 0.60, R * 0.08], [-R * 0.72, R * 0.40], [-R * 0.34, R * 0.26], [-R * 0.08, R * 0.38]]),
+    polyPath([[R * 0.10, -R * 0.10], [R * 0.78, -R * 0.42], [R * 0.88, 0], [R * 0.60, R * 0.08], [R * 0.72, R * 0.40], [R * 0.34, R * 0.26], [R * 0.08, R * 0.38]]),
+    polyPath([[-R * 0.20, -R * 0.24], [-R * 0.26, -R * 0.62], [-R * 0.06, -R * 0.38]]),
+    polyPath([[R * 0.20, -R * 0.24], [R * 0.26, -R * 0.62], [R * 0.06, -R * 0.38]])
+  );
+}
+
+/** Icon 38: cú mèo. */
+function buildOwlPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.12, R * 0.50, R * 0.54),
+    ellipsePath(-R * 0.22, -R * 0.14, R * 0.20, R * 0.20),
+    ellipsePath(R * 0.22, -R * 0.14, R * 0.20, R * 0.20),
+    polyPath([[-R * 0.42, -R * 0.32], [-R * 0.48, -R * 0.80], [-R * 0.18, -R * 0.48]]),
+    polyPath([[R * 0.42, -R * 0.32], [R * 0.48, -R * 0.80], [R * 0.18, -R * 0.48]]),
+    polyPath([[-R * 0.10, R * 0.04], [R * 0.10, R * 0.04], [0, R * 0.28]]),
+    ellipsePath(-R * 0.50, R * 0.26, R * 0.16, R * 0.32),
+    ellipsePath(R * 0.50, R * 0.26, R * 0.16, R * 0.32)
+  );
+}
+
+/** Icon 39: vẹt. */
+function buildParrotPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.04, R * 0.44, R * 0.52),
+    polyPath([[R * 0.28, -R * 0.08], [R * 0.82, R * 0.06], [R * 0.38, R * 0.26]]),
+    polyPath([[-R * 0.22, -R * 0.38], [-R * 0.30, -R * 0.82], [-R * 0.06, -R * 0.58], [R * 0.04, -R * 0.88], [R * 0.16, -R * 0.56], [R * 0.30, -R * 0.72], [R * 0.24, -R * 0.34]]),
+    ellipsePath(-R * 0.22, R * 0.24, R * 0.26, R * 0.32),
+    polyPath([[R * 0.08, R * 0.48], [R * 0.32, R * 0.48], [R * 0.44, R * 0.90], [R * 0.14, R * 0.82]])
+  );
+}
+
+/** Icon 40: gà trống. */
+function buildRoosterPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.16, R * 0.44, R * 0.48),
+    starPolyPath(0, -R * 0.50, R * 0.30, R * 0.18, 5),
+    polyPath([[R * 0.28, R * 0.02], [R * 0.82, R * 0.14], [R * 0.32, R * 0.30]]),
+    ellipsePath(R * 0.14, R * 0.44, R * 0.16, R * 0.16),
+    polyPath([[-R * 0.32, R * 0.18], [-R * 0.86, -R * 0.26], [-R * 0.70, R * 0.14], [-R * 0.86, R * 0.48], [-R * 0.34, R * 0.42]])
+  );
+}
+
+/** Icon 41: thiên nga. */
+function buildSwanPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.30, R * 0.54, R * 0.32),
+    polyPath([[-R * 0.38, R * 0.08], [-R * 0.50, -R * 0.30], [-R * 0.42, -R * 0.66], [-R * 0.16, -R * 0.80], [-R * 0.06, -R * 0.64], [-R * 0.24, -R * 0.42], [-R * 0.10, -R * 0.12], [-R * 0.04, R * 0.14]]),
+    ellipsePath(-R * 0.22, -R * 0.68, R * 0.22, R * 0.20),
+    polyPath([[-R * 0.40, -R * 0.70], [-R * 0.82, -R * 0.60], [-R * 0.44, -R * 0.50]]),
+    ellipsePath(R * 0.10, R * 0.26, R * 0.32, R * 0.22)
+  );
+}
+
+/** Icon 42: cá heo. */
+function buildDolphinPath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.04, R * 0.62, R * 0.32),
+    polyPath([[R * 0.48, R * 0.02], [R * 0.92, R * 0.16], [R * 0.46, R * 0.24]]),
+    polyPath([[-R * 0.08, -R * 0.26], [R * 0.08, -R * 0.78], [R * 0.24, -R * 0.24]]),
+    polyPath([[-R * 0.54, 0], [-R * 0.90, -R * 0.34], [-R * 0.82, -R * 0.02], [-R * 0.92, R * 0.36], [-R * 0.52, R * 0.16]]),
+    ellipsePath(R * 0.06, R * 0.28, R * 0.22, R * 0.12)
+  );
+}
+
+/** Icon 43: cá voi. */
+function buildWhalePath(R) {
+  return joinPaths(
+    ellipsePath(0, R * 0.08, R * 0.66, R * 0.40),
+    polyPath([[-R * 0.56, R * 0.06], [-R * 0.90, -R * 0.32], [-R * 0.82, R * 0.02], [-R * 0.90, R * 0.38], [-R * 0.56, R * 0.18]]),
+    polyPath([[-R * 0.12, -R * 0.30], [-R * 0.30, -R * 0.80], [-R * 0.04, -R * 0.46]]),
+    polyPath([[R * 0.12, -R * 0.30], [R * 0.30, -R * 0.80], [R * 0.04, -R * 0.46]]),
+    polyPath([[-R * 0.06, -R * 0.34], [0, -R * 0.84], [R * 0.06, -R * 0.34]]),
+    ellipsePath(R * 0.16, R * 0.36, R * 0.24, R * 0.12)
+  );
+}
+
+/** Các kiểu icon động vật ghép khối — dùng chung 1 path SVG, đổi mỗi 3 giây. */
 export const FIXATION_TARGET_ICONS = [
-  { id: 'star', build: buildStarPath },
-  { id: 'heart', build: buildHeartPath },
-  { id: 'flower', build: buildFlowerPath },
   { id: 'butterfly', build: buildButterflyPath },
   { id: 'cat', build: buildCatPath },
   { id: 'dog', build: buildDogPath },
@@ -381,22 +580,37 @@ export const FIXATION_TARGET_ICONS = [
   { id: 'turtle', build: buildTurtlePath },
   { id: 'elephant', build: buildElephantPath },
   { id: 'monkey', build: buildMonkeyPath },
-  { id: 'balloon', build: buildBalloonPath },
-  { id: 'gift', build: buildGiftPath },
-  { id: 'lollipop', build: buildLollipopPath },
-  { id: 'icecream', build: buildIceCreamPath },
-  { id: 'cupcake', build: buildCupcakePath },
-  { id: 'candy', build: buildCandyPath },
+  { id: 'cow', build: buildCowPath },
+  { id: 'horse', build: buildHorsePath },
+  { id: 'sheep', build: buildSheepPath },
+  { id: 'goat', build: buildGoatPath },
+  { id: 'mouse', build: buildMousePath },
+  { id: 'squirrel', build: buildSquirrelPath },
+  { id: 'fox', build: buildFoxPath },
+  { id: 'wolf', build: buildWolfPath },
+  { id: 'deer', build: buildDeerPath },
+  { id: 'giraffe', build: buildGiraffePath },
+  { id: 'zebra', build: buildZebraPath },
+  { id: 'camel', build: buildCamelPath },
+  { id: 'hippo', build: buildHippoPath },
+  { id: 'rhino', build: buildRhinoPath },
+  { id: 'panda', build: buildPandaPath },
+  { id: 'koala', build: buildKoalaPath },
+  { id: 'kangaroo', build: buildKangarooPath },
+  { id: 'hedgehog', build: buildHedgehogPath },
+  { id: 'bat', build: buildBatPath },
+  { id: 'owl', build: buildOwlPath },
+  { id: 'parrot', build: buildParrotPath },
+  { id: 'rooster', build: buildRoosterPath },
+  { id: 'swan', build: buildSwanPath },
+  { id: 'dolphin', build: buildDolphinPath },
+  { id: 'whale', build: buildWhalePath },
 ];
 
-/** Animation rotation speed (degrees per frame) */
-const ROTATION_SPEED = 0.5;
-
-/** Animation scale pulse amplitude */
-const PULSE_AMPLITUDE = 0.08;
-
-/** Animation pulse speed (cycles per second) */
-const PULSE_SPEED = 0.8;
+/** Xoay nửa vòng 9 giờ → 3 giờ trong 3 giây cho mỗi hình. */
+const ROTATION_START_DEG = -180;
+const ROTATION_SWEEP_DEG = 180;
+const ROTATION_PERIOD_MS = FIXATION_AUTO_INTERVAL_MS;
 
 /** Available colors for random selection */
 const TARGET_COLORS = ['#FF0000', '#FFFF00', '#0000FF']; // Red, Yellow, Blue
@@ -439,8 +653,8 @@ const dynamicFixation = {
   _svgNS: 'http://www.w3.org/2000/svg',
 
   // ===== Animation State =====
-  _rotation: 0,
-  _scale: 1.0,
+  _rotation: -180,
+  _iconPhaseStart: 0,
   _animFrameId: null,
   _canvasWidth: 0,
   _canvasHeight: 0,
@@ -488,6 +702,8 @@ const dynamicFixation = {
       this._csmGrades = { central: true, steady: true, maintained: true };
       this._iconIndex = 0;
       this._colorIndex = 0;
+      this._rotation = ROTATION_START_DEG;
+      this._iconPhaseStart = 0;
       this._calculateTargetSize();
       this._initAudioContext();
       this._bindSessionWatcher();
@@ -563,7 +779,7 @@ const dynamicFixation = {
         <div class="dfx-guide__body">
           <p><strong>Hướng dẫn:</strong></p>
           <ul class="dfx-guide__list">
-            <li>Vật tiêu đổi icon ngẫu nhiên (con vật, món quà) và phát tiếng bíp mỗi 1,5 giây; nút <strong>Tắt tiếng (T)</strong> ở góc dưới phải.</li>
+            <li>Vật tiêu 5×5 cm, đổi icon động vật ngẫu nhiên và phát tiếng bíp mỗi 3 giây; icon xoay nửa vòng 9→3 giờ trong 3 giây; nút <strong>Tắt tiếng (T)</strong> ở góc dưới phải.</li>
             <li>Nhấn <strong>Space</strong> hoặc <strong>chạm/click</strong> để đổi icon/màu và phát âm thanh.</li>
             <li>Nhấn <strong>Enter</strong>, <strong>chuột phải</strong> hoặc nút <strong>Kết thúc</strong> ở góc dưới phải để chấm điểm.</li>
             <li>Chấm <strong>C</strong>entral · <strong>S</strong>teady · <strong>M</strong>aintained theo quan sát định thị.</li>
@@ -692,6 +908,7 @@ const dynamicFixation = {
     this._boundClick = (e) => {
       e.preventDefault();
       this._changeTarget();
+      this._restartAutoCycle();
     };
 
     // Right-click: contextmenu = go to grading (with preventDefault)
@@ -725,6 +942,7 @@ const dynamicFixation = {
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
       this._changeTarget();
+      this._restartAutoCycle();
     } else if (e.code === 'Enter') {
       e.preventDefault();
       this._startPhase3();
@@ -1172,7 +1390,7 @@ const dynamicFixation = {
       if (ccPxPerMmStr) {
         const ccPxPerMm = parseFloat(ccPxPerMmStr);
         if (!isNaN(ccPxPerMm) && ccPxPerMm > 0) {
-          // 2,5 cm (25 mm) × ccPxPerMm — user duyệt 18/12/2026 (cũ 1,5 cm)
+          // 5 cm (50 mm) × ccPxPerMm — user duyệt 20/12/2026
           this._targetSizePx = getFixationTargetPx(ccPxPerMm);
           return;
         }
@@ -1207,7 +1425,7 @@ const dynamicFixation = {
 
     // Create SVG group for transformations
     const g = document.createElementNS(this._svgNS, 'g');
-    g.setAttribute('transform', `translate(${centerX}, ${centerY})`);
+    g.setAttribute('transform', `translate(${centerX}, ${centerY}) rotate(${ROTATION_START_DEG})`);
 
     // Create path element — d được đổi theo kiểu icon
     this._star = document.createElementNS(this._svgNS, 'path');
@@ -1232,6 +1450,9 @@ const dynamicFixation = {
     const icon = FIXATION_TARGET_ICONS[this._iconIndex % FIXATION_TARGET_ICONS.length];
     this._star.setAttribute('d', icon.build(this._targetSizePx / 2));
     this._star.setAttribute('data-icon', icon.id);
+    // Mỗi hình bắt đầu lại vòng xoay nửa vòng 9 giờ → 3 giờ trong 3 giây.
+    this._rotation = ROTATION_START_DEG;
+    this._iconPhaseStart = nowMs();
   },
 
   /**
@@ -1264,7 +1485,17 @@ const dynamicFixation = {
   },
 
   /**
-   * Chạy vòng tự đổi icon + màu + bíp mỗi 1,5 giây (chỉ Phase 2).
+   * Đổi vật tiêu thủ công → tính lại đủ 3 giây cho hình mới.
+   * @private
+   */
+  _restartAutoCycle() {
+    if (typeof window === 'undefined') return;
+    if (this._currentPhase !== 2 || !this._svg || this._svg.isConnected === false) return;
+    this._startAutoCycle();
+  },
+
+  /**
+   * Chạy vòng tự đổi icon + màu + bíp mỗi 3 giây (chỉ Phase 2).
    * @private
    */
   _startAutoCycle() {
@@ -1372,6 +1603,9 @@ const dynamicFixation = {
     if (FIXATION_TARGET_ICONS.length > 1) {
       this._iconIndex = this._pickRandomIconIndex();
       this._applyTargetIcon();
+    } else {
+      this._rotation = ROTATION_START_DEG;
+      this._iconPhaseStart = nowMs();
     }
     this._changeColor();
     try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
@@ -1404,30 +1638,31 @@ const dynamicFixation = {
     if (this._starGroup) {
       const centerX = this._canvasWidth / 2;
       const centerY = this._canvasHeight / 2;
-      this._starGroup.setAttribute('transform', `translate(${centerX}, ${centerY})`);
+      this._starGroup.setAttribute(
+        'transform',
+        `translate(${centerX}, ${centerY}) rotate(${this._rotation})`
+      );
     }
   },
 
   /**
-   * Start animation loop.
+   * Start animation loop: mỗi hình xoay nửa vòng từ 9 giờ (-180°) đến
+   * 3 giờ (0°) trong 3 giây, giữ nguyên kích thước 5×5 cm (không pulse).
    * @private
    */
   _startAnimation() {
     const animate = () => {
-      this._rotation += ROTATION_SPEED;
-      if (this._rotation >= 360) {
-        this._rotation -= 360;
-      }
-
-      // Pulse scale using sine wave
-      const time = performance.now() / 1000;
-      this._scale = 1.0 + PULSE_AMPLITUDE * Math.sin(2 * Math.PI * PULSE_SPEED * time);
+      const now = nowMs();
+      if (!this._iconPhaseStart) this._iconPhaseStart = now;
+      const elapsed = Math.min(Math.max(0, now - this._iconPhaseStart), ROTATION_PERIOD_MS);
+      const progress = elapsed / ROTATION_PERIOD_MS;
+      this._rotation = ROTATION_START_DEG + ROTATION_SWEEP_DEG * progress;
 
       // Apply transformation
       if (this._starGroup) {
         this._starGroup.setAttribute(
           'transform',
-          `translate(${this._canvasWidth / 2}, ${this._canvasHeight / 2}) rotate(${this._rotation}) scale(${this._scale})`
+          `translate(${this._canvasWidth / 2}, ${this._canvasHeight / 2}) rotate(${this._rotation})`
         );
       }
 
@@ -1490,6 +1725,8 @@ const dynamicFixation = {
 
     // Reset state
     this._currentPhase = 1;
+    this._rotation = ROTATION_START_DEG;
+    this._iconPhaseStart = 0;
     this._saved = false;
     this._payload = null;
     this._csmGrades = {

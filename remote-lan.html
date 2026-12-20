@@ -19,18 +19,22 @@
       <button type="button" id="remote-close" class="status-close" data-test="remote-close" aria-label="Ngắt kết nối">Ngắt</button>
     </header>
 
+    <div class="picker-bar">
+      <button type="button" id="remote-picker-btn" class="picker-btn" data-test="remote-picker-btn" aria-label="Chọn bài test">📋 Đổi bài ▾</button>
+    </div>
+
     <!-- Cảnh báo -->
     <div id="remote-warning-exam" class="banner banner-warning" data-test="remote-warning-exam" hidden>
       Chưa mở phiên khám — kết quả chưa được lưu.
     </div>
     <div id="remote-warning-host" class="banner banner-warning" data-test="remote-warning-host" hidden>
-      Màn chính mất tín hiệu — đang chờ kết nối lại.
+      Màn chính đang ngoại tuyến — đang chờ kết nối lại…
     </div>
     <div id="remote-stop-banner" class="banner banner-danger etdrs-only" data-test="remote-stop-banner" hidden>
       Đã đạt ngưỡng dừng (sai ≥ 2 chữ) — hãy lưu kết quả.
     </div>
     <div id="remote-unsupported-banner" class="banner banner-info" data-test="remote-unsupported-banner" hidden>
-      Đang ở sảnh Huấn luyện / bài này chưa hỗ trợ Remote.
+      Bài này chưa hỗ trợ Remote.
     </div>
 
     <main class="remote-main">
@@ -75,8 +79,11 @@
           <div class="m1-metric"><span>Kiểu hiển thị</span><strong id="va-layout" data-test="va-layout">—</strong></div>
           <div class="m1-metric"><span>Dòng / LogMAR</span><strong><span id="va-row" data-test="va-row">—</span> · <span id="va-logmar" data-test="va-logmar">—</span></strong></div>
         </div>
-        <button type="button" id="remote-optotype" class="opt-cycle-btn" data-test="remote-optotype" aria-label="Đổi bộ ký tự">Đổi bảng</button>
-        <p class="mirror-hint">Chạm “Đổi bảng” để chuyển vòng bộ ký tự (cùng thứ tự phím O trên màn chính).</p>
+        <div class="va-actions">
+          <button type="button" id="remote-optotype" class="opt-cycle-btn" data-test="remote-optotype" aria-label="Đổi bộ ký tự">Đổi bảng</button>
+          <button type="button" id="remote-layout" class="opt-cycle-btn opt-cycle-btn-secondary" data-test="remote-layout" aria-label="Đổi kiểu hiển thị">Đổi kiểu hiển thị</button>
+        </div>
+        <p class="mirror-hint">Chạm “Đổi bảng” để chuyển vòng bộ ký tự; “Đổi kiểu” để chuyển Hàng/Đơn.</p>
       </section>
 
       <!-- Bảng giám sát M1 (v2.1.1) — chỉ số liệu + 3 nút, KHÔNG kéo paddle -->
@@ -121,6 +128,9 @@
         </div>
         <p class="mirror-hint">Chỉ giám sát &amp; điều khiển — thanh hứng vẫn dùng chuột/bàn phím trên màn chính.</p>
       </section>
+
+      <!-- Generic View Engine: 23 bài còn lại + fallback mọi bài (không bao giờ trắng) -->
+      <section id="generic-view" class="mirror-card generic-view generic-only" data-test="generic-view" aria-label="Điều khiển bài test"></section>
 
       <!-- Chấm nhanh 0..5 -->
       <section class="quick-wrap etdrs-only" aria-label="Chấm nhanh số chữ đúng">
@@ -176,6 +186,34 @@
       <button type="button" id="remote-save" class="save-btn etdrs-only" data-test="remote-save" disabled>💾 Lưu kết quả</button>
       <p class="save-note etdrs-only">Lưu 100% trên màn chính (EMR + Firestore).</p>
     </main>
+
+    <!-- Bottom Sheet chọn 27 bài test (6 nhóm + Tất cả) -->
+    <div id="remote-picker-overlay" class="picker-overlay" data-test="remote-picker-overlay" hidden>
+      <div id="remote-picker-sheet" class="picker-sheet" role="dialog" aria-modal="true" aria-label="Chọn bài test" data-test="remote-picker-sheet">
+        <div class="picker-head">
+          <strong>Chọn bài test</strong>
+          <button type="button" id="remote-picker-close" class="picker-close" data-test="remote-picker-close" aria-label="Đóng">×</button>
+        </div>
+        <div id="remote-picker-tabs" class="picker-tabs" data-test="remote-picker-tabs" role="tablist"></div>
+        <div id="remote-picker-list" class="picker-list" data-test="remote-picker-list"></div>
+      </div>
+    </div>
+
+    <!-- Xác nhận cảnh báo an toàn OKN (động kinh nhạy sáng) -->
+    <div id="okn-confirm-overlay" class="okn-confirm-overlay" data-test="okn-confirm-overlay" hidden>
+      <div class="okn-confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="okn-confirm-title">
+        <strong id="okn-confirm-title">Cảnh báo an toàn — OKN</strong>
+        <p>Kích thích thị giác động (OKN) có thể gây co giật ở người có tiền sử động kinh nhạy sáng. Chỉ bắt đầu sau khi bác sĩ đã kiểm tra chống chỉ định và xác nhận an toàn.</p>
+        <label class="okn-confirm-check">
+          <input type="checkbox" id="okn-confirm-check" data-test="okn-confirm-check">
+          <span>Tôi xác nhận đã kiểm tra cảnh báo động kinh nhạy sáng.</span>
+        </label>
+        <div class="okn-confirm-actions">
+          <button type="button" id="okn-confirm-cancel" class="generic-btn" data-test="okn-confirm-cancel">Hủy</button>
+          <button type="button" id="okn-confirm-start" class="generic-btn tone-danger" data-test="okn-confirm-start" disabled>Bắt đầu OKN</button>
+        </div>
+      </div>
+    </div>
 
     <div id="remote-lock" class="lock-overlay" hidden>
       <div class="lock-card">

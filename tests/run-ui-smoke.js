@@ -2340,20 +2340,26 @@ function readSwExpectations() {
     await waitForUi(page, 'Dynamic fixation: phase 2 (sao + nút Kết thúc)',
       () => !!document.querySelector('[data-test="dfx-finish-btn"]') &&
         !!document.querySelector('.dfx-stage-svg'), null, 5000);
-    const dfxPhase2 = await page.evaluate(() => {
+    const dfxPhase2 = await page.evaluate(async () => {
       const mod = window.__getTestModule('dynamic-fixation');
+      // Spec user đổi 20/12/2026: 5×5 cm (50×pxPerMm), 40 icon, đổi mỗi 3s.
+      const dfx = await import('/modules/dynamic_fixation.js');
       const btn = document.querySelector('[data-test="dfx-finish-btn"]');
       const r = btn ? btn.getBoundingClientRect() : null;
       const mute = document.querySelector('[data-test="dfx-mute-btn"]');
       const mr = mute ? mute.getBoundingClientRect() : null;
       const pxPerMm = parseFloat(localStorage.getItem('vision-therapy-cc-pxpermm'));
       const path = document.querySelector('#display-board svg path');
+      const iconId = path ? path.getAttribute('data-icon') : '';
       return {
         bg: getComputedStyle(document.getElementById('display-board')).backgroundColor,
         star: !!path,
-        iconId: path ? path.getAttribute('data-icon') : '',
+        iconId,
+        validIcon: dfx.FIXATION_TARGET_ICONS.some((ic) => ic.id === iconId),
+        iconCount: dfx.FIXATION_TARGET_ICONS.length,
+        intervalMs: dfx.FIXATION_AUTO_INTERVAL_MS,
         target: mod._targetSizePx,
-        expectedTarget: Math.round(25 * pxPerMm),
+        expectedTarget: Math.round(50 * pxPerMm),
         finishW: r ? r.width : 0,
         finishH: r ? r.height : 0,
         mute: !!mute,
@@ -2362,15 +2368,17 @@ function readSwExpectations() {
         autoTimer: mod._autoTimerId !== null,
       };
     });
-    check('Dynamic fixation: giữ nền #000000 + cỡ vật tiêu 2,5cm=25×ccPxPerMm, có nút Kết thúc cảm ứng ≥44px',
+    check('Dynamic fixation: giữ nền #000000 + cỡ vật tiêu 5cm=50×ccPxPerMm, có nút Kết thúc cảm ứng ≥44px',
       dfxPhase2.bg === 'rgb(0, 0, 0)' && dfxPhase2.star &&
       dfxPhase2.target === dfxPhase2.expectedTarget &&
       dfxPhase2.finishW >= 44 && dfxPhase2.finishH >= 44,
       `bg=${dfxPhase2.bg}, star=${dfxPhase2.star}, target=${dfxPhase2.target}px (expected ${dfxPhase2.expectedTarget}px), finish=${Math.round(dfxPhase2.finishW)}×${Math.round(dfxPhase2.finishH)}`);
-    check('Dynamic fixation: icon trẻ em + tự đổi mỗi 1,5s + nút tắt tiếng ≥44px',
-      dfxPhase2.iconId === 'star' && dfxPhase2.autoTimer &&
-      dfxPhase2.mute && dfxPhase2.muteW >= 44 && dfxPhase2.muteH >= 44,
-      `icon=${dfxPhase2.iconId}, timer=${dfxPhase2.autoTimer}, mute=${dfxPhase2.mute} ${Math.round(dfxPhase2.muteW)}×${Math.round(dfxPhase2.muteH)}`);
+    check('Dynamic fixation: 40 icon động vật + tự đổi mỗi 3s + nút tắt tiếng ≥44px',
+      dfxPhase2.validIcon && dfxPhase2.iconCount === 40 && dfxPhase2.intervalMs === 3000 &&
+      dfxPhase2.autoTimer && dfxPhase2.mute &&
+      dfxPhase2.muteW >= 44 && dfxPhase2.muteH >= 44,
+      `icon=${dfxPhase2.iconId} valid=${dfxPhase2.validIcon}/${dfxPhase2.iconCount}, interval=${dfxPhase2.intervalMs}ms, ` +
+      `timer=${dfxPhase2.autoTimer}, mute=${dfxPhase2.mute} ${Math.round(dfxPhase2.muteW)}×${Math.round(dfxPhase2.muteH)}`);
     const dfxMute = await page.evaluate(() => {
       const mod = window.__getTestModule('dynamic-fixation');
       const mute = document.querySelector('[data-test="dfx-mute-btn"]');
@@ -10811,14 +10819,66 @@ function readSwExpectations() {
         renderer: !!mod._renderer,
         disabled: mod._renderer?.disabled === true,
         touchMin: Math.min(...touch),
+        hudHidden: hud ? hud.hidden === true : false,
+        hudToggle: !!document.getElementById('oknx-live-hud-toggle'),
+        hudTogglePressed: document.getElementById('oknx-live-hud-toggle')?.getAttribute('aria-pressed') ?? '',
         hudAvoidMenu: !menuR || hudR.left >= menuR.right - 1 || hudR.top >= menuR.bottom - 1,
       };
     });
-    check('Wave 4.3 okn 390×844: bắt đầu OKN, nút chạm Pause/Đổi hướng/cpd ≥44px, HUD không đè nút menu',
+    check('Wave 4.3 okn 390×844: bắt đầu OKN, HUD thông số mặc định ẩn + có nút KTV nhỏ, nút chạm ≥44px',
       oknStart.stageVisible && oknStart.renderer && !oknStart.disabled &&
-      oknStart.touchMin >= 44 && oknStart.hudAvoidMenu,
+      oknStart.touchMin >= 44 && oknStart.hudHidden &&
+      oknStart.hudToggle && oknStart.hudTogglePressed === 'false',
       `stage=${oknStart.stageVisible}, renderer=${oknStart.renderer}, disabled=${oknStart.disabled}, ` +
-      `touch=${oknStart.touchMin.toFixed(0)}px, hudAvoid=${oknStart.hudAvoidMenu}`);
+      `touch=${oknStart.touchMin.toFixed(0)}px, hudHidden=${oknStart.hudHidden}, ` +
+      `hudToggle=${oknStart.hudToggle}/${oknStart.hudTogglePressed}`);
+
+    await page.keyboard.press('h');
+    await page.waitForTimeout(150);
+    const oknHudByKey = await page.evaluate(() => {
+      const hud = document.getElementById('okn-hud');
+      const btn = document.getElementById('oknx-live-hud-toggle');
+      const menu = document.getElementById('menu-toggle-btn');
+      const r = hud.getBoundingClientRect();
+      const mr = menu ? menu.getBoundingClientRect() : null;
+      return {
+        visible: hud.hidden === false,
+        pressed: btn?.getAttribute('aria-pressed') ?? '',
+        text: hud.textContent || '',
+        avoidMenu: !mr || r.left >= mr.right - 1 || r.top >= mr.bottom - 1,
+      };
+    });
+    check('Wave 4.3 okn: phím H hiện bảng thông số (f_s/f_t) + đồng bộ aria-pressed, không đè menu',
+      oknHudByKey.visible && oknHudByKey.pressed === 'true' &&
+      /f_s:/.test(oknHudByKey.text) && /f_t:/.test(oknHudByKey.text) && oknHudByKey.avoidMenu,
+      `visible=${oknHudByKey.visible}, pressed=${oknHudByKey.pressed}, avoidMenu=${oknHudByKey.avoidMenu}, ` +
+      `text="${oknHudByKey.text.replace(/\s+/g, ' ').trim().slice(0, 120)}"`);
+
+    await page.keyboard.press('h');
+    await page.waitForTimeout(150);
+    const oknHudBtn = await page.evaluate(() => {
+      const hud = document.getElementById('okn-hud');
+      const btn = document.getElementById('oknx-live-hud-toggle');
+      const hiddenAfterKey = hud.hidden;
+      btn?.click();
+      const afterBtn = { hidden: hud.hidden, pressed: btn?.getAttribute('aria-pressed') ?? '' };
+      btn?.click();
+      const r = btn ? btn.getBoundingClientRect() : null;
+      return {
+        hiddenAfterKey,
+        afterBtn,
+        hiddenAfterSecond: hud.hidden,
+        pressedAfterSecond: btn?.getAttribute('aria-pressed') ?? '',
+        btnHeight: r ? r.height : 0,
+      };
+    });
+    check('Wave 4.3 okn: phím H ẩn lại; nút kỹ thuật viên nhỏ bật/tắt HUD đúng + aria-pressed',
+      oknHudBtn.hiddenAfterKey && oknHudBtn.afterBtn.hidden === false &&
+      oknHudBtn.afterBtn.pressed === 'true' && oknHudBtn.hiddenAfterSecond &&
+      oknHudBtn.pressedAfterSecond === 'false' &&
+      oknHudBtn.btnHeight > 0 && oknHudBtn.btnHeight < 44,
+      `hiddenAfterKey=${oknHudBtn.hiddenAfterKey}, afterBtn=${JSON.stringify(oknHudBtn.afterBtn)}, ` +
+      `hiddenAfterSecond=${oknHudBtn.hiddenAfterSecond}, pressed=${oknHudBtn.pressedAfterSecond}, btnH=${oknHudBtn.btnHeight.toFixed(0)}`);
 
     const oknTouch = await page.evaluate(() => {
       const r = window.__getTestModule('neuro-okn')._renderer;
