@@ -475,49 +475,90 @@ const accommodationAdapter = {
 // ================================================================
 //  5) jcc-simulation
 // ================================================================
+function jccMirrorEnabled() {
+  const dm = (typeof window !== 'undefined')
+    ? (window.__displayManager || window.displayManager || null)
+    : null;
+  return !!(dm && typeof dm.isMirrorEnabled === 'function' && dm.isMirrorEnabled());
+}
+
+function jccModeLabel(mod) {
+  return mod && mod._mode === 'sim' ? 'Mô phỏng đào tạo' : 'Mục tiêu JCC thật';
+}
+
 const jccAdapter = {
   getMirrorState(mod) {
-    const r = mod._renderer;
-    if (!r) {
-      return {
-        view: 'generic', testId: mod.id, label: mod.label,
-        phase: 'Chưa sẵn sàng', summary: 'Mô phỏng JCC chưa khởi tạo.',
-        metrics: [], save: saveInfo(true, false, mod._saved, 'Lưu kết quả'),
-      };
-    }
     const eye = mod._selectedEye === 'OS' ? 'OS' : 'OD';
-    const option = r.isOption2 ? '2' : '1';
+    const isSim = mod._mode === 'sim';
+    const targetInfo = typeof mod._getTarget === 'function'
+      ? mod._getTarget()
+      : { id: mod._targetType || 'dots', label: mod._targetType || 'dots', fullLabel: mod._targetType || 'dots' };
+    const levelInfo = typeof mod._getLevel === 'function'
+      ? mod._getLevel()
+      : { label: '20/40', logmar: 0.3 };
+    const axis = Number(mod._axis) || 90;
+    const cyl = Number.isFinite(Number(mod._cylPower)) ? Number(mod._cylPower) : -0.5;
+    const blur = Number.isFinite(Number(mod._blurPower)) ? Number(mod._blurPower) : 2.0;
+    const step = mod._step === 'power' ? '2. Công suất' : '1. Trục';
+    const seNote = typeof mod._seNote === 'function' ? mod._seNote() : '';
+    const mirrorOn = jccMirrorEnabled();
+    const metrics = [
+      metric('Chế độ', jccModeLabel(mod)),
+      metric('Mắt', eye),
+      metric('Mục tiêu', `${targetInfo.label || targetInfo.fullLabel || '—'} · ${levelInfo.label}`),
+      metric('Bước', isSim ? `Lật kính: Mặt ${mod._isOption2 ? 2 : 1}` : step),
+      metric('Trục', `${axis}°`),
+      metric('Trụ', `${Number(cyl).toFixed(2)} D`),
+      metric('Nhắc bù cầu SE', seNote || '—'),
+      metric('Gương', mirrorOn ? 'BẬT' : 'TẮT'),
+    ];
+    if (isSim) {
+      metrics.push(metric('Lựa chọn', mod._isOption2 ? '2' : '1'));
+      metrics.push(metric('Công suất mô phỏng', blur.toFixed(1)));
+    }
+    const actions = [
+      action('set_mode', isSim ? 'Mục tiêu thật' : 'Mô phỏng', { value: isSim ? 'real' : 'sim', tone: 'secondary' }),
+      action('set_target_dots', 'Chấm tròn', { active: targetInfo.id === 'dots', tone: 'secondary' }),
+      action('set_target_honeycomb', 'Tổ ong', { active: targetInfo.id === 'honeycomb', tone: 'secondary' }),
+      action('set_target_sloanO', 'Chữ O', { active: targetInfo.id === 'sloanO', tone: 'secondary' }),
+      action('set_logmar_045', '20/50', { active: Math.abs(levelInfo.logmar - 0.4) < 0.001, tone: 'secondary' }),
+      action('set_logmar_03', '20/40', { active: Math.abs(levelInfo.logmar - 0.3) < 0.001, tone: 'secondary' }),
+      action('set_logmar_02', '20/30', { active: Math.abs(levelInfo.logmar - 0.2) < 0.001, tone: 'secondary' }),
+      action('step_axis', 'Bước 1: Trục', { active: mod._step !== 'power', tone: 'secondary' }),
+      action('step_power', 'Bước 2: Công suất', { active: mod._step === 'power', tone: 'secondary' }),
+      action('axis_minus', '−5°', { tone: 'secondary' }),
+      action('axis_plus', '+5°', { tone: 'secondary' }),
+      action('cyl_minus', '−0.25 D', { tone: 'secondary' }),
+      action('cyl_plus', '+0.25 D', { tone: 'secondary' }),
+      action('toggle_mirror', mirrorOn ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT', { active: mirrorOn, tone: 'secondary' }),
+    ];
+    if (isSim) {
+      actions.push(action('flip', 'Lật kính (1/2)', { tone: 'primary', active: !!mod._isOption2 }));
+      actions.push(action('power_plus', '+0.5 Nhòe', { tone: 'secondary' }));
+      actions.push(action('power_minus', '−0.5 Nhòe', { tone: 'secondary' }));
+    }
     return {
       view: 'generic', testId: mod.id, label: mod.label,
-      phase: `Lựa chọn ${option}`,
-      summary: `Lựa chọn ${option} · Trục cơ sở ${r.baseAxis}° · Công suất ${Number(r.blurPower).toFixed(1)}`,
-      metrics: [
-        metric('Mắt', eye),
-        metric('Lựa chọn', option),
-        metric('Trục cơ sở', `${r.baseAxis}°`),
-        metric('Công suất mô phỏng', Number(r.blurPower).toFixed(1)),
-      ],
+      phase: isSim ? `Lựa chọn ${mod._isOption2 ? 2 : 1}` : (mod._step === 'power' ? 'Bước 2: Công suất' : 'Bước 1: Trục'),
+      summary: isSim
+        ? `Mô phỏng · Trục ${axis}° · Nhòe ${blur.toFixed(1)} · Mặt ${mod._isOption2 ? 2 : 1}`
+        : `${targetInfo.label || ''} · ${levelInfo.label} · Trục ${axis}° · Trụ ${Number(cyl).toFixed(2)} D`,
+      metrics,
       eyes: ['OD', 'OS'],
       eye,
       choices: [
-        { id: '1', label: 'Lựa chọn 1', active: !r.isOption2, action: 'set_option', value: '1' },
-        { id: '2', label: 'Lựa chọn 2', active: r.isOption2, action: 'set_option', value: '2' },
+        { id: 'real', label: 'Mục tiêu thật', active: !isSim, action: 'set_mode', value: 'real' },
+        { id: 'sim', label: 'Mô phỏng', active: isSim, action: 'set_mode', value: 'sim' },
       ],
-      actions: [
-        action('flip', 'Lật kính (1/2)', { tone: 'primary' }),
-        action('axis_plus', '+5° ↺', { tone: 'secondary' }),
-        action('axis_minus', '−5° ↻', { tone: 'secondary' }),
-        action('power_plus', '+0.5 D', { tone: 'secondary' }),
-        action('power_minus', '−0.5 D', { tone: 'secondary' }),
-      ],
+      actions,
       save: saveInfo(true, !mod._saved, mod._saved, 'Lưu kết quả'),
-      note: 'Lật kính đổi lựa chọn 1/2 · tinh chỉnh trục ±5° · công suất ±0.5.',
+      note: 'Mục tiêu thật: chọn chấm/tổ ong/chữ O, cỡ 20/50–20/30, bước trục → công suất; nhớ bù cầu SE khi đổi ±0.50 D trụ.',
     };
   },
   handleCommand(mod, cmd) {
     const type = cmd && cmd.type;
     const payload = (cmd && cmd.payload) || {};
-    const r = mod._renderer;
+    const okResult = (msg) => ok(msg);
     if (type === T.SET_EYE) {
       const eye = payload.eye === 'OS' ? 'OS' : (payload.eye === 'OD' ? 'OD' : null);
       if (!eye) return fail('Mắt không hợp lệ');
@@ -525,56 +566,90 @@ const jccAdapter = {
       mod._saved = false;
       mod._saveAttempted = false;
       if (!clickSelector(`.jcc-eye-btn[data-eye="${eye}"]`)) {
-        if (typeof mod._updateSessionUI === 'function') mod._updateSessionUI();
+        if (typeof mod._refreshView === 'function') mod._refreshView();
+        else if (typeof mod._updateSessionUI === 'function') mod._updateSessionUI();
       }
       return ok(`Đã đổi mắt ${eye}`);
     }
-    if (!r) return fail('JCC chưa sẵn sàng');
-    const afterChange = () => {
-      mod._saved = false;
-      mod._saveAttempted = false;
-      if (typeof r._notifyUserChange === 'function') r._notifyUserChange();
-      else if (typeof mod._updateSessionUI === 'function') mod._updateSessionUI();
-      if (typeof r.renderFrame === 'function') r.renderFrame();
-    };
     if (type === T.SHUFFLE) {
-      r.isOption2 = !r.isOption2;
-      afterChange();
-      return ok(`Lựa chọn ${r.isOption2 ? 2 : 1}`);
+      if (mod._mode === 'sim') {
+        if (typeof mod._toggleLens === 'function') mod._toggleLens();
+        else { mod._isOption2 = !mod._isOption2; mod._saved = false; mod._refreshView?.(); }
+        return ok(`Lựa chọn ${mod._isOption2 ? 2 : 1}`);
+      }
+      const order = ['dots', 'honeycomb', 'sloanO'];
+      const next = order[(order.indexOf(mod._targetType) + 1) % order.length];
+      mod._setTargetType?.(next);
+      return ok(`Mục tiêu ${mod._getTarget?.().label || next}`);
     }
     if (type === T.ACTION) {
       const name = actionName(payload);
-      if (name === 'flip') {
-        r.isOption2 = !r.isOption2;
-        afterChange();
-        return ok(`Lựa chọn ${r.isOption2 ? 2 : 1}`);
+      if (name === 'toggle_mirror') {
+        const dm = (typeof window !== 'undefined')
+          ? (window.__displayManager || window.displayManager || null)
+          : null;
+        if (!dm || typeof dm.toggleMirrorMode !== 'function') return fail('Mirror Mode chưa sẵn sàng');
+        const on = !!dm.toggleMirrorMode();
+        try { window.__remotePublishMirror?.(); } catch (e) { /* ignore */ }
+        return ok(on ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT');
       }
-      if (name === 'set_option') {
+      if (name === 'set_mode') {
+        const v = String(payloadValue(payload) || payload.value || '').toLowerCase();
+        if (v !== 'real' && v !== 'sim') return fail('Chế độ không hợp lệ');
+        mod._setMode?.(v);
+        return ok(v === 'sim' ? 'Chế độ Mô phỏng' : 'Chế độ Mục tiêu thật');
+      }
+      if (name === 'set_target' || name === 'target') {
         const v = String(payloadValue(payload));
-        if (v !== '1' && v !== '2') return fail('Lựa chọn không hợp lệ');
-        r.isOption2 = v === '2';
-        afterChange();
-        return ok(`Lựa chọn ${v}`);
+        if (!['dots', 'honeycomb', 'sloanO'].includes(v)) return fail('Mục tiêu không hợp lệ');
+        mod._setTargetType?.(v);
+        return ok(`Mục tiêu ${mod._getTarget?.().label || v}`);
       }
-      if (name === 'axis_plus') {
-        r.baseAxis = (r.baseAxis + 5) % 180;
-        afterChange();
-        return ok(`Trục ${r.baseAxis}°`);
+      if (name.startsWith('set_target_')) {
+        const v = name.replace('set_target_', '');
+        if (!['dots', 'honeycomb', 'sloanO'].includes(v)) return fail('Mục tiêu không hợp lệ');
+        mod._setTargetType?.(v);
+        return ok(`Mục tiêu ${mod._getTarget?.().label || v}`);
       }
-      if (name === 'axis_minus') {
-        r.baseAxis = (r.baseAxis - 5 + 180) % 180;
-        afterChange();
-        return ok(`Trục ${r.baseAxis}°`);
+      if (name === 'set_logmar' || name === 'size') {
+        const v = String(payloadValue(payload));
+        mod._setLogmar?.(v);
+        return ok(`Cỡ ${mod._getLevel?.().label || v}`);
       }
-      if (name === 'power_plus') {
-        r.blurPower = Math.min(10.0, r.blurPower + 0.5);
-        afterChange();
-        return ok(`Công suất ${r.blurPower.toFixed(1)}`);
+      if (name.startsWith('set_logmar_')) {
+        const raw = name.replace('set_logmar_', '');
+        const map = { '045': 0.4, '03': 0.3, '02': 0.2 };
+        const logmar = Object.prototype.hasOwnProperty.call(map, raw) ? map[raw] : Number(raw.replace('0', '0.'));
+        if (!Number.isFinite(logmar)) return fail('Cỡ thị tiêu không hợp lệ');
+        mod._setLogmar?.(logmar);
+        return ok(`Cỡ ${mod._getLevel?.().label || logmar}`);
       }
-      if (name === 'power_minus') {
-        r.blurPower = Math.max(0.0, r.blurPower - 0.5);
-        afterChange();
-        return ok(`Công suất ${r.blurPower.toFixed(1)}`);
+      if (name === 'set_step' || name === 'step_axis' || name === 'step_power') {
+        const v = name === 'set_step' ? String(payloadValue(payload)) : (name === 'step_power' ? 'power' : 'axis');
+        mod._setStep?.(v === 'power' ? 'power' : 'axis');
+        return ok(mod._step === 'power' ? 'Bước 2: Công suất' : 'Bước 1: Trục');
+      }
+      if (name === 'axis_plus' || name === 'axis_minus') {
+        const delta = (name === 'axis_plus' ? 1 : -1) * (payload.fine ? 1 : 5);
+        mod._nudgeAxis?.(delta);
+        return ok(`Trục ${mod._axis}°`);
+      }
+      if (name === 'cyl_plus' || name === 'cyl_minus') {
+        const delta = name === 'cyl_plus' ? 0.25 : -0.25;
+        mod._nudgeCyl?.(delta);
+        return ok(`Trụ ${Number(mod._cylPower).toFixed(2)} D`);
+      }
+      if (name === 'flip' || name === 'set_option') {
+        if (mod._mode !== 'sim') return fail('Lật kính 1/2 chỉ có ở chế độ Mô phỏng');
+        const want = name === 'set_option' ? String(payloadValue(payload)) : '';
+        if (want === '1' || want === '2') mod._setOption?.(want);
+        else mod._toggleLens?.();
+        return ok(`Lựa chọn ${mod._isOption2 ? 2 : 1}`);
+      }
+      if (name === 'power_plus' || name === 'power_minus') {
+        if (mod._mode !== 'sim') return fail('Chỉnh nhòe chỉ có ở chế độ Mô phỏng');
+        mod._nudgeBlur?.(name === 'power_plus' ? 0.5 : -0.5);
+        return ok(`Công suất nhòe ${Number(mod._blurPower).toFixed(1)}`);
       }
       return fail('Hành động không hỗ trợ');
     }
@@ -582,13 +657,14 @@ const jccAdapter = {
       const noSession = requireSaveSession();
       if (noSession) return noSession;
       if (mod._saved) return ok('Đã lưu');
-      mod._saveResult();
-      return mod._saved ? ok('Đã lưu kết quả JCC') : fail('Chưa lưu được kết quả');
+      mod._saveResult?.();
+      return mod._saved ? okResult('Đã lưu kết quả JCC') : fail('Chưa lưu được kết quả');
     }
     return fail('Lệnh không hỗ trợ');
   },
 };
 
+// ================================================================
 // ================================================================
 //  6) dynamic-vergence
 // ================================================================

@@ -27,7 +27,7 @@
             title: "2.3. Khúc xạ & Hai mắt (5)",
             items: [
                 ["astigmatism_dial.html", "Trục loạn thị"],
-                ["jcc_simulation.html", "JCC Simulation"],
+                ["jcc_simulation.html", "JCC · Khúc xạ loạn thị"],
                 ["accommodation_test.html", "Điều tiết (NPA & Flipper)"],
                 ["worth4dot.html", "Worth 4 Dot test"],
                 ["dynamic_vergence.html", "Hợp thị Động (BI/BO)"]

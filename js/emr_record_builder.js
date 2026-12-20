@@ -229,6 +229,7 @@
         'HRR Color Vision (Screening)': { test_id: 'retina-hrr', label: 'HRR' },
         'Amsler Grid (Macular Mapping)': { test_id: 'retina-amsler', label: 'Amsler' },
         'Astigmatism Dial (Rule of 30)': { test_id: 'astigmatism', label: 'Trục loạn thị' },
+        'JCC (Jackson Cross Cylinder)': { test_id: 'jcc-simulation', label: 'JCC' },
         'Worth 4 Dot': { test_id: 'binocular', label: 'Worth 4 Dot' },
         'Stereo Anaglyph': { test_id: 'binocular-stereo', label: 'Stereo Anaglyph' },
         'Accommodation & Flipper ±2.00D': { test_id: 'accommodation', label: 'Điều tiết' },

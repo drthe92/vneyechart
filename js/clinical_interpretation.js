@@ -490,6 +490,27 @@
             return 'Chưa đủ dữ liệu để nhận định';
         }
 
+        // JCC (Jackson Cross Cylinder) — trục & công suất trụ âm cuối
+        if (/jcc|jackson cross/.test(type) || /jcc-simulation/.test(moduleId)) {
+            const mode = String(find(['chế độ']) || '').trim();
+            const eye = String(find(['mắt']) || result.eye_tested || '').trim();
+            const axis = find(['trục trụ âm cuối', 'trục trụ âm', 'axis']);
+            const cyl = find(['công suất trụ cuối (dc)', 'công suất trụ cuối', 'công suất trụ', 'cyl']);
+            const seNote = String(find(['nhắc bù cầu se', 'nhắc bù cầu']) || '').trim();
+            const axisText = axis !== null && axis !== undefined ? String(axis).trim() : '';
+            const cylText = cyl !== null && cyl !== undefined ? String(cyl).trim() : '';
+            if (!axisText && !cylText) return 'Chưa đủ dữ liệu để nhận định';
+            const parts = [];
+            if (eye) parts.push(`Mắt ${eye}`);
+            if (axisText) parts.push(`trục trụ âm ${axisText}`);
+            if (cylText) parts.push(`công suất trụ ${cylText}`);
+            let out = `JCC: ${parts.join(' · ')}`;
+            if (/mô phỏng/i.test(mode)) out += ' (chế độ mô phỏng đào tạo)';
+            else if (/thật/i.test(mode)) out += ' (mục tiêu thật)';
+            if (seNote) out += ` · ${seNote}`;
+            return out;
+        }
+
         // Astigmatism axis
         if (/astigmatism|loạn thị/.test(type)) {
             const axis = find(['trục trụ âm', 'axis']);

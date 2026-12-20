@@ -32,7 +32,7 @@ const RAW_GROUPS = [
       { id: 'astigmatism', label: 'Trục loạn thị', title: 'Trục loạn thị' },
       { id: 'binocular', label: 'Worth 4 Dot', title: 'Worth 4 Dot test (Chức năng hai mắt)' },
       { id: 'accommodation', label: 'Điều tiết', title: 'Điều tiết' },
-      { id: 'jcc-simulation', label: 'JCC Simulation', title: 'JCC Simulation (Trụ chéo Jackson)' },
+      { id: 'jcc-simulation', label: 'JCC · Khúc xạ loạn thị', title: 'JCC · Khúc xạ loạn thị (Trụ chéo Jackson)' },
       { id: 'dynamic-vergence', label: 'Hợp thị Động', title: 'Biên độ Hợp thị Động' },
     ],
   },

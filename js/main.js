@@ -381,6 +381,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'near-vision-auto-near-va',
   'retina-auto-contrast-e',
   'neuro-duochrome',
+  'jcc-simulation',
   'schober-heterophoria',
   // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm, disparity)
   // hoặc cần ghi nhận đúng cự ly đã đo → hiện chip "Đo tại: X m".

@@ -11142,32 +11142,93 @@ function readSwExpectations() {
     const jccW45Open = await page.evaluate(() => {
       const mod = window.__getTestModule('jcc-simulation');
       const root = document.getElementById('jcc-root');
-      const btns = [...document.querySelectorAll('#jcc-root button')];
-      const rects = btns.map((b) => b.getBoundingClientRect());
-      const beforeAxis = mod._renderer.baseAxis;
       const sidebar = document.getElementById('sidebar');
+      const visibleBtnMin = () => {
+        const rects = [...document.querySelectorAll('#jcc-root button')]
+          .map((b) => b.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0);
+        return rects.length ? Math.min(...rects.map((r) => Math.min(r.width, r.height))) : 0;
+      };
+      const realAxisBefore = mod._axis;
       sidebar.classList.remove('sidebar-hidden');
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-      const afterAxis = mod._renderer.baseAxis;
+      const realAxisAfter = mod._axis;
       sidebar.classList.add('sidebar-hidden');
+      const realState = {
+        mode: mod._mode === 'real' && root?.dataset.mode === 'real',
+        vertical: !!root && root.classList.contains('vt-shell--vertical'),
+        hasDots: !!root?.querySelector('#jcc-target .jcc-svg--dots'),
+        rendererNull: mod._renderer === null,
+        minBtn: visibleBtnMin(),
+        keyBlocked: realAxisBefore === realAxisAfter,
+      };
+      // Mục tiêu thật: đổi Dot Cluster ↔ Honeycomb phải đổi SVG.
+      document.querySelector('[data-test="jcc-target-honeycomb"]')?.click();
+      const honeycombOk = !!document.querySelector('#jcc-target .jcc-svg--honeycomb');
+      document.querySelector('[data-test="jcc-target-dots"]')?.click();
+      const dotsOk = !!document.querySelector('#jcc-target .jcc-svg--dots');
+      // Chuyển Mô phỏng: tạo canvas + renderer, lật kính đổi mặt 1→2.
+      document.querySelector('[data-test="jcc-mode-sim"]')?.click();
+      const simRendererView = mod._renderer;
+      const simState = {
+        mode: mod._mode === 'sim' && document.getElementById('jcc-root')?.dataset.mode === 'sim',
+        hasCanvas: !!document.getElementById('jcc-canvas'),
+        hasRenderer: !!simRendererView,
+        minBtn: visibleBtnMin(),
+      };
+      const simAxisBefore = mod._axis;
+      const simRendererAxisBefore = simRendererView?.baseAxis ?? null;
+      sidebar.classList.remove('sidebar-hidden');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      const simAxisAfter = mod._axis;
+      const simRendererAxisAfter = simRendererView?.baseAxis ?? null;
+      sidebar.classList.add('sidebar-hidden');
+      simState.keyBlocked = simAxisBefore === simAxisAfter &&
+        simRendererAxisBefore !== null && simRendererAxisBefore === simRendererAxisAfter;
+      document.querySelector('[data-test="jcc-flip"]')?.click();
+      simState.flipped = mod._isOption2 === true && simRendererView?.isOption2 === true;
+      // Trở lại Mục tiêu thật (mặc định) cho các bước lưu EMR.
+      document.querySelector('[data-test="jcc-mode-real"]')?.click();
+      const backToReal = mod._mode === 'real' &&
+        !!document.querySelector('#jcc-target .jcc-svg--dots') && mod._renderer === null;
       return {
         customControls: mod.customControls === true,
-        split: !!root && root.classList.contains('vt-shell--split'),
+        vertical: realState.vertical,
         inlineStyles: document.querySelectorAll('#display-board [style]').length,
         eyeBtns: document.querySelectorAll('.jcc-eye-btn').length,
-        minBtn: rects.length ? Math.min(...rects.map((r) => Math.min(r.width, r.height))) : 0,
+        minBtn: Math.min(realState.minBtn, simState.minBtn),
+        minBtnReal: realState.minBtn,
+        minBtnSim: simState.minBtn,
+        realMode: realState.mode,
+        realHasDots: realState.hasDots,
+        realRendererNull: realState.rendererNull,
+        realTargetSwitch: honeycombOk && dotsOk,
+        simMode: simState.mode,
+        simHasCanvas: simState.hasCanvas,
+        simHasRenderer: simState.hasRenderer,
+        simFlipped: simState.flipped,
+        backToReal,
         bannerVisible: document.getElementById('jcc-no-session')?.hidden === false,
-        keyBlockedBySidebar: beforeAxis === afterAxis,
+        keyBlockedBySidebar: realState.keyBlocked && simState.keyBlocked,
         hasBannerCls: /vt-no-session-banner/.test(document.getElementById('jcc-no-session')?.className || ''),
       };
     });
-    check('Wave 4.5 JCC: customControls + Khuôn B token, không inline style, nút ≥44px, OD/OS, banner phiên, chặn phím khi sidebar mở',
-      jccW45Open.customControls && jccW45Open.split && jccW45Open.inlineStyles === 0 &&
+    check('Wave 4.5 JCC: customControls + Khuôn A dọc token, không inline style, nút ≥44px cả 2 chế độ, OD/OS, banner phiên, chặn phím khi sidebar mở',
+      jccW45Open.customControls && jccW45Open.vertical && jccW45Open.inlineStyles === 0 &&
       jccW45Open.eyeBtns === 2 && jccW45Open.minBtn >= 44 &&
       jccW45Open.bannerVisible && jccW45Open.hasBannerCls && jccW45Open.keyBlockedBySidebar,
-      `custom=${jccW45Open.customControls}, split=${jccW45Open.split}, inline=${jccW45Open.inlineStyles}, ` +
-      `eye=${jccW45Open.eyeBtns}, min=${jccW45Open.minBtn.toFixed(0)}px, banner=${jccW45Open.bannerVisible}, ` +
+      `custom=${jccW45Open.customControls}, vertical=${jccW45Open.vertical}, inline=${jccW45Open.inlineStyles}, ` +
+      `eye=${jccW45Open.eyeBtns}, min=${jccW45Open.minBtn.toFixed(0)}px ` +
+      `(${jccW45Open.minBtnReal.toFixed(0)}/${jccW45Open.minBtnSim.toFixed(0)}), banner=${jccW45Open.bannerVisible}, ` +
       `blocked=${jccW45Open.keyBlockedBySidebar}`);
+    check('A1.2 JCC 2 chế độ: mặc định Mục tiêu thật (Dot Cluster/Honeycomb, không renderer) ↔ Mô phỏng (canvas + renderer + lật kính)',
+      jccW45Open.realMode && jccW45Open.realHasDots && jccW45Open.realRendererNull &&
+      jccW45Open.realTargetSwitch && jccW45Open.simMode &&
+      jccW45Open.simHasCanvas && jccW45Open.simHasRenderer && jccW45Open.simFlipped &&
+      jccW45Open.backToReal && jccW45Open.minBtnReal >= 44 && jccW45Open.minBtnSim >= 44,
+      `real=${jccW45Open.realMode}/dots=${jccW45Open.realHasDots}/null=${jccW45Open.realRendererNull}/` +
+      `targetSwap=${jccW45Open.realTargetSwitch}, sim=${jccW45Open.simMode}/canvas=${jccW45Open.simHasCanvas}/` +
+      `renderer=${jccW45Open.simHasRenderer}/flip=${jccW45Open.simFlipped}, back=${jccW45Open.backToReal}`);
 
     const jccW45NoSession = await page.evaluate(() => {
       window.__currentExam = null;

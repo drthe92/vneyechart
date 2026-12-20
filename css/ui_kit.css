@@ -5875,17 +5875,73 @@
 }
 
 /* ============================================================
-   ĐỢT 4.5 — JCC (Trụ chéo Jackson)
-   Khuôn B: stage quang học + sidepanel điều khiển; chỉ token --vt-*,
-   mọi nút ≥ 44×44 px, không inline style.
+   A1.2 — JCC · Khúc xạ loạn thị (Khuôn A dọc)
+   HUD trên 1 hàng chỉ đọc → Stage trắng sạch → HUD dưới 2 dòng.
+   Chỉ token --vt-*; mọi nút chạm ≥ 44×44 px; không z-index cứng.
    ============================================================ */
 .jcc-shell {
   overflow: hidden;
 }
 
+.jcc-hud.vt-hud--top {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  gap: 4px 10px;
+  padding: 6px 12px;
+}
+
+.jcc-hud .vt-hud__title {
+  font-size: 0.9rem;
+  flex: 0 0 auto;
+}
+
+.jcc-hud .vt-hud__chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .jcc-stage {
-  background: var(--vt-surface, #ffffff);
-  overflow: hidden;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: #ffffff;
+  overflow: auto;
+}
+
+.jcc-target {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  background: #ffffff;
+}
+
+.jcc-svg {
+  display: block;
+  flex: 0 0 auto;
+  background: #ffffff;
+}
+
+.jcc-size-warning {
+  margin: 0;
+  max-width: 520px;
+  padding: 4px 10px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
 }
 
 .jcc-canvas {
@@ -5896,124 +5952,114 @@
   touch-action: manipulation;
 }
 
-.jcc-panel {
-  gap: var(--vt-gap-sm, 8px);
+.jcc-shell [hidden] {
+  display: none !important;
 }
 
-.jcc-title {
-  margin: 0;
-  line-height: 1.3;
+.jcc-controls.vt-hud-bottom {
+  gap: 4px;
+  padding: 6px 12px 8px;
 }
 
-.jcc-hint {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.45;
-  color: var(--vt-text-muted, #64748b);
-}
-
-.jcc-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--vt-gap-sm, 8px);
-}
-
-.jcc-metric {
-  display: flex;
+.jcc-actions.vt-hud-bottom__actions {
   flex-direction: column;
-  gap: 2px;
-  padding: 8px;
-  border: 1px solid var(--vt-border, #e2e8f0);
-  border-radius: var(--vt-radius-md, 10px);
-  background: var(--vt-surface, #ffffff);
-}
-
-.jcc-metric__label {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--vt-text-muted, #64748b);
-}
-
-.jcc-metric__value {
-  font-size: 1.05rem;
-  font-weight: 800;
-  color: var(--vt-text, #0f172a);
-  font-variant-numeric: tabular-nums;
-}
-
-.jcc-eye-wrap,
-.jcc-group {
-  display: flex;
-  flex-direction: column;
+  align-items: stretch;
   gap: 4px;
 }
 
-.jcc-group__label {
-  font-size: 0.78rem;
+.jcc-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.jcc-row .vt-segmented {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.jcc-shell button,
+.jcc-shell .vt-btn,
+.jcc-shell .vt-segmented > button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.jcc-seg > button {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+.jcc-inline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.jcc-inline-label {
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--vt-text-soft, #475569);
 }
 
-.jcc-eye > button {
-  min-height: 44px;
+.jcc-icon-btn {
   min-width: 44px;
-}
-
-.jcc-eye > button.is-active,
-.jcc-eye > button[aria-pressed="true"] {
-  background: var(--vt-primary, #2563eb);
-  color: var(--vt-on-primary, #ffffff);
-}
-
-.jcc-control-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
-}
-
-.jcc-control-row .vt-btn {
-  min-height: 44px;
-  min-width: 44px;
-  flex: 1 1 auto;
-}
-
-.jcc-axis-btn--plus {
-  border-color: var(--vt-primary, #2563eb);
-  color: var(--vt-primary, #2563eb);
-}
-
-.jcc-axis-btn--minus {
-  border-color: var(--vt-danger, #dc2626);
-  color: var(--vt-danger, #dc2626);
+  padding: 6px 8px;
+  font-size: 0.8rem;
 }
 
 .jcc-value {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--vt-text-muted, #64748b);
+  min-width: 54px;
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--vt-text, #0f172a);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.jcc-se-note {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .jcc-flip-btn {
-  width: 100%;
   min-height: 44px;
 }
 
-.jcc-banner {
-  width: 100%;
+.jcc-spacer {
+  flex: 1 1 4px;
+}
+
+.jcc-save-btn {
+  min-height: 44px;
+  white-space: nowrap;
 }
 
 .jcc-status {
   margin: 0;
   min-height: 1.1em;
-  font-size: 0.8rem;
-  line-height: 1.45;
+  font-size: 0.78rem;
+  line-height: 1.4;
   color: var(--vt-text-muted, #64748b);
+  text-align: center;
 }
 
 .jcc-status[data-tone="warning"] {
-  padding: 6px 10px;
+  padding: 5px 10px;
   border: 1px solid var(--vt-warning-border, #f59e0b);
   border-radius: var(--vt-radius-sm, 6px);
   background: var(--vt-warning-bg, #fffbeb);
@@ -6021,25 +6067,49 @@
   font-weight: 600;
 }
 
-.jcc-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--vt-gap-sm, 8px);
-}
+@media (max-width: 900px) {
+  .jcc-hud.vt-hud--top {
+    padding: 6px 8px;
+    gap: 4px 8px;
+  }
 
-.jcc-actions .vt-btn {
-  min-height: 44px;
+  .jcc-hud .vt-hud__title {
+    font-size: 0.82rem;
+  }
+
+  .jcc-seg > button {
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
 }
 
 @media (max-width: 600px) {
-  .jcc-metrics {
-    grid-template-columns: 1fr;
+  .jcc-stage {
+    padding: 8px;
   }
 
-  .jcc-actions > .vt-btn {
-    width: 100%;
+  .jcc-controls.vt-hud-bottom {
+    padding: 5px 6px 6px;
+  }
+
+  .jcc-row {
+    gap: 3px 4px;
+  }
+
+  .jcc-seg > button,
+  .jcc-icon-btn {
+    padding: 5px 7px;
+    font-size: 0.72rem;
+  }
+
+  .jcc-value {
+    min-width: 44px;
+    font-size: 0.78rem;
+  }
+
+  .jcc-save-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
   }
 }
 
