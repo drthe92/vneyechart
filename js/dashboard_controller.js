@@ -93,33 +93,15 @@ window.addEventListener('DOMContentLoaded', () => {
     let topBtn = document.getElementById('top-dashboard-btn');
     if (!topBtn) {
         topBtn = document.createElement('button');
-        topBtn.innerHTML = '📊';
         topBtn.id = 'top-dashboard-btn';
         // nav-btn: đăng ký với thuật toán điều hướng bàn phím 2D trong main.js
         // (getMenuItems lọc .menu-item, .nav-btn) — nếu thiếu, icon này không
         // thể chọn được bằng 4 phím mũi tên trên topmenu.
-        topBtn.className = 'nav-btn';
+        topBtn.className = 'header-tool-btn nav-btn vt-btn';
         topBtn.title = 'Biểu đồ Tiến triển';
-        
-        topBtn.style.cssText = `
-            background: rgba(77, 166, 255, 0.1); 
-            color: #4da6ff; 
-            border: 1px solid #4da6ff;
-            width: 44px;
-            height: 44px;
-            padding: 0;
-            border-radius: 8px; 
-            font-size: 20px;
-            cursor: pointer; 
-            margin-left: 10px;
-            display: inline-flex;
-            justify-content: center;
-            align-items: center;
-            transition: all 0.2s;
-        `;
-        topBtn.onmouseover = () => topBtn.style.background = 'rgba(77, 166, 255, 0.2)';
-        topBtn.onmouseout = () => topBtn.style.background = 'rgba(77, 166, 255, 0.1)';
-        
+        topBtn.setAttribute('aria-label', 'Biểu đồ tiến triển');
+        topBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>';
+
         topBtn.onclick = () => {
             if (!localStorage.getItem("currentPatientId")) {
                 if (typeof window.showGlobalDialog === 'function') {
@@ -146,29 +128,11 @@ window.addEventListener('DOMContentLoaded', () => {
     let docsBtn = document.getElementById('docs-btn');
     if (!docsBtn) {
         docsBtn = document.createElement('button');
-        docsBtn.innerHTML = '📄';
         docsBtn.id = 'docs-btn';
-        docsBtn.className = 'nav-btn';
+        docsBtn.className = 'header-tool-btn nav-btn vt-btn';
         docsBtn.title = 'Tài liệu hướng dẫn (Docs)';
         docsBtn.setAttribute('aria-label', 'Tài liệu hướng dẫn (Docs)');
-        docsBtn.style.cssText = `
-            background: rgba(77, 166, 255, 0.1);
-            color: #4da6ff;
-            border: 1px solid #4da6ff;
-            width: 44px;
-            height: 44px;
-            padding: 0;
-            border-radius: 8px;
-            font-size: 20px;
-            cursor: pointer;
-            margin-left: 10px;
-            display: inline-flex;
-            justify-content: center;
-            align-items: center;
-            transition: all 0.2s;
-        `;
-        docsBtn.onmouseover = () => docsBtn.style.background = 'rgba(77, 166, 255, 0.2)';
-        docsBtn.onmouseout = () => docsBtn.style.background = 'rgba(77, 166, 255, 0.1)';
+        docsBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="14" y2="17"></line></svg>';
         docsBtn.onclick = () => {
             window.open('/docs/index.html', '_blank', 'noopener');
         };

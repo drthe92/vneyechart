@@ -659,7 +659,12 @@
 
         if (examStatusText) {
             const exam = window.__currentExam;
-            examStatusText.innerHTML = `👤 ${exam.patientName} - SN: ${exam.patientYOB || 'N/A'} (Đang khám)`;
+            const name = exam.patientName || 'Bệnh nhân';
+            const yob = exam.patientYOB || 'N/A';
+            examStatusText.textContent = `${name} · SN: ${yob}`;
+            if (typeof examStatusText.setAttribute === 'function') {
+                examStatusText.setAttribute('title', `${name} · Năm sinh: ${yob}`);
+            }
         }
     }
 
@@ -722,7 +727,10 @@
         }
 
         if (examStatusText) {
-            examStatusText.innerHTML = '';
+            examStatusText.textContent = '';
+            if (typeof examStatusText.removeAttribute === 'function') {
+                examStatusText.removeAttribute('title');
+            }
         }
 
         // Combo Banner: làm mới ngay (ẩn banner khi không còn phiên khám)

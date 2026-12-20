@@ -429,7 +429,10 @@ class CatchGame extends BinocularGameEngine {
 
         // Lưới an toàn: nếu vì lý do nào đó Global Result Modal không mở được
         // (lỗi lưu EMR/quota), trả người bệnh về Lobby thay vì kẹt nền trắng.
+        // Chỉ đóng khi phiên này vẫn là currentGame: tránh timer cũ đóng nhầm
+        // phiên M1 mới vừa khởi động sau khi người dùng đóng modal kết quả.
         setTimeout(() => {
+            if (!window.therapeuticMenu || window.therapeuticMenu.currentGame !== this) return;
             const modal = document.getElementById('global-result-modal');
             if (!modal || modal.style.display !== 'flex') {
                 if (typeof window.closeTherapyModule === 'function') window.closeTherapyModule();

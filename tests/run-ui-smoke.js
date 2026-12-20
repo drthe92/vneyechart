@@ -626,7 +626,7 @@ async function waitServer(url, timeoutMs = 15000) {
       const res = await fetch(url);
       // Kiểm tra đúng app (tránh nhầm cổng đang có service khác, vd OpenChamber)
       const html = await res.text();
-      if (res.ok && /Eye Chart Cầu vồng|id="display-board"/.test(html)) return true;
+      if (res.ok && /Mắt Cầu Vồng|id="display-board"/.test(html)) return true;
     } catch (_) { /* chưa lên */ }
     await new Promise(r => setTimeout(r, 300));
   }
@@ -8648,11 +8648,41 @@ function readSwExpectations() {
         const r = g.getBoundingClientRect();
         return { cls: g.className, left: r.left, right: r.right, top: r.top, height: r.height };
       });
+      const titleEl = document.getElementById('sidebar-title');
+      const titleSt = titleEl ? getComputedStyle(titleEl) : null;
+      const toolIds = ['clinic-settings-btn', 'history-viewer-btn', 'top-dashboard-btn', 'docs-btn'];
+      const tools = toolIds.map((id) => {
+        const b = document.getElementById(id);
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        const st = getComputedStyle(b);
+        const svg = b.querySelector('svg');
+        const sr = svg ? svg.getBoundingClientRect() : null;
+        return {
+          id,
+          w: r.width,
+          h: r.height,
+          bg: st.backgroundColor,
+          color: st.color,
+          border: st.borderTopColor,
+          svgW: sr ? sr.width : 0,
+          svgH: sr ? sr.height : 0,
+          title: (b.getAttribute('title') || '').trim(),
+          aria: (b.getAttribute('aria-label') || '').trim(),
+        };
+      });
       return {
         overflowX: hdr.scrollWidth - hdr.clientWidth,
         docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         groups,
         buttons,
+        tools,
+        title: titleEl ? {
+          text: titleEl.textContent.trim(),
+          fs: parseFloat(titleSt.fontSize),
+          ws: titleSt.whiteSpace,
+          overflow: titleSt.textOverflow,
+        } : null,
         system: rectOf('[data-test="header-group-system"]'),
         session: center,
         remote: rectOf('[data-test="header-group-remote"]'),
@@ -8674,6 +8704,55 @@ function readSwExpectations() {
       header1920.groups.length === 2 && !!header1920.session && h1920Order && h1920Size &&
       header1920.overflowX <= 2 && header1920.docOverflowX <= 2,
       `groups=${header1920.groups.length}+center, order=${h1920Order}, buttons=${header1920.buttons.length}, min=${Math.min(...header1920.buttons.map(b => Math.min(b.w, b.h))).toFixed(0)}px, overflow=${header1920.overflowX}/${header1920.docOverflowX}`);
+
+    const toolsUniform = header1920.tools.length === 4 && header1920.tools.every((t) => t &&
+      t.w === 44 && t.h === 44 && t.svgW === 22 && t.svgH === 22 &&
+      t.bg === header1920.tools[0].bg && t.color === header1920.tools[0].color &&
+      t.border === header1920.tools[0].border && t.title && t.aria);
+    const titleCompact = header1920.title &&
+      header1920.title.text === 'Mắt Cầu Vồng — Eye Chart & Vision Therapy' &&
+      header1920.title.fs <= 20 && header1920.title.ws === 'nowrap' && header1920.title.overflow === 'ellipsis';
+    check('Top bar: tên app mới hiện gọn + 4 icon công cụ đồng nhất token tối, 44×44, có tooltip/nhãn',
+      toolsUniform && titleCompact,
+      `tools=${JSON.stringify(header1920.tools)}, title="${header1920.title && header1920.title.text}", fs=${header1920.title && header1920.title.fs}`);
+
+    const patientChip = await page.evaluate(() => {
+      const status = document.getElementById('exam-status-container');
+      const text = document.getElementById('exam-status-text');
+      const endBtn = document.getElementById('end-exam-btn');
+      if (!status || !text || !endBtn) return null;
+      const prevDisplay = status.style.display;
+      const prevText = text.textContent;
+      const prevTitle = text.getAttribute('title');
+      status.style.display = 'flex';
+      text.textContent = 'Bệnh nhân Kiểm Thử · SN: 1990';
+      const sr = status.getBoundingClientRect();
+      const tr = text.getBoundingClientRect();
+      const br = endBtn.getBoundingClientRect();
+      const ts = getComputedStyle(text);
+      const es = getComputedStyle(endBtn);
+      const res = {
+        visible: sr.width > 0 && sr.height > 0,
+        height: sr.height,
+        oneLine: ts.whiteSpace === 'nowrap' && ts.overflow === 'hidden' &&
+          tr.top >= sr.top - 1 && tr.bottom <= sr.bottom + 1 &&
+          Math.abs((tr.top + tr.bottom) / 2 - (sr.top + sr.bottom) / 2) <= 3,
+        endText: endBtn.textContent.trim(),
+        endFont: parseFloat(es.fontSize),
+        endW: br.width,
+        endH: br.height,
+        endInside: br.left >= sr.left - 1 && br.right <= sr.right + 1,
+      };
+      status.style.display = prevDisplay;
+      text.textContent = prevText;
+      if (prevTitle == null) text.removeAttribute('title'); else text.setAttribute('title', prevTitle);
+      return res;
+    });
+    check('Top bar: chip bệnh nhân 1 dòng (tên + năm sinh + Kết thúc khám nhỏ, vùng chạm ≥44px)',
+      !!patientChip && patientChip.visible && patientChip.height <= 48 && patientChip.oneLine &&
+      patientChip.endText === 'Kết thúc khám' && patientChip.endFont <= 13 &&
+      patientChip.endW >= 44 && patientChip.endH >= 44 && patientChip.endInside,
+      `chip=${JSON.stringify(patientChip)}`);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(600);
@@ -9909,6 +9988,18 @@ function readSwExpectations() {
       const saveRect = saveBtn ? saveBtn.getBoundingClientRect() : null;
       const red = document.querySelector('.duo-red');
       const green = document.querySelector('.duo-green');
+      const hud = document.querySelector('.duo-actions.vt-hud-bottom');
+      const hudItems = [
+        document.querySelector('.duo-eye-wrap'),
+        ...document.querySelectorAll('.duo-choice-btn'),
+        saveBtn,
+        document.querySelector('[data-test="duo-doc-link"]'),
+      ].filter(Boolean);
+      const hudRects = hudItems.map((el) => el.getBoundingClientRect());
+      const hudCenters = hudRects.map((r) => r.top + r.height / 2);
+      const hudHints = hud
+        ? [...hud.querySelectorAll('.vt-hud-bottom__hint')].map((el) => el.textContent.trim())
+        : [];
       return {
         inlineStyles: document.querySelectorAll('#display-board [style]').length,
         choices: choiceBtns.length,
@@ -9922,6 +10013,14 @@ function readSwExpectations() {
         bannerVisible: document.getElementById('duo-no-session')?.hidden === false,
         redBg: red ? getComputedStyle(red).backgroundColor : '',
         greenBg: green ? getComputedStyle(green).backgroundColor : '',
+        hudItems: hudRects.length,
+        hudSameRow: hudCenters.length === 6 && Math.max(...hudCenters) - Math.min(...hudCenters) <= 2,
+        hudOrdered: hudRects.length === 6 && hudRects.every((r, i) => i === 0 || r.left >= hudRects[i - 1].right - 1),
+        hudHintCount: hud ? hudHints.length : -1,
+        hudHints,
+        hudLongHint: hudHints.some((text) => /Chọn 1 trong 3 kết quả/.test(text)),
+        hudShortHintOnly: hudHints.every((text) => /^S\b/.test(text)),
+        hudHeight: hud ? hud.getBoundingClientRect().height : 999,
       };
     });
     check('Wave 4.2 duochrome: đủ 3 lựa chọn + nút Lưu xanh ≥44px (hiện sẵn), mắt OD/OS, không inline style',
@@ -9934,6 +10033,14 @@ function readSwExpectations() {
       `inline=${duo42Open.inlineStyles}, choices=${duo42Open.choices}/${duo42Open.choiceMin.toFixed(0)}px, ` +
       `eye=${duo42Open.eyeBtns}/${duo42Open.eyeMin.toFixed(0)}px, save=${duo42Open.saveDisabled}/` +
       `${duo42Open.saveVisible}/${duo42Open.saveMin.toFixed(0)}px/${duo42Open.saveBg}, bg=${duo42Open.redBg}|${duo42Open.greenBg}`);
+
+    check('Duochrome HUD dưới 1 hàng ở 1920: mắt OD/OS + 3 kết quả + Lưu + Hướng dẫn, chỉ hint S ngắn',
+      duo42Open.hudItems === 6 && duo42Open.hudSameRow && duo42Open.hudOrdered &&
+      duo42Open.hudHintCount <= 1 && !duo42Open.hudLongHint && duo42Open.hudShortHintOnly &&
+      duo42Open.hudHeight <= 60,
+      `items=${duo42Open.hudItems}, sameRow=${duo42Open.hudSameRow}, ordered=${duo42Open.hudOrdered}, ` +
+      `hint=${duo42Open.hudHintCount}/${JSON.stringify(duo42Open.hudHints)}, long=${duo42Open.hudLongHint}, ` +
+      `hudH=${duo42Open.hudHeight.toFixed(0)}px`);
 
     const duoStep1 = await page.evaluate(() => {
       window.__w42Caps = [];
@@ -10751,6 +10858,11 @@ function readSwExpectations() {
       });
       const hud = document.getElementById('okn-hud');
       const hudCs = hud ? getComputedStyle(hud) : null;
+      const lobby = document.getElementById('oknx-setup');
+      const lobbyDocsBtn = document.getElementById('oknx-docs-btn');
+      const lobbyDocLink = document.querySelector('#oknx-setup [data-test="oknx-doc-link"]');
+      const lobbyDocsRect = lobbyDocsBtn?.getBoundingClientRect();
+      const lobbyDocLinkRect = lobbyDocLink?.getBoundingClientRect();
       return {
         inlineStyles: board.querySelectorAll('[style]').length,
         saveMin: save ? Math.min(save.getBoundingClientRect().width, save.getBoundingClientRect().height) : 0,
@@ -10760,17 +10872,29 @@ function readSwExpectations() {
         bannerVisible: document.getElementById('oknx-no-session')?.hidden === false,
         customControls: !!window.__getTestModule('neuro-okn').customControls,
         hudLeft: hudCs ? parseFloat(hudCs.left) : 0,
+        lobbyDocsInSetup: !!(lobby && lobbyDocsBtn && lobby.contains(lobbyDocsBtn)),
+        lobbyDocsVisible: !!(lobbyDocsRect && lobbyDocsRect.width > 0 && lobbyDocsRect.height >= 44),
+        lobbyDocsLabel: (lobbyDocsBtn?.textContent || '').trim(),
+        lobbyDocLinkInSetup: !!(lobby && lobbyDocLink && lobby.contains(lobbyDocLink)),
+        lobbyDocLinkVisible: !!(lobbyDocLinkRect && lobbyDocLinkRect.width > 0 && lobbyDocLinkRect.height > 0),
+        lobbyDocLinkLabel: (lobbyDocLink?.textContent || '').trim(),
       };
     });
-    check('Wave 4.3 okn: không inline style, nút Lưu xanh ≥44px, customControls, banner phiên, nút chạm Pause/Đổi hướng/cpd + HUD tránh menu',
+    check('Wave 4.3 okn: không inline style, nút Lưu xanh ≥44px, customControls, banner phiên, nút chạm Pause/Đổi hướng/cpd + HUD tránh menu, Lobby có nút Hướng dẫn',
       okn43Setup.inlineStyles === 0 && okn43Setup.saveMin >= 44 &&
       okn43Setup.saveBg === 'rgb(6, 95, 70)' && okn43Setup.startMin >= 44 &&
       okn43Setup.live.every((x) => x.exists && x.minH >= 44) &&
       okn43Setup.bannerVisible && okn43Setup.customControls &&
-      okn43Setup.hudLeft >= 52,
+      okn43Setup.hudLeft >= 52 &&
+      okn43Setup.lobbyDocsInSetup && okn43Setup.lobbyDocsVisible &&
+      /Hướng dẫn/.test(okn43Setup.lobbyDocsLabel) &&
+      okn43Setup.lobbyDocLinkInSetup && okn43Setup.lobbyDocLinkVisible &&
+      /Hướng dẫn/.test(okn43Setup.lobbyDocLinkLabel),
       `inline=${okn43Setup.inlineStyles}, save=${okn43Setup.saveMin.toFixed(0)}px/${okn43Setup.saveBg}, ` +
       `start=${okn43Setup.startMin.toFixed(0)}px, live=${okn43Setup.live.map((x) => `${x.exists ? x.minH : 'no'}`).join('/')}, ` +
-      `banner=${okn43Setup.bannerVisible}, custom=${okn43Setup.customControls}, hudLeft=${okn43Setup.hudLeft}px`);
+      `banner=${okn43Setup.bannerVisible}, custom=${okn43Setup.customControls}, hudLeft=${okn43Setup.hudLeft}px, ` +
+      `lobbyDocs=${okn43Setup.lobbyDocsInSetup}/${okn43Setup.lobbyDocsVisible}/${okn43Setup.lobbyDocsLabel}, ` +
+      `lobbyDocLink=${okn43Setup.lobbyDocLinkInSetup}/${okn43Setup.lobbyDocLinkVisible}/${okn43Setup.lobbyDocLinkLabel}`);
 
     await page.evaluate(() => document.getElementById('oknx-start-btn')?.click());
     await page.waitForTimeout(200);
@@ -10814,6 +10938,8 @@ function readSwExpectations() {
         const r = document.getElementById(id).getBoundingClientRect();
         return Math.min(r.width, r.height);
       });
+      const liveActionIds = ['oknx-live-pause', 'oknx-live-dir', 'oknx-live-cpd-minus', 'oknx-live-cpd-plus', 'oknx-live-stop', 'oknx-live-save', 'oknx-live-hud-toggle'];
+      const liveActions = document.querySelector('.oknx-live-actions');
       return {
         stageVisible: stage?.hidden === false,
         renderer: !!mod._renderer,
@@ -10823,15 +10949,22 @@ function readSwExpectations() {
         hudToggle: !!document.getElementById('oknx-live-hud-toggle'),
         hudTogglePressed: document.getElementById('oknx-live-hud-toggle')?.getAttribute('aria-pressed') ?? '',
         hudAvoidMenu: !menuR || hudR.left >= menuR.right - 1 || hudR.top >= menuR.bottom - 1,
+        liveDocsAbsent: !document.getElementById('oknx-live-docs') &&
+          !document.querySelector('[data-test="oknx-live-doc-link"]') &&
+          !document.querySelector('.oknx-live-actions a[href*="/docs/"]'),
+        liveActionButtons: liveActionIds.filter((id) => !!liveActions?.querySelector(`#${id}`)).length,
+        liveActionAnchors: liveActions ? liveActions.querySelectorAll('a').length : -1,
       };
     });
-    check('Wave 4.3 okn 390×844: bắt đầu OKN, HUD thông số mặc định ẩn + có nút KTV nhỏ, nút chạm ≥44px',
+    check('Wave 4.3 okn 390×844: bắt đầu OKN, HUD thông số mặc định ẩn + có nút KTV nhỏ, nút chạm ≥44px, HUD không còn nút Hướng dẫn',
       oknStart.stageVisible && oknStart.renderer && !oknStart.disabled &&
       oknStart.touchMin >= 44 && oknStart.hudHidden &&
-      oknStart.hudToggle && oknStart.hudTogglePressed === 'false',
+      oknStart.hudToggle && oknStart.hudTogglePressed === 'false' &&
+      oknStart.liveDocsAbsent && oknStart.liveActionButtons === 7 && oknStart.liveActionAnchors === 0,
       `stage=${oknStart.stageVisible}, renderer=${oknStart.renderer}, disabled=${oknStart.disabled}, ` +
       `touch=${oknStart.touchMin.toFixed(0)}px, hudHidden=${oknStart.hudHidden}, ` +
-      `hudToggle=${oknStart.hudToggle}/${oknStart.hudTogglePressed}`);
+      `hudToggle=${oknStart.hudToggle}/${oknStart.hudTogglePressed}, liveDocsAbsent=${oknStart.liveDocsAbsent}, ` +
+      `liveButtons=${oknStart.liveActionButtons}/7, liveAnchors=${oknStart.liveActionAnchors}`);
 
     await page.keyboard.press('h');
     await page.waitForTimeout(150);
@@ -12256,7 +12389,7 @@ function readSwExpectations() {
         '(<10s ngưỡng máy dev; plan kiosk <2s), KHÔNG lỗi "firebase is not defined" ' +
         'và SDK Firebase nạp được từ vendor precache',
         b6NavError === null && b6OfflineMs !== null && b6OfflineMs < 10000 &&
-        b6OfflineBoot.board === true && b6OfflineBoot.title === 'Eye Chart Cầu vồng' &&
+        b6OfflineBoot.board === true && b6OfflineBoot.title === 'Mắt Cầu Vồng — Eye Chart & Vision Therapy' &&
         b6OfflineBoot.bodyLen > 40 &&
         b6FirebaseUndefinedErrors.length === 0 &&
         b6OfflineBoot.firebaseDefined === true && b6OfflineBoot.firebaseApp === true &&

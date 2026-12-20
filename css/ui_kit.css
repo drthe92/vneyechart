@@ -3258,12 +3258,33 @@
   border-top: 1px solid var(--vt-border-strong, #cbd5e1);
 }
 
-.duo-panel__top {
-  display: flex;
+/* HUD dưới: đúng 1 hàng desktop (mắt + 3 kết quả + Lưu + Hướng dẫn);
+   mobile tối đa 2 hàng. Bỏ dòng hint trùng lặp với #duo-status. */
+.duo-actions.vt-hud-bottom {
+  flex-direction: row;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  justify-content: center;
+  flex-wrap: nowrap;
+  width: 100%;
+  min-width: 0;
+  gap: 4px 12px;
+  padding: 4px 0 0;
+}
+
+.duo-actions .duo-eye-wrap {
+  flex: 0 0 auto;
+}
+
+.duo-actions .duo-choices {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.duo-actions .vt-hud-bottom__actions {
+  width: auto;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 
 .duo-eye-wrap {
@@ -3342,32 +3363,6 @@
 .duo-status {
   min-height: 0;
   text-align: center;
-}
-
-/* HUD dưới: tối đa 2 dòng, tốt nhất 1 dòng (desktop gộp nút + link + gợi ý). */
-.duo-actions.vt-hud-bottom {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  width: 100%;
-  gap: 4px 12px;
-  padding: 4px 0 0;
-}
-
-.duo-actions .vt-hud-bottom__actions {
-  width: auto;
-  flex: 0 1 auto;
-  flex-wrap: nowrap;
-}
-
-.duo-actions .vt-hud-bottom__foot {
-  width: auto;
-  flex: 0 1 auto;
-}
-
-.duo-actions > .vt-btn {
-  min-width: 180px;
 }
 
 /* ---------- 25. Near Vision N-points ---------- */
@@ -3941,25 +3936,57 @@
     padding: 6px 10px;
   }
 
-  .duo-choices {
+  /* Mobile: tối đa 2 hàng — hàng 1 mắt đo + Lưu + Hướng dẫn, hàng 2 3 kết quả. */
+  .duo-actions.vt-hud-bottom {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+
+  .duo-actions .duo-panel__label {
+    display: none;
+  }
+
+  .duo-actions .duo-eye-wrap {
+    gap: 4px;
+  }
+
+  .duo-actions .duo-eye > button {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .duo-actions .duo-choices {
+    order: 3;
+    flex: 1 1 100%;
     width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
   }
 
   .duo-choice-btn {
-    flex: 1 1 100%;
-  }
-
-  .duo-actions.vt-hud-bottom {
-    gap: 2px 8px;
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+    white-space: normal;
+    line-height: 1.15;
   }
 
   .duo-actions .vt-hud-bottom__actions {
+    flex: 0 1 auto;
     justify-content: center;
+    flex-wrap: nowrap;
+    gap: 4px 6px;
   }
 
-  .duo-actions > .vt-btn {
-    width: 100%;
-    min-width: 0;
+  .duo-actions .vt-hud-bottom__actions > .vt-btn {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .duo-actions .vt-hud-bottom__docs {
+    padding-left: 4px;
+    padding-right: 4px;
   }
 
   .npt-hud {
@@ -4041,6 +4068,31 @@
 
   .acc-footer__actions > .vt-btn {
     width: 100%;
+  }
+}
+
+@media (max-width: 340px) {
+  .duo-panel.vt-hud--top {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .duo-actions.vt-hud-bottom {
+    gap: 4px 2px;
+  }
+
+  .duo-actions .vt-hud-bottom__actions {
+    gap: 4px 2px;
+  }
+
+  .duo-actions .vt-hud-bottom__actions > .vt-btn {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .duo-actions .vt-hud-bottom__docs {
+    padding-left: 2px;
+    padding-right: 2px;
   }
 }
 

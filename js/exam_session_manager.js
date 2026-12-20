@@ -317,6 +317,7 @@
         // cũng cần tham gia điều hướng bàn phím 2D
         endExamBtn.className = 'exam-btn end-exam-btn nav-btn vt-btn vt-btn--danger';
         endExamBtn.innerHTML = 'Kết thúc khám';
+        endExamBtn.setAttribute('title', 'Kết thúc khám');
         statusContainer.appendChild(endExamBtn);
 
         examContainer.appendChild(statusContainer);

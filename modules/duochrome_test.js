@@ -78,21 +78,6 @@ const duochromeModule = {
         </div>
 
         <div class="duo-panel vt-hud--top">
-          <div class="duo-panel__top">
-            <div class="duo-eye-wrap">
-              <span class="duo-panel__label">Mắt đo</span>
-              <div class="vt-segmented duo-eye" role="group" aria-label="Chọn mắt đo">
-                <button type="button" class="duo-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
-                <button type="button" class="duo-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
-              </div>
-            </div>
-            <div class="duo-choices" role="group" aria-label="Ghi nhận kết quả Duochrome">
-              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--red" data-choice="red" aria-pressed="false">🔴 Đỏ rõ hơn</button>
-              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--equal" data-choice="equal" aria-pressed="false">⚖️ Đỏ – Xanh rõ bằng nhau</button>
-              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--green" data-choice="green" aria-pressed="false">🟢 Xanh rõ hơn</button>
-            </div>
-          </div>
-
           <div id="duo-suggestion" class="duo-suggestion" aria-live="polite"></div>
 
           <div class="duo-banner">
@@ -106,14 +91,24 @@ const duochromeModule = {
           <p id="duo-status" class="duo-status" role="status"></p>
 
           <div class="duo-actions vt-hud-bottom">
+            <div class="duo-eye-wrap">
+              <span class="duo-panel__label">Mắt đo</span>
+              <div class="vt-segmented duo-eye" role="group" aria-label="Chọn mắt đo">
+                <button type="button" class="duo-eye-btn" data-eye="OD" aria-pressed="${this._selectedEye === 'OD' ? 'true' : 'false'}">OD</button>
+                <button type="button" class="duo-eye-btn" data-eye="OS" aria-pressed="${this._selectedEye === 'OS' ? 'true' : 'false'}">OS</button>
+              </div>
+            </div>
+            <div class="duo-choices" role="group" aria-label="Ghi nhận kết quả Duochrome">
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--red" data-choice="red" aria-pressed="false">🔴 Đỏ rõ hơn</button>
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--equal" data-choice="equal" aria-pressed="false">⚖️ Đỏ – Xanh rõ bằng nhau</button>
+              <button type="button" class="vt-btn duo-choice-btn duo-choice-btn--green" data-choice="green" aria-pressed="false">🟢 Xanh rõ hơn</button>
+            </div>
             <div class="vt-hud-bottom__actions">
               <button type="button" id="duo-save-btn" class="vt-btn vt-btn--save" data-test="duo-save-btn" disabled>
                 <span data-vt-save-label>Lưu kết quả</span>
               </button>
+              <span class="vt-hud-bottom__hint">S lưu</span>
               ${renderVtDocsLink({ href: VT_DOCS_HREF.duochrome, testId: 'duo-doc-link' })}
-            </div>
-            <div class="vt-hud-bottom__foot">
-              <p class="vt-hud-bottom__hint">Chọn 1 trong 3 kết quả · S lưu kết quả</p>
             </div>
           </div>
         </div>

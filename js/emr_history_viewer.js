@@ -145,9 +145,10 @@
         const historyBtn = document.createElement('button');
         historyBtn.id = 'history-viewer-btn';
         // nav-btn: đăng ký với thuật toán điều hướng bàn phím 2D trong main.js (updateMenuFocus)
-        historyBtn.className = 'exam-btn history-btn nav-btn vt-btn';
+        historyBtn.className = 'header-tool-btn nav-btn vt-btn';
         historyBtn.setAttribute('title', 'Kho bệnh án');
-        historyBtn.innerHTML = '\uD83D\uDDC2\uFE0F';
+        historyBtn.setAttribute('aria-label', 'Kho bệnh án');
+        historyBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"></path><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"></path></svg>';
 
         // Cụm chức năng phòng khám nằm SAU nút toàn màn hình; neo vào #sidebar-title
         // để nút Lịch sử đứng sau cụm khám + cài đặt hiện có.

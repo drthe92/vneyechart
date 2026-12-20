@@ -729,7 +729,6 @@ const neuroOknModule = {
             <button type="button" class="vt-btn vt-btn--save oknx-btn oknx-btn-save" id="oknx-live-save">
               <span data-vt-save-label>Lưu kết quả</span>
             </button>
-            ${renderVtDocsLink({ href: VT_DOCS_HREF.okn, id: 'oknx-live-docs', testId: 'oknx-live-doc-link', className: 'oknx-btn' })}
             <button type="button" class="oknx-btn oknx-hud-toggle" id="oknx-live-hud-toggle"
               data-test="oknx-hud-toggle" aria-pressed="false" aria-keyshortcuts="H"
               title="Hiện/ẩn bảng thông số kỹ thuật (H)">📊 TS</button>

@@ -32,7 +32,7 @@ async function waitServer(url, ms = 15000) {
     try {
       const r = await fetch(url);
       const html = await r.text();
-      if (r.ok && /Eye Chart Cầu vồng|id="display-board"/.test(html)) return true;
+      if (r.ok && /Mắt Cầu Vồng|id="display-board"/.test(html)) return true;
     } catch (_) { /* retry */ }
     await new Promise(r => setTimeout(r, 300));
   }
