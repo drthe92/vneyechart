@@ -45,6 +45,7 @@ import dynamicFixationModule from '../modules/dynamic_fixation.js';
 import hidingHeidiModule from '../modules/hiding_heidi.js';
 import dynamicVergence from '../modules/dynamic_vergence.js';
 import accommodationModule from '../modules/accommodation_test.js';
+import binocularNearAssessmentModule from '../modules/binocular_near_assessment.js';
 
 // ----- Maddox Grid (Heterophoria) -----
 import { MaddoxGridModule } from '../modules/maddox_grid_module.js';
@@ -327,6 +328,8 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'dynamic-vergence': 'NEAR',
   // Điều tiết & Flipper đo ở cự ly gần (NPA/Tiêu bản nhìn gần ~40 cm).
   'accommodation': 'NEAR',
+  // A2: CISS · NPC · NRA/PRA — tiêu bản nhìn gần/NPC chuẩn 40 cm (khóa 0.4 m).
+  'binocular-near-assessment': 'NEAR',
   // Võng mạc: Amsler/Pelli-Robson/Ishihara có override cự ly khóa bên dưới.
   'retina-amsler': 'NEAR',
   'retina-ishihara': 'NEAR',
@@ -350,6 +353,7 @@ const TEST_DISTANCE_M = Object.freeze({
   'retina-amsler': 0.33,
   'accommodation': 0.4,
   'near-fcc-grid': 0.4,
+  'binocular-near-assessment': 0.4,
   'retina-ishihara': 0.75,
 });
 
@@ -364,6 +368,7 @@ const CALIBRATION_NO_GATE_IDS = new Set([
   'dynamic-fixation',
   'hiding-heidi',
   'emr-refraction-summary',
+  'binocular-near-assessment',
 ]);
 
 /**
@@ -408,6 +413,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'neuro-okn',
   'color-vision-d15',
   'accommodation',
+  'binocular-near-assessment',
   'dynamic-fixation',
   'hiding-heidi',
 ]);
@@ -899,6 +905,9 @@ registerTestModule(binocularBalanceModule); // id: 'binocular-balance'
 
 // ----- A6: Tóm tắt Khúc xạ & Hai mắt (EMR) — Khuôn A dọc -----
 registerTestModule(refractionSummaryModule); // id: 'emr-refraction-summary'
+
+// ----- A2: Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA) — Khuôn A dọc -----
+registerTestModule(binocularNearAssessmentModule); // id: 'binocular-near-assessment'
 
 // ----- Schober Test (Heterophoria) -----
 registerTestModule(schoberTestModule);     // id: 'schober-heterophoria'

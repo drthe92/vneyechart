@@ -3298,6 +3298,366 @@ const refractionSummaryAdapter = {
 };
 
 // ================================================================
+//  A2) binocular-near-assessment — CISS · NPC · NRA/PRA (Zero-PHI)
+// ================================================================
+function bnearModel() {
+  if (typeof globalThis !== 'undefined' && globalThis.EmrBinocularNearModel) {
+    return globalThis.EmrBinocularNearModel;
+  }
+  if (typeof window !== 'undefined' && window.EmrBinocularNearModel) {
+    return window.EmrBinocularNearModel;
+  }
+  return null;
+}
+
+function bnearSummary(mod) {
+  const m = bnearModel();
+  const raw = (mod && typeof mod._getSummary === 'function') ? mod._getSummary() : (mod && mod._summary);
+  if (!m) return raw || {};
+  return m.normalizeBinocularNearAssessment(raw || {});
+}
+
+function bnearTab(mod) {
+  const raw = String((mod && mod._tab) || 'ciss').trim().toLowerCase();
+  if (raw === 'npc') return 'npc';
+  if (raw === 'nra_pra' || raw === 'nrapra' || raw === 'nra-pra' || raw === 'nra/pra') return 'nra_pra';
+  return 'ciss';
+}
+
+function bnearQuestionIndex(mod) {
+  const n = Number(mod && mod._remoteCissQuestion);
+  if (!Number.isFinite(n)) return 0;
+  return clamp(Math.trunc(n), 0, 14);
+}
+
+function bnearNpcTrialIndex(mod) {
+  const n = Number(mod && mod._remoteNpcTrial);
+  if (!Number.isFinite(n)) return 0;
+  return clamp(Math.trunc(n), 0, 2);
+}
+
+function bnearNpcField(mod) {
+  return mod && mod._remoteNpcField === 'recoveryCm' ? 'recoveryCm' : 'breakCm';
+}
+
+const BNEAR_DIOPTER_FIELDS = Object.freeze([
+  Object.freeze({ id: 'nra_blur', entry: 'nra', field: 'blurD', value: 'nra.blurD', label: 'NRA Blur' }),
+  Object.freeze({ id: 'nra_break', entry: 'nra', field: 'breakD', value: 'nra.breakD', label: 'NRA Break' }),
+  Object.freeze({ id: 'nra_recovery', entry: 'nra', field: 'recoveryD', value: 'nra.recoveryD', label: 'NRA Rec' }),
+  Object.freeze({ id: 'pra_blur', entry: 'pra', field: 'blurD', value: 'pra.blurD', label: 'PRA Blur' }),
+  Object.freeze({ id: 'pra_break', entry: 'pra', field: 'breakD', value: 'pra.breakD', label: 'PRA Break' }),
+  Object.freeze({ id: 'pra_recovery', entry: 'pra', field: 'recoveryD', value: 'pra.recoveryD', label: 'PRA Rec' }),
+]);
+
+function bnearDiopterTarget(mod) {
+  const raw = String((mod && mod._remoteNraField) || 'nra.blurD').trim();
+  const byValue = BNEAR_DIOPTER_FIELDS.find((f) => f.value === raw || f.id === raw);
+  if (byValue) return byValue;
+  const norm = raw.replace(/\s+/g, '.').replace(/\.+/g, '.');
+  const byNorm = BNEAR_DIOPTER_FIELDS.find((f) => f.value === norm);
+  return byNorm || BNEAR_DIOPTER_FIELDS[0];
+}
+
+function bnearCissMetric(m, ciss) {
+  const sum = m.computeCissSummary(ciss);
+  if (sum.answeredCount === 0) return 'Chưa đo';
+  if (!sum.complete) return `${sum.answeredCount}/15 câu`;
+  return `${sum.totalScore}/60 · ≥${sum.threshold}`;
+}
+
+function bnearQuestionStatus(m, ciss, qIdx) {
+  const ans = Array.isArray(ciss.answers) ? ciss.answers[qIdx] : null;
+  if (ans === null || ans === undefined) return 'Chưa chọn';
+  const sc = m.CISS_SCALE.find((s) => s.score === ans);
+  return `${ans} · ${sc ? sc.label : ''}`.trim();
+}
+
+const binocularNearAdapter = {
+  getMirrorState(mod) {
+    const m = bnearModel();
+    if (!m || !mod) {
+      return {
+        view: 'generic', testId: 'binocular-near-assessment',
+        label: 'CISS · NPC · NRA/PRA', phase: 'Chưa sẵn sàng',
+        summary: 'Module Khám Hai mắt & Điều tiết Gần chưa sẵn sàng.',
+        metrics: [], choices: [], nav: nav('Câu trước', 'Câu sau', false, false),
+        actions: [], save: saveInfo(false, false, false, 'Lưu vào EMR'),
+        note: 'Chưa sẵn sàng.',
+      };
+    }
+    const s = bnearSummary(mod);
+    const tab = bnearTab(mod);
+    const tabLabel = tab === 'npc' ? 'NPC' : (tab === 'nra_pra' ? 'NRA / PRA 40 cm' : 'CISS (15 câu)');
+    const ciss = s.ciss;
+    const npc = s.npc;
+    const nraEntry = s.nra_pra.nra;
+    const praEntry = s.nra_pra.pra;
+    const qIdx = bnearQuestionIndex(mod);
+    const trialIdx = bnearNpcTrialIndex(mod);
+    const npcField = bnearNpcField(mod);
+    const npcFieldLabel = npcField === 'recoveryCm' ? 'Recovery' : 'Break';
+    const npcTrial = (npc.trials && npc.trials[trialIdx]) || { breakCm: null, recoveryCm: null, ttn: false };
+    const target = bnearDiopterTarget(mod);
+    const targetEntry = target.entry === 'pra' ? praEntry : nraEntry;
+    const targetSize = s.nra_pra.targetSize || '20/30';
+    const targetSet = ((Number(mod._targetIndex) || 0) % 6 + 6) % 6;
+
+    const npcSum = m.computeNpcSummary(npc);
+    const npcAvgText = npcSum.count === 0
+      ? 'Chưa đo'
+      : (npcSum.allTtn
+        ? 'TTN'
+        : `${m.formatNpcCm(npcSum.avgBreakCm)} / ${m.formatNpcCm(npcSum.avgRecoveryCm)} cm`);
+    const cissText = bnearCissMetric(m, ciss);
+    const qStatus = bnearQuestionStatus(m, ciss, qIdx);
+    const nraText = m.formatNra(nraEntry);
+    const praText = m.formatPra(praEntry);
+
+    let summary = `CISS: ${cissText} · Câu ${qIdx + 1}/15: ${qStatus}`;
+    if (tab === 'npc') summary = `NPC TB: ${npcAvgText} · Lần ${trialIdx + 1}/3 · ${npcFieldLabel}`;
+    if (tab === 'nra_pra') summary = `NRA ${nraText} · PRA ${praText} · Tiêu bản ${targetSize} · Bộ ${targetSet + 1}/6`;
+
+    const metrics = [
+      metric('Tab', tabLabel),
+      metric('CISS', cissText),
+      metric('Câu CISS', `Câu ${qIdx + 1}/15: ${qStatus}`),
+      metric('NPC TB', npcAvgText),
+      metric('Lượt NPC', `Lần ${trialIdx + 1}/3 · ${npcFieldLabel}`),
+      metric('NRA 40 cm', nraText),
+      metric('PRA 40 cm', praText),
+    ];
+
+    let choices = [];
+    if (tab === 'ciss') {
+      const cur = ciss.answers[qIdx];
+      choices = m.CISS_SCALE.map((sc) => ({
+        id: `ciss_score_${sc.score}`,
+        label: `${sc.score} · ${sc.label}`,
+        active: cur === sc.score,
+        action: 'ciss_score',
+        value: String(sc.score),
+        tone: cur === sc.score ? 'success' : 'default',
+      }));
+    } else if (tab === 'npc') {
+      choices = [
+        {
+          id: 'npc_field_break', label: 'Break', active: npcField === 'breakCm',
+          action: 'npc_field', value: 'breakCm',
+          tone: npcField === 'breakCm' ? 'success' : 'default',
+        },
+        {
+          id: 'npc_field_recovery', label: 'Recovery', active: npcField === 'recoveryCm',
+          action: 'npc_field', value: 'recoveryCm',
+          tone: npcField === 'recoveryCm' ? 'success' : 'default',
+        },
+        {
+          id: 'npc_ttn', label: 'TTN (0 cm)', active: !!npcTrial.ttn,
+          action: 'npc_ttn', value: '1',
+          tone: npcTrial.ttn ? 'success' : 'default',
+        },
+      ];
+    } else {
+      choices = BNEAR_DIOPTER_FIELDS.map((f) => ({
+        id: f.id,
+        label: f.label,
+        active: target.value === f.value,
+        action: 'nrapra_field',
+        value: f.value,
+        tone: target.value === f.value ? 'success' : 'default',
+      }));
+    }
+
+    let navInfo;
+    if (tab === 'ciss') {
+      navInfo = nav('Câu trước', 'Câu sau', qIdx > 0, qIdx < 14);
+    } else if (tab === 'npc') {
+      navInfo = nav('Lần trước', 'Lần sau', trialIdx > 0, trialIdx < 2);
+    } else {
+      navInfo = nav('Bộ chữ trước', 'Bộ chữ sau', true, true);
+    }
+
+    const actions = [
+      action('tab_ciss', 'CISS (15 câu)', { active: tab === 'ciss', tone: 'secondary' }),
+      action('tab_npc', 'NPC', { active: tab === 'npc', tone: 'secondary' }),
+      action('tab_nrapra', 'NRA / PRA 40 cm', { active: tab === 'nra_pra', tone: 'secondary' }),
+    ];
+    if (tab === 'ciss') {
+      actions.push(
+        action('ciss_age_child', 'Trẻ em ≥16', { active: ciss.ageGroup === 'child', tone: 'secondary' }),
+        action('ciss_age_adult', 'Người lớn ≥21', { active: ciss.ageGroup === 'adult', tone: 'secondary' })
+      );
+    } else if (tab === 'npc') {
+      actions.push(
+        action('npc_minus', '−0.5 cm', { tone: 'secondary' }),
+        action('npc_plus', '+0.5 cm', { tone: 'secondary' }),
+        action('npc_ttn', 'TTN', { tone: 'secondary' })
+      );
+    } else {
+      actions.push(
+        action('nrapra_minus', '−0.25 D', { tone: 'secondary' }),
+        action('nrapra_plus', '+0.25 D', { tone: 'secondary' }),
+        action('nrapra_blur_x', 'Không nhòe X', { active: !!targetEntry.blurAbsent, tone: 'secondary' })
+      );
+    }
+
+    const hasAnyData = typeof m.hasAnyData === 'function' ? !!m.hasAnyData(s) : false;
+    return {
+      view: 'generic',
+      testId: mod.id || 'binocular-near-assessment',
+      label: mod.label || 'CISS · NPC · NRA/PRA',
+      phase: tabLabel,
+      summary,
+      metrics,
+      choices,
+      nav: navInfo,
+      actions,
+      save: saveInfo(true, !mod._saved && hasAnyData, mod._saved, 'Lưu vào EMR'),
+      note: 'Chọn tab, câu/lần/tiêu bản rồi chấm điểm hoặc chỉnh ± bước · Zero-PHI: không gửi ghi chú hay thông tin định danh.',
+    };
+  },
+
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (!mod) return fail('Module Khám Hai mắt & Điều tiết Gần chưa sẵn sàng');
+
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (mod._saved) return ok('Đã lưu Khám Hai mắt & Điều tiết Gần');
+      const saved = typeof mod._saveResult === 'function' ? mod._saveResult() : false;
+      return saved && mod._saved
+        ? ok('Đã lưu Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)')
+        : fail('Chưa lưu được Khám Hai mắt & Điều tiết Gần');
+    }
+
+    const tab = bnearTab(mod);
+    if (type === T.PREV || type === T.NEXT) {
+      const dir = type === T.NEXT ? 1 : -1;
+      if (tab === 'ciss') {
+        const next = clamp(bnearQuestionIndex(mod) + dir, 0, 14);
+        mod._remoteCissQuestion = next;
+        return ok(`Câu ${next + 1}/15`);
+      }
+      if (tab === 'npc') {
+        const next = clamp(bnearNpcTrialIndex(mod) + dir, 0, 2);
+        mod._remoteNpcTrial = next;
+        return ok(`Lần ${next + 1}/3`);
+      }
+      if (typeof mod._changeTarget === 'function') mod._changeTarget(dir);
+      else mod._targetIndex = (((Number(mod._targetIndex) || 0) + dir) % 6 + 6) % 6;
+      const idx = (((Number(mod._targetIndex) || 0) % 6) + 6) % 6;
+      return ok(`Bộ chữ ${idx + 1}/6`);
+    }
+
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+
+      if (name === 'tab_ciss' || name === 'tab_npc' || name === 'tab_nrapra') {
+        const nextTab = name === 'tab_npc' ? 'npc' : (name === 'tab_nrapra' ? 'nra_pra' : 'ciss');
+        if (typeof mod._setTab === 'function') mod._setTab(nextTab);
+        else mod._tab = nextTab;
+        return ok(`Tab ${nextTab === 'npc' ? 'NPC' : (nextTab === 'nra_pra' ? 'NRA / PRA' : 'CISS')}`);
+      }
+
+      if (name === 'ciss_score') {
+        if (tab !== 'ciss') return fail('Chuyển sang tab CISS trước khi chấm điểm');
+        const raw = payloadValue(payload);
+        const qIdx = bnearQuestionIndex(mod);
+        const okSet = typeof mod._setCissScore === 'function' ? mod._setCissScore(qIdx, raw) : false;
+        if (!okSet) return fail('Điểm CISS không hợp lệ');
+        const m = bnearModel();
+        const ciss = bnearSummary(mod).ciss;
+        return ok(`Câu ${qIdx + 1}: ${m ? bnearQuestionStatus(m, ciss, qIdx) : raw}`);
+      }
+
+      if (name === 'ciss_age_child' || name === 'ciss_age_adult') {
+        const group = name === 'ciss_age_adult' ? 'adult' : 'child';
+        if (typeof mod._setCissAgeGroup === 'function') mod._setCissAgeGroup(group);
+        else if (mod._summary && mod._summary.ciss) {
+          mod._summary.ciss.ageGroup = group;
+          mod._summary.ciss.threshold = group === 'adult' ? 21 : 16;
+        }
+        return ok(group === 'adult' ? 'CISS người lớn ≥21' : 'CISS trẻ em ≥16');
+      }
+
+      if (name === 'npc_field') {
+        if (tab !== 'npc') return fail('Chuyển sang tab NPC trước khi chọn Break/Recovery');
+        const raw = String(payloadValue(payload) || payload.field || '').trim();
+        const field = (raw === 'recoveryCm' || raw === 'recovery') ? 'recoveryCm'
+          : ((raw === 'breakCm' || raw === 'break') ? 'breakCm' : null);
+        if (!field) return fail('Trường NPC không hợp lệ');
+        mod._remoteNpcField = field;
+        return ok(`Đang chỉnh ${field === 'recoveryCm' ? 'Recovery' : 'Break'}`);
+      }
+
+      if (name === 'npc_ttn') {
+        if (tab !== 'npc') return fail('Chuyển sang tab NPC trước khi bật TTN');
+        const trialIdx = bnearNpcTrialIndex(mod);
+        if (typeof mod._toggleNpcTtn !== 'function') return fail('Chưa hỗ trợ TTN');
+        mod._toggleNpcTtn(trialIdx);
+        const trial = (bnearSummary(mod).npc.trials || [])[trialIdx];
+        return ok(`Lần ${trialIdx + 1}: ${trial && trial.ttn ? 'TTN (0 cm)' : 'Bỏ TTN'}`);
+      }
+
+      if (name === 'npc_minus' || name === 'npc_plus') {
+        if (tab !== 'npc') return fail('Chuyển sang tab NPC trước khi chỉnh ±0.5 cm');
+        const trialIdx = bnearNpcTrialIndex(mod);
+        const field = bnearNpcField(mod);
+        const delta = name === 'npc_plus' ? 0.5 : -0.5;
+        if (typeof mod._nudgeNpcField !== 'function') return fail('Chưa hỗ trợ chỉnh NPC');
+        const changed = mod._nudgeNpcField(trialIdx, field, delta);
+        if (!changed) return fail('Lượt TTN khóa 0 cm hoặc không chỉnh được');
+        const trial = (bnearSummary(mod).npc.trials || [])[trialIdx] || {};
+        const val = field === 'recoveryCm' ? trial.recoveryCm : trial.breakCm;
+        const m = bnearModel();
+        return ok(`Lần ${trialIdx + 1} ${field === 'recoveryCm' ? 'Recovery' : 'Break'} ${m ? m.formatNpcCm(val) : val} cm`);
+      }
+
+      if (name === 'nrapra_field') {
+        if (tab !== 'nra_pra') return fail('Chuyển sang tab NRA / PRA trước khi chọn trường');
+        const raw = String(payloadValue(payload) || payload.field || '').trim();
+        const hit = BNEAR_DIOPTER_FIELDS.find((f) => f.value === raw || f.id === raw);
+        if (!hit) return fail('Trường NRA/PRA không hợp lệ');
+        mod._remoteNraField = hit.value;
+        return ok(`Đang chỉnh ${hit.label}`);
+      }
+
+      if (name === 'nrapra_minus' || name === 'nrapra_plus') {
+        if (tab !== 'nra_pra') return fail('Chuyển sang tab NRA / PRA trước khi chỉnh ±0.25 D');
+        const target = bnearDiopterTarget(mod);
+        const delta = name === 'nrapra_plus' ? 0.25 : -0.25;
+        if (typeof mod._nudgeNraPraField !== 'function') return fail('Chưa hỗ trợ chỉnh NRA/PRA');
+        const changed = mod._nudgeNraPraField(target.entry, target.field, delta);
+        if (!changed) return fail('Không chỉnh được (Blur đang là Không nhòe X)');
+        const s = bnearSummary(mod);
+        const entry = target.entry === 'pra' ? s.nra_pra.pra : s.nra_pra.nra;
+        const m = bnearModel();
+        const formatted = m ? (target.entry === 'pra' ? m.formatPra(entry) : m.formatNra(entry)) : '';
+        return ok(`${target.label}: ${formatted}`);
+      }
+
+      if (name === 'nrapra_blur_x') {
+        if (tab !== 'nra_pra') return fail('Chuyển sang tab NRA / PRA trước khi bật Không nhòe X');
+        const target = bnearDiopterTarget(mod);
+        const s = bnearSummary(mod);
+        const entryObj = target.entry === 'pra' ? s.nra_pra.pra : s.nra_pra.nra;
+        const next = !entryObj.blurAbsent;
+        const changed = typeof mod._setField === 'function'
+          ? mod._setField(`nra_pra.${target.entry}.blurAbsent`, next)
+          : false;
+        if (!changed) return fail('Không bật/tắt được Không nhòe (X)');
+        return ok(`${target.entry === 'pra' ? 'PRA' : 'NRA'} ${next ? 'Không nhòe (X)' : 'bỏ X'}`);
+      }
+
+      return fail('Hành động không hỗ trợ');
+    }
+
+    return fail('Lệnh không hỗ trợ');
+  },
+};
+
+// ================================================================
 //  Registry
 // ================================================================
 const ADAPTERS = new Map([
@@ -3309,6 +3669,7 @@ const ADAPTERS = new Map([
   ['near-fcc-grid', fccNearGridAdapter],
   ['binocular-balance', binocularBalanceAdapter],
   ['emr-refraction-summary', refractionSummaryAdapter],
+  ['binocular-near-assessment', binocularNearAdapter],
   ['dynamic-vergence', dynamicVergenceAdapter],
   ['retina-amsler', amslerAdapter],
   ['retina-ishihara', ishiharaAdapter],

@@ -3281,11 +3281,11 @@ function readSwExpectations() {
       phoneAfterReload.hash === `#kiosk=${kioskId}`,
       `status="${phoneAfterReload.status}", locked=${phoneAfterReload.locked}, hash=${phoneAfterReload.hash}, channelOk=${phoneAfterReload.channelId === initialChannelId}`);
 
-    // Picker 30 bài (6 nhóm + Tất cả) trên 390×844.
+    // Picker 31 bài (6 nhóm + Tất cả) trên 390×844.
     await remote.click('#remote-picker-btn');
-    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 30 bài',
+    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 31 bài',
       () => document.getElementById('remote-picker-overlay')?.hidden === false &&
-        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 30, null, 5000);
+        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 31, null, 5000);
     const pickerInfo = await remote.evaluate(async () => {
       const ids = Array.from(document.querySelectorAll('#remote-picker-list [data-test-id]'))
         .map((b) => b.dataset.testId);
@@ -3304,8 +3304,8 @@ function readSwExpectations() {
       };
     });
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-picker-390.png') });
-    check('Remote v3 Picker 390×844: đủ 30/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
-      pickerInfo.ids.length === 30 &&
+    check('Remote v3 Picker 390×844: đủ 31/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
+      pickerInfo.ids.length === 31 &&
       JSON.stringify(pickerInfo.ids) === JSON.stringify(pickerInfo.catalog) &&
       ['all', 'far', 'near', 'binocular', 'neuro', 'pediatric', 'auto'].every((g) => pickerInfo.tabs.includes(g)) &&
       pickerInfo.activeId === 'far-vision-etdrs' &&
@@ -3335,7 +3335,7 @@ function readSwExpectations() {
       selectHostDialog === 0,
       `auto=${autoTabCount}, isVa=${pickerSelect.isVa}, label="${pickerSelect.label}", testId=${pickerSelect.testId}, dialog=${selectHostDialog}`);
 
-    // Vòng lặp đủ 30/30 bài Khám trên Host + Remote 390×844.
+    // Vòng lặp đủ 31/31 bài Khám trên Host + Remote 390×844.
     const catalogIds = await page.evaluate(async () => (await import('/js/remote_catalog.js')).REMOTE_TEST_IDS.slice());
     const loopFailures = [];
     const loopResults = [];
@@ -3344,7 +3344,7 @@ function readSwExpectations() {
       const hostOk = await waitForUi(page, `SELECT_TEST ${id}: Host mở bài + mirror`,
         (tid) => window.__state.currentTest === tid &&
           window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
-      const phoneOk = await waitPhoneMirror(remote, `Remote 30/30: ${id} nhận mirror + view hợp lệ`,
+      const phoneOk = await waitPhoneMirror(remote, `Remote 31/31: ${id} nhận mirror + view hợp lệ`,
         (tid) => {
           const c = window.__remoteClient;
           const m = c && c.mirror;
@@ -3400,13 +3400,13 @@ function readSwExpectations() {
           `over=${info.overflowX} minBtn=${info.minButton?.toFixed(1)} bytes=${info.bytes} phi=${info.phi}`);
       }
     }
-    check('Remote v3 30/30 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
-      loopFailures.length === 0 && loopResults.length === 30 &&
-      new Set(loopResults.map((r) => r.id)).size === 30,
-      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `30/30 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
+    check('Remote v3 31/31 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
+      loopFailures.length === 0 && loopResults.length === 31 &&
+      new Set(loopResults.map((r) => r.id)).size === 31,
+      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `31/31 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
     const loopViews = loopResults.reduce((acc, r) => { acc[r.info.view] = (acc[r.info.view] || 0) + 1; return acc; }, {});
-    check('Remote v3 30/30 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
-      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 26,
+    check('Remote v3 31/31 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
+      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 27,
       JSON.stringify(loopViews));
 
     // Thực thi ít nhất 1 lệnh thật cho mỗi nhóm bài (6 nhóm).
@@ -4600,10 +4600,10 @@ function readSwExpectations() {
       };
     });
     // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
-    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 30 sau khi thêm FCC gần
-    // 40 cm + Cân bằng cầu hai mắt (A1.6) + Tóm tắt Khúc xạ (A6); nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 30 menu, alias cũ hoạt động',
-      vaMenu.count === 30 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 31 sau khi thêm FCC gần
+    // 40 cm + Cân bằng cầu hai mắt (A1.6) + Tóm tắt Khúc xạ (A6) + A2 Đợt 3; nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 31 menu, alias cũ hoạt động',
+      vaMenu.count === 31 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -11240,9 +11240,10 @@ function readSwExpectations() {
         overrides: window.__TEST_DISTANCE_M || {},
       };
     });
-    check('Wave 4.5 distance: đủ 30/30 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
-      w45Dist.menuCount === 30 && w45Dist.missing.length === 0 &&
+    check('Wave 4.5 distance: đủ 31/31 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara/A2',
+      w45Dist.menuCount === 31 && w45Dist.missing.length === 0 &&
       w45Dist.overrides['near-fcc-grid'] === 0.4 &&
+      w45Dist.overrides['binocular-near-assessment'] === 0.4 &&
       w45Dist.overrides['retina-pelli-robson'] === 1 &&
       w45Dist.overrides['retina-amsler'] === 0.33 &&
       w45Dist.overrides['accommodation'] === 0.4 &&
@@ -13618,8 +13619,8 @@ function readSwExpectations() {
       const b7RegSet = new Set(Object.keys(b7Registry.routes));
       const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
         Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
-      check('B7 registry: đủ 30 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
-        b7Registry.menuCount === 30 && b7Registry.registered === 30 &&
+      check('B7 registry: đủ 31 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 31 && b7Registry.registered === 31 &&
         b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
         b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
         `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +
@@ -14879,9 +14880,10 @@ function readSwExpectations() {
       `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
 
     // ================================================================
-    // Docs 30/30 — Đủ 30 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
+    // Docs 31/31 — Đủ 31 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
     // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm.
     // A6 Đợt 4: nâng 29 → 30 (bổ sung bài thứ 30 emr-refraction-summary — Tóm tắt Khúc xạ & Hai mắt).
+    // A2 Đợt 4: nâng 30 → 31 (bổ sung bài thứ 31 binocular-near-assessment — CISS · NPC · NRA/PRA).
     // ================================================================
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => {
@@ -14892,10 +14894,11 @@ function readSwExpectations() {
       }
     });
     await page.waitForTimeout(150);
-    const all30Ids = [
+    const all31Ids = [
       'far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified',
       'near-vision-logmar', 'near-vision-npoint', 'near-fcc-grid',
       'astigmatism', 'jcc-simulation', 'binocular-balance', 'emr-refraction-summary', 'accommodation', 'binocular', 'dynamic-vergence',
+      'binocular-near-assessment',
       'retina-amsler', 'retina-pelli-robson', 'retina-ishihara', 'retina-hrr',
       'color-vision-d15', 'neuro-red-desat', 'neuro-okn', 'neuro-duochrome',
       'schober-heterophoria', 'maddox-grid',
@@ -14905,7 +14908,7 @@ function readSwExpectations() {
       'binocular-auto-stereo-random-dot',
     ];
     const docsAuditRows = [];
-    for (const tid of all30Ids) {
+    for (const tid of all31Ids) {
       await openTest(tid);
       if (tid === 'dynamic-fixation') {
         await page.evaluate(() => {
@@ -14955,14 +14958,14 @@ function readSwExpectations() {
         inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
       };
     }, doc30Hrefs);
-    const docs30Ok = docsAuditRows.length === 30 &&
+    const docs31Ok = docsAuditRows.length === 31 &&
       docsAuditRows.every((r) =>
         r.found && r.visible && r.targetBlank && /Hướng dẫn/.test(r.text) &&
         /^\/docs\/.+\.html$/.test(r.href) && r.href !== '/docs/overview.html') &&
-      doc30Hrefs.length === 30 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
-    check('Docs 30/30: tất cả 30 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
-      docs30Ok,
-      `unique=${doc30Hrefs.length}/30, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
+      doc30Hrefs.length === 31 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
+    check('Docs 31/31: tất cả 31 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
+      docs31Ok,
+      `unique=${doc30Hrefs.length}/31, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
       `missing=${docsAuditRows.filter((r) => !r.found || !r.visible || r.href === '/docs/overview.html').map((r) => `${r.id}:${r.href}`).join(',')}`);
 
     // 390×844 mobile: Pelli-Robson vẫn hiện nút Hướng dẫn + Heidi/Fixation không kích hoạt nhầm
@@ -15431,6 +15434,447 @@ function readSwExpectations() {
       `reset=${JSON.stringify(a6Reset)}, mobile=${JSON.stringify(a6Mobile)}`);
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.waitForTimeout(200);
+
+    // ================================================================
+    // A2 Đợt 4 — E2E Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA):
+    // no-gate + chip 0.4 m + Mirror Tạm nghỉ; gõ S/M trong ô ghi chú;
+    // chặn fake-save; chấm CISS trẻ em 18/60 dương tính + NPC 2 lần
+    // (NPC giảm & mệt quy tụ) + NRA/PRA → phím S lưu 1 lần + Outbox;
+    // báo cáo 1 khối .emr-bnear-card + CSV sạch; đổi bệnh nhân reset;
+    // mobile 390×844 + artifact a2-binocular-near-390.png.
+    // ================================================================
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const dm = window.__displayManager;
+      window.__a2PrevExam = window.__currentExam;
+      window.__a2SavedCal = window.isCalibrationValid;
+      window.__a2SavedMirror = dm ? dm.isMirrorEnabled() : false;
+      window.isCalibrationValid = () => false;
+      if (dm) dm.setMirrorMode(true);
+      window.__currentExam = null;
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+    await openTest('binocular-near-assessment');
+    await page.waitForTimeout(250);
+    const a2Open = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="bnear-root"]');
+      const top = board?.querySelector('#bnear-hud');
+      const stage = board?.querySelector('#bnear-stage');
+      const controls = board?.querySelector('#bnear-controls');
+      const rows = controls ? [...controls.querySelectorAll('.bnear-row')] : [];
+      const topEls = top
+        ? [...top.children].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+        : [];
+      const singleRow = topEls.length > 0 &&
+        topEls.every((r) => Math.abs((r.top + r.bottom) / 2 - (topEls[0].top + topEls[0].bottom) / 2) < 22);
+      const chip = document.getElementById('distance-indicator');
+      const overlay = document.querySelector('.global-dialog-overlay, .global-dialog-confirm, .cc-modal-overlay');
+      const overlayVisible = !!overlay && getComputedStyle(overlay).display !== 'none' &&
+        overlay.getBoundingClientRect().width > 0;
+      const badge = document.getElementById('mirror-mode-indicator');
+      return {
+        rendered: !!root && root.classList.contains('vt-shell--vertical'),
+        overlayVisible,
+        activeDistance: Number(window.__calibrator?.distanceM),
+        chipVisible: !!chip && getComputedStyle(chip).display !== 'none' && chip.getBoundingClientRect().width > 0,
+        chipText: (chip?.textContent || '').trim(),
+        mirrorApplied: document.getElementById('workspace-diagnostic')?.getAttribute('data-mirror-applied'),
+        stageTransform: stage ? getComputedStyle(stage).transform : '',
+        badgeText: (badge?.textContent || '').trim(),
+        topInteractive: top ? top.querySelectorAll('button,input,select,textarea,a').length : -1,
+        singleRow,
+        rowCount: rows.length,
+        saveLabelHook: !!board?.querySelector('[data-test="bnear-save-btn"] [data-vt-save-label]'),
+        docHref: board?.querySelector('[data-test="bnear-doc-link"]')?.getAttribute('href') || '',
+      };
+    });
+    check('A2 E2E #1: chưa hiệu chuẩn + Mirror vẫn mở bài (no-gate), chip 0.4 m, Mirror Tạm nghỉ, HUD trên 1 hàng 0 control / dưới 2 hàng + docs',
+      a2Open.rendered && !a2Open.overlayVisible && Math.abs(a2Open.activeDistance - 0.4) < 1e-6 &&
+      a2Open.chipVisible && /0\.4\s*m/.test(a2Open.chipText) &&
+      a2Open.mirrorApplied === 'false' && a2Open.stageTransform === 'none' &&
+      /Tạm nghỉ/.test(a2Open.badgeText) && a2Open.topInteractive === 0 &&
+      a2Open.singleRow && a2Open.rowCount === 2 && a2Open.saveLabelHook &&
+      a2Open.docHref === '/docs/binocular_near_assessment.html',
+      `open=${JSON.stringify(a2Open)}`);
+
+    // Chưa mở phiên: gõ 's'/'m' trong ô ghi chú NPC & NRA/PRA không kích Lưu/Mirror; bấm Lưu bị chặn fake-save, giữ dữ liệu.
+    await page.evaluate(() => {
+      window.__a2Events = [];
+      if (!window.__a2HostCapBound) {
+        window.__a2HostCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.testId === 'binocular-near-assessment') {
+            window.__a2Events.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+    });
+    await page.locator('[data-test="bnear-tab-npc"]').click();
+    await page.waitForTimeout(100);
+    const a2NpcNote = page.locator('[data-test="bnear-npc-note"]');
+    await a2NpcNote.click();
+    await page.keyboard.type('sm');
+    await page.waitForTimeout(120);
+    await page.locator('[data-test="bnear-tab-nra_pra"]').click();
+    await page.waitForTimeout(100);
+    const a2NraNote = page.locator('[data-test="bnear-nrapra-note"]');
+    await a2NraNote.click();
+    await page.keyboard.type('sm');
+    await page.waitForTimeout(120);
+    const a2TypingGuard = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-near-assessment');
+      return {
+        npcNote: document.querySelector('[data-test="bnear-npc-note"]')?.value || '',
+        nraNote: document.querySelector('[data-test="bnear-nrapra-note"]')?.value || '',
+        stateNpcNote: mod?._summary?.npc?.note || '',
+        stateNraNote: mod?._summary?.nra_pra?.note || '',
+        saved: mod?._saved,
+        events: (window.__a2Events || []).length,
+        mirror: window.__displayManager?.isMirrorEnabled() === true,
+      };
+    });
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.locator('[data-test="bnear-save-btn"]').click();
+    await page.waitForTimeout(200);
+    const a2FakeSave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-near-assessment');
+      return {
+        saved: mod?._saved,
+        attempted: mod?._saveAttempted,
+        events: (window.__a2Events || []).length,
+        npcNote: document.querySelector('[data-test="bnear-npc-note"]')?.value || '',
+        nraNote: document.querySelector('[data-test="bnear-nrapra-note"]')?.value || '',
+        status: mod?._statusMessage || '',
+        saveState: document.getElementById('bnear-save-btn')?.dataset.saveState || '',
+      };
+    });
+    check('A2 E2E #2: gõ "s"/"m" trong ghi chú NPC & NRA/PRA không kích Lưu/Mirror; chưa mở phiên bấm Lưu bị chặn fake-save, giữ nguyên ghi chú',
+      a2TypingGuard.npcNote === 'sm' && a2TypingGuard.nraNote === 'sm' &&
+      a2TypingGuard.stateNpcNote === 'sm' && a2TypingGuard.stateNraNote === 'sm' &&
+      a2TypingGuard.saved === false && a2TypingGuard.events === 0 && a2TypingGuard.mirror === true &&
+      a2FakeSave.saved === false && a2FakeSave.events === 0 &&
+      a2FakeSave.npcNote === 'sm' && a2FakeSave.nraNote === 'sm' &&
+      /Chưa mở phiên khám/.test(a2FakeSave.status) && a2FakeSave.saveState === 'blocked',
+      `typing=${JSON.stringify(a2TypingGuard)}, fake=${JSON.stringify(a2FakeSave)}`);
+
+    // Mở phiên bệnh nhân trẻ em 12 tuổi → tự ngưỡng ≥16; chấm đủ 15 câu = 18 điểm; NPC 2 lần; NRA/PRA 40 cm.
+    await page.evaluate(() => {
+      const now = Date.now();
+      window.__currentExam = {
+        patientId: '0900000011_A2_2014', patientName: 'Bệnh Nhân Kiểm Thử A2', patientAge: 12,
+        patientYOB: '2014', startTime: now - 1000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    await page.waitForTimeout(200);
+    await page.locator('[data-test="bnear-tab-ciss"]').click();
+    await page.waitForTimeout(100);
+    const a2ChildDefault = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-near-assessment');
+      return {
+        ageGroup: mod?._summary?.ciss?.ageGroup,
+        threshold: mod?._summary?.ciss?.threshold,
+        childPressed: document.querySelector('[data-test="bnear-ciss-age-child"]')?.getAttribute('aria-pressed'),
+        noteCleared: (document.querySelector('[data-test="bnear-npc-note"]')?.value || '') === '',
+      };
+    });
+    await page.evaluate(() => {
+      const answers = [1, 1, 1, 1, 0, 1, 2, 1, 2, 1, 1, 2, 1, 1, 2]; // tổng 18
+      answers.forEach((score, i) => {
+        const btn = document.querySelector('[data-test="bnear-ciss-q' + (i + 1) + '-score' + score + '"]');
+        if (btn) btn.click();
+      });
+    });
+    const a2CissOk = await waitForUi(page, 'A2 E2E #3: CISS trẻ em 18/60 dương tính + disclaimer',
+      () => {
+        const mod = window.__getTestModule('binocular-near-assessment');
+        return mod?._summary?.ciss?.answeredCount === 15 &&
+          mod._summary.ciss.totalScore === 18 && mod._summary.ciss.positive === true &&
+          (document.getElementById('bnear-ciss-total')?.textContent || '').trim() === '18' &&
+          /Dương tính/.test(document.getElementById('bnear-ciss-verdict')?.textContent || '');
+      }, null, 5000);
+    await page.locator('[data-test="bnear-tab-npc"]').click();
+    await page.waitForTimeout(100);
+    await page.locator('[data-test="bnear-npc-break-0"]').fill('6');
+    await page.locator('[data-test="bnear-npc-recovery-0"]').fill('9');
+    await page.locator('[data-test="bnear-npc-break-1"]').fill('9.5');
+    await page.locator('[data-test="bnear-npc-recovery-1"]').fill('13');
+    const a2NpcOk = await waitForUi(page, 'A2 E2E #3: NPC 2 lần — NPC giảm & mệt quy tụ',
+      () => {
+        const m = window.__getTestModule('binocular-near-assessment');
+        const s = m?._summary?.npc;
+        return s && s.trials[0].breakCm === 6 && s.trials[0].recoveryCm === 9 &&
+          s.trials[1].breakCm === 9.5 && s.trials[1].recoveryCm === 13 &&
+          /Có mệt quy tụ/.test(document.getElementById('bnear-npc-fatigue')?.textContent || '');
+      }, null, 5000);
+    await page.locator('[data-test="bnear-tab-nra_pra"]').click();
+    await page.waitForTimeout(100);
+    await page.locator('[data-test="bnear-nra-blur"]').fill('2');
+    await page.locator('[data-test="bnear-nra-break"]').fill('2.5');
+    await page.locator('[data-test="bnear-nra-recovery"]').fill('2');
+    await page.locator('[data-test="bnear-pra-blur"]').fill('-1.25');
+    await page.locator('[data-test="bnear-pra-break"]').fill('-1.75');
+    await page.locator('[data-test="bnear-pra-recovery"]').fill('-1.25');
+    const a2NraPraOk = await waitForUi(page, 'A2 E2E #3: NRA/PRA 40 cm đủ Blur/Break/Recovery',
+      () => {
+        const mod = window.__getTestModule('binocular-near-assessment');
+        const np = mod?._summary?.nra_pra;
+        return !!np && np.nra.blurD === 2 && np.nra.breakD === 2.5 && np.nra.recoveryD === 2 &&
+          np.pra.blurD === -1.25 && np.pra.breakD === -1.75 && np.pra.recoveryD === -1.25 &&
+          /\+2\.00 \/ \+2\.50 \/ \+2\.00 D/.test(document.getElementById('bnear-nra-summary')?.textContent || '') &&
+          /-1\.25 \/ -1\.75 \/ -1\.25 D/.test(document.getElementById('bnear-pra-summary')?.textContent || '');
+      }, null, 5000);
+    const a2CissPanel = await page.evaluate(() => {
+      const m = window.__getTestModule('binocular-near-assessment');
+      return {
+        ageGroup: m?._summary?.ciss?.ageGroup,
+        threshold: m?._summary?.ciss?.threshold,
+        total: m?._summary?.ciss?.totalScore,
+        positive: m?._summary?.ciss?.positive,
+        disclaimer: document.querySelector('[data-test="bnear-ciss-disclaimer"]')?.textContent || '',
+        npcAvgBreak: (document.getElementById('bnear-npc-avg-break')?.textContent || '').trim(),
+        npcAvgRec: (document.getElementById('bnear-npc-avg-rec')?.textContent || '').trim(),
+        fatigue: (document.getElementById('bnear-npc-fatigue')?.textContent || '').trim(),
+        warnings: (document.getElementById('bnear-npc-warnings')?.textContent || '').trim(),
+      };
+    });
+    await page.evaluate(() => {
+      window.__a2Enqueued = [];
+      const q = window.OfflineSyncQueue;
+      if (q && typeof q.enqueueSession === 'function' && !q.__a2Wrap) {
+        const orig = q.enqueueSession.bind(q);
+        q.__a2Wrap = true;
+        q.enqueueSession = (pid, rec) => {
+          window.__a2Enqueued.push({
+            pid, id: rec && rec.id, test_id: rec && rec.test_id, gameName: rec && rec.gameName,
+          });
+          return orig(pid, rec);
+        };
+      }
+      if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+    });
+    await page.keyboard.press('s');
+    const a2SaveViaKey = await waitForUi(page, 'A2 E2E #3: phím S ngoài ô lưu đúng 1 lần',
+      () => window.__getTestModule('binocular-near-assessment')?._saved === true &&
+        (window.__a2Events || []).length === 1 &&
+        (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-near-assessment').length === 1 &&
+        (window.__a2Enqueued || []).filter((q) => q && q.test_id === 'binocular-near-assessment').length === 1 &&
+        /Đã lưu ✓/.test(document.getElementById('bnear-save-btn')?.textContent || ''), null, 8000);
+    const a2Saved = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-near-assessment');
+      const ev = (window.__a2Events || [])[0] || {};
+      const btn = document.getElementById('bnear-save-btn');
+      const queued = (window.__a2Enqueued || []).filter((q) => q && q.test_id === 'binocular-near-assessment');
+      const p = ev.binocular_near_payload || {};
+      return {
+        saved: mod?._saved,
+        label: (btn?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+        events: (window.__a2Events || []).length,
+        testId: ev.testId || null,
+        testType: ev.test_type || null,
+        eye: ev.eye_tested || null,
+        schema: p.schemaVersion || null,
+        cissTotal: p.ciss?.totalScore,
+        cissPositive: p.ciss?.positive,
+        cissThreshold: p.ciss?.threshold,
+        npcAvgBreak: p.npc?.avgBreakCm,
+        npcFatigue: p.npc?.fatigue,
+        nraDistance: p.nra_pra?.distanceM,
+        praBreak: p.nra_pra?.pra?.breakD,
+        metricsFlat: !!ev.clinical_metrics && Object.values(ev.clinical_metrics).every((v) => typeof v !== 'object' && v !== null),
+        metricsDisclaimer: ev.clinical_metrics?.['Lưu ý thang đo CISS'] || '',
+        metricsNpc: ev.clinical_metrics?.['NPC — Break / Recovery TB (cm)'] || '',
+        metricsNra: ev.clinical_metrics?.['NRA 40 cm (Blur/Break/Rec)'] || '',
+        metricsPra: ev.clinical_metrics?.['PRA 40 cm (Blur/Break/Rec)'] || '',
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-near-assessment').length,
+        queued,
+      };
+    });
+    check('A2 E2E #3: phiên trẻ em 12t tự chọn ngưỡng ≥16; CISS 18/60 dương tính + disclaimer; NPC 7.8/11.0 cm mệt quy tụ; NRA/PRA 40 cm; phím S lưu 1 lần "Đã lưu ✓" + Outbox diag-binocular-near-assessment-*',
+      a2ChildDefault.ageGroup === 'child' && a2ChildDefault.threshold === 16 &&
+      a2ChildDefault.childPressed === 'true' && a2ChildDefault.noteCleared &&
+      a2CissOk && a2NpcOk && a2NraPraOk && a2SaveViaKey &&
+      a2CissPanel.ageGroup === 'child' && a2CissPanel.threshold === 16 &&
+      a2CissPanel.total === 18 && a2CissPanel.positive === true &&
+      /chưa qua kiểm định tâm lý học chính thức/.test(a2CissPanel.disclaimer) &&
+      a2CissPanel.npcAvgBreak === '7.8' && a2CissPanel.npcAvgRec === '11.0' &&
+      /Có mệt quy tụ/.test(a2CissPanel.fatigue) && /NPC giảm/.test(a2CissPanel.warnings) &&
+      a2Saved.saved && a2Saved.label === 'Đã lưu ✓' && a2Saved.saveState === 'saved' &&
+      a2Saved.events === 1 && a2Saved.testId === 'binocular-near-assessment' &&
+      a2Saved.testType === 'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)' &&
+      a2Saved.eye === 'OU' && a2Saved.schema === 1 &&
+      a2Saved.cissTotal === 18 && a2Saved.cissPositive === true && a2Saved.cissThreshold === 16 &&
+      a2Saved.npcAvgBreak === 7.8 && a2Saved.npcFatigue === true && Math.abs(a2Saved.nraDistance - 0.4) < 1e-9 &&
+      a2Saved.praBreak === -1.75 && a2Saved.metricsFlat &&
+      /chưa qua kiểm định tâm lý học chính thức/.test(a2Saved.metricsDisclaimer) &&
+      /7\.8 \/ 11\.0 cm/.test(a2Saved.metricsNpc) &&
+      /\+2\.00 \/ \+2\.50 \/ \+2\.00 D/.test(a2Saved.metricsNra) &&
+      /-1\.25 \/ -1\.75 \/ -1\.25 D/.test(a2Saved.metricsPra) &&
+      a2Saved.results === 1 && a2Saved.queued.length === 1 &&
+      /^diag-binocular-near-assessment-/.test(a2Saved.queued[0].id || ''),
+      `default=${JSON.stringify(a2ChildDefault)}, ciss=${a2CissOk}/${JSON.stringify(a2CissPanel)}, npc=${a2NpcOk}, nra=${a2NraPraOk}, key=${a2SaveViaKey}, saved=${JSON.stringify(a2Saved)}`);
+
+    // Báo cáo Modal + In A4/PDF: 1 khối .emr-bnear-card đủ 3 mục + disclaimer, 0 lặp; CSV sạch [object Object].
+    const a2Report = await page.evaluate(() => {
+      const exam = window.__currentExam || {};
+      const modalHtml = window.examSessionManager.generateReportHTML(false, exam);
+      const printHtml = window.examSessionManager.generateReportHTML(true, exam);
+      const parse = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const text = doc.body.textContent || '';
+        return {
+          cards: doc.querySelectorAll('.emr-bnear-card').length,
+          rowsWithA2: Array.from(doc.querySelectorAll('.results-table tbody tr'))
+            .filter((tr) => /Khám Hai mắt|CISS · NPC/.test(tr.textContent || '')).length,
+          hasCiss: /CISS \(15 câu\)/.test(text),
+          hasNpc: /NPC — Điểm gần quy tụ/.test(text),
+          hasNrapra: /NRA \/ PRA tại 40 cm/.test(text),
+          hasDisclaimer: /chưa qua kiểm định tâm lý học chính thức/.test(text),
+          hasInterpret: /Nhận định tham chiếu/.test(text),
+          hasEmptyMsg: /Chưa có kết quả bài test nào/.test(text),
+        };
+      };
+      const modal = parse(modalHtml);
+      const print = parse(printHtml);
+      const onlyHtml = window.examSessionManager.generateReportHTML(false, { ...exam, results: [exam.results && exam.results[0]] });
+      const onlyDoc = new DOMParser().parseFromString(onlyHtml, 'text/html');
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      return {
+        modal, print,
+        modalCardClass: /class="emr-bnear-card"/.test(modalHtml),
+        printCardClass: /emr-bnear-card emr-bnear-card--print/.test(printHtml),
+        onlyNoEmpty: !/Chưa có kết quả bài test nào/.test(onlyDoc.body.textContent || ''),
+        onlyCard: onlyDoc.querySelectorAll('.emr-bnear-card').length === 1,
+        csvHasObject: csv.includes('[object Object]'),
+        csvHasCiss: /CISS — Tổng điểm/.test(csv),
+        csvHasNpc: /NPC — Break/.test(csv),
+        csvHasNra: /NRA 40 cm \(Blur\/Break\/Rec\)/.test(csv),
+        csvHasPra: /PRA 40 cm \(Blur\/Break\/Rec\)/.test(csv),
+      };
+    });
+    check('A2 E2E #4: báo cáo Modal + In A4/PDF có đúng 1 khối .emr-bnear-card đủ CISS/NPC/NRA-PRA + disclaimer, 0 lặp trong .results-table; CSV không có [object Object]',
+      a2Report.modalCardClass && a2Report.printCardClass &&
+      a2Report.modal.cards === 1 && a2Report.print.cards === 1 &&
+      a2Report.modal.rowsWithA2 === 0 && a2Report.print.rowsWithA2 === 0 &&
+      [a2Report.modal, a2Report.print].every((r) => r.hasCiss && r.hasNpc && r.hasNrapra &&
+        r.hasDisclaimer && r.hasInterpret && !r.hasEmptyMsg) &&
+      a2Report.onlyNoEmpty && a2Report.onlyCard &&
+      !a2Report.csvHasObject && a2Report.csvHasCiss && a2Report.csvHasNpc &&
+      a2Report.csvHasNra && a2Report.csvHasPra,
+      `modal=${JSON.stringify(a2Report.modal)}, print=${JSON.stringify(a2Report.print)}, only=${a2Report.onlyCard}/${a2Report.onlyNoEmpty}, csv=${a2Report.csvHasObject}/${a2Report.csvHasCiss}/${a2Report.csvHasNpc}/${a2Report.csvHasNra}/${a2Report.csvHasPra}`);
+
+    // Đổi bệnh nhân → reset sạch dữ liệu cả 3 tab; mobile 390×844.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: '0900000012_A2_OTHER', patientName: 'Bệnh Nhân Khác A2', patientAge: 30,
+        patientYOB: '1996', startTime: Date.now() + 60000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    const a2ResetOk = await waitForUi(page, 'A2 E2E #5: đổi bệnh nhân reset sạch 3 tab',
+      () => {
+        const mod = window.__getTestModule('binocular-near-assessment');
+        const s = mod && mod._summary;
+        return !!s && s.ciss.answeredCount === 0 && s.ciss.totalScore === null &&
+          s.npc.trials.every((t) => t.breakCm === null && t.recoveryCm === null && !t.ttn) &&
+          s.nra_pra.nra.blurD === null && s.nra_pra.pra.blurD === null &&
+          s.npc.note === '' && s.nra_pra.note === '';
+      }, null, 5000);
+    const a2Reset = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-near-assessment');
+      const s = mod?._summary;
+      const textInputs = Array.from(document.querySelectorAll('#bnear-root input[type="number"], #bnear-root textarea'))
+        .map((el) => el.value);
+      return {
+        saved: mod?._saved,
+        answered: (document.getElementById('bnear-ciss-answered')?.textContent || '').trim(),
+        cissTotal: (document.getElementById('bnear-ciss-total')?.textContent || '').trim(),
+        verdict: (document.getElementById('bnear-ciss-verdict')?.textContent || '').trim(),
+        npcAvgBreak: (document.getElementById('bnear-npc-avg-break')?.textContent || '').trim(),
+        npcAvgRec: (document.getElementById('bnear-npc-avg-rec')?.textContent || '').trim(),
+        nraSummary: (document.getElementById('bnear-nra-summary')?.textContent || '').trim(),
+        praSummary: (document.getElementById('bnear-pra-summary')?.textContent || '').trim(),
+        hudCiss: (document.getElementById('bnear-hud-ciss')?.textContent || '').trim(),
+        hudNpc: (document.getElementById('bnear-hud-npc')?.textContent || '').trim(),
+        hudNra: (document.getElementById('bnear-hud-nra')?.textContent || '').trim(),
+        hudPra: (document.getElementById('bnear-hud-pra')?.textContent || '').trim(),
+        inputsEmpty: textInputs.length > 0 && textInputs.every((v) => v === ''),
+        stateNotesEmpty: s?.npc?.note === '' && s?.nra_pra?.note === '',
+      };
+    });
+    check('A2 E2E #5: đổi bệnh nhân (exam:session-started) reset sạch 100% cả 3 tab CISS/NPC/NRA-PRA (state + UI + HUD)',
+      a2ResetOk && a2Reset.saved === false &&
+      a2Reset.answered === '0' && a2Reset.cissTotal === '—' && a2Reset.verdict === 'Chưa đo' &&
+      a2Reset.npcAvgBreak === '—' && a2Reset.npcAvgRec === '—' &&
+      a2Reset.nraSummary.includes('Chưa đo') && a2Reset.praSummary.includes('Chưa đo') &&
+      a2Reset.hudCiss === 'Chưa đo' && a2Reset.hudNpc === 'Chưa đo' &&
+      a2Reset.hudNra === 'Chưa đo' && a2Reset.hudPra === 'Chưa đo' &&
+      a2Reset.inputsEmpty && a2Reset.stateNotesEmpty,
+      JSON.stringify(a2Reset));
+
+    await page.evaluate(() => {
+      document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.locator('[data-test="bnear-tab-nra_pra"]').click();
+    await page.waitForTimeout(120);
+    const a2Mobile = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="bnear-root"]');
+      const top = board?.querySelector('#bnear-hud');
+      const stage = board?.querySelector('#bnear-stage');
+      const controls = board?.querySelector('#bnear-controls');
+      const saveBtn = board?.querySelector('[data-test="bnear-save-btn"]');
+      const docLink = board?.querySelector('[data-test="bnear-doc-link"]');
+      const visibleButtons = [...(board?.querySelectorAll('button') || [])].filter((b) => b.offsetParent !== null);
+      const minBtn = visibleButtons.length
+        ? Math.min(...visibleButtons.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+        : 0;
+      const saveRect = saveBtn?.getBoundingClientRect();
+      const docRect = docLink?.getBoundingClientRect();
+      const controlsRect = controls?.getBoundingClientRect();
+      const cards = board ? [...board.querySelectorAll('.bnear-nrapra-card')].map((c) => c.getBoundingClientRect()) : [];
+      const stacked = cards.length === 2 && cards.every((r, i) => i === 0 || r.top >= cards[i - 1].bottom - 2);
+      const hit = saveRect ? document.elementFromPoint(saveRect.left + saveRect.width / 2, saveRect.top + saveRect.height / 2) : null;
+      const inputs = [...(board?.querySelectorAll('.bnear-input,.bnear-select,.bnear-note-input') || [])]
+        .filter((e) => e.offsetParent !== null);
+      const minInputH = inputs.length ? Math.min(...inputs.map((e) => e.getBoundingClientRect().height)) : 0;
+      const maxInputFont = inputs.length ? Math.max(...inputs.map((e) => parseFloat(getComputedStyle(e).fontSize) || 0)) : 0;
+      return {
+        overflowX: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+          stage ? stage.scrollWidth - stage.clientWidth : 0),
+        rootVertical: !!root?.classList.contains('vt-shell--vertical'),
+        topInteractive: top ? top.querySelectorAll('button,input,select,textarea,a').length : -1,
+        minBtn,
+        minInputH,
+        maxInputFont,
+        saveH: saveRect?.height || 0,
+        docH: docRect?.height || 0,
+        saveVisible: !!saveRect && saveRect.width > 0 && saveRect.height > 0 && saveRect.bottom <= window.innerHeight + 1,
+        saveHitInside: !!hit && (hit === saveBtn || !!hit.closest?.('[data-test="bnear-save-btn"]')),
+        controlsInViewport: !!controlsRect && controlsRect.bottom <= window.innerHeight + 1,
+        stacked,
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'a2-binocular-near-390.png') });
+    check('A2 E2E #6: 390×844 overflowX ≤ 2, mọi nút ≥ 44px, ô nhập ≥ 44px/16px, 2 thẻ NRA/PRA xếp dọc, nút Lưu hiển thị & click được; artifact a2-binocular-near-390.png',
+      a2Mobile.rootVertical && a2Mobile.overflowX <= 2 && a2Mobile.topInteractive === 0 &&
+      a2Mobile.minBtn >= 44 && a2Mobile.minInputH >= 44 && a2Mobile.maxInputFont >= 16 &&
+      a2Mobile.saveH >= 44 && a2Mobile.docH >= 44 && a2Mobile.saveVisible &&
+      a2Mobile.saveHitInside && a2Mobile.controlsInViewport && a2Mobile.stacked,
+      JSON.stringify(a2Mobile));
+
+    await page.evaluate(() => {
+      window.isCalibrationValid = window.__a2SavedCal;
+      const dm = window.__displayManager;
+      if (dm) dm.setMirrorMode(!!window.__a2SavedMirror);
+      window.__currentExam = window.__a2PrevExam || null;
+    });
 
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.evaluate(() => {
