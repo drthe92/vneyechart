@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-da231d18';
+self.APP_CACHE = 'vision-emr-app-374a8115';
 
 self.PRECACHE_APP_SHELL = [
   '/css/binocular_near_assessment.css',
@@ -115,6 +115,7 @@ self.PRECACHE_APP_SHELL = [
   '/modules/auto_stereo_random_dot.js',
   '/modules/binocular_balance.js',
   '/modules/binocular_game_engine.js',
+  '/modules/binocular_near_assessment.js',
   '/modules/cam_visual_stimulator_game.js',
   '/modules/color_hrr_engine.js',
   '/modules/color_pretest_helper.js',

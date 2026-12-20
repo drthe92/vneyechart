@@ -69,7 +69,8 @@
         'Preferential Looking Heidi',
         'Maddox Grid',
         'Crosstalk 3D',
-        'Tóm tắt Khúc xạ & Hai mắt'
+        'Tóm tắt Khúc xạ & Hai mắt',
+        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)'
     ];
 
     // Manual Entry Modal elements reference

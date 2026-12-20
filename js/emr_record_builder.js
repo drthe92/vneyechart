@@ -246,7 +246,8 @@
         'Duochrome (Red-Green)': { test_id: 'neuro-duochrome', label: 'Duochrome' },
         'Schober_Heterophoria': { test_id: 'schober-heterophoria', label: 'Schober' },
         'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' },
-        'Tóm tắt Khúc xạ & Hai mắt': { test_id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ & Hai mắt' }
+        'Tóm tắt Khúc xạ & Hai mắt': { test_id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ & Hai mắt' },
+        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)': { test_id: 'binocular-near-assessment', label: 'CISS · NPC · NRA/PRA' }
     };
 
     /** Module chỉ gửi `testId` (không có test_type) → vẫn phải đồng bộ. */
@@ -345,12 +346,24 @@
         const rsumPayload = (r && r.refraction_summary_payload && typeof r.refraction_summary_payload === 'object')
             ? r.refraction_summary_payload
             : null;
+        // A2: bảo toàn nguyên payload cấu trúc Khám Hai mắt & Điều tiết Gần
+        // (CISS · NPC · NRA/PRA) — _sanitizeNumericMetrics không ép kiểu/đổi dấu.
+        const bnearPayload = (r && r.binocular_near_payload && typeof r.binocular_near_payload === 'object')
+            ? r.binocular_near_payload
+            : null;
         const sanitized = _sanitizeNumericMetrics(out);
         if (rsumPayload) {
             try {
                 sanitized.refraction_summary_payload = JSON.parse(JSON.stringify(rsumPayload));
             } catch (e) {
                 sanitized.refraction_summary_payload = rsumPayload;
+            }
+        }
+        if (bnearPayload) {
+            try {
+                sanitized.binocular_near_payload = JSON.parse(JSON.stringify(bnearPayload));
+            } catch (e) {
+                sanitized.binocular_near_payload = bnearPayload;
             }
         }
         return sanitized;

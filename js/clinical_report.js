@@ -211,8 +211,18 @@
             const type = String(r.test_type || '').trim();
             return id === 'emr-refraction-summary' || type === 'Tóm tắt Khúc xạ & Hai mắt';
         };
+        // A2 — Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA): dựng 1 khối
+        // .emr-bnear-card từ bản ghi mới nhất trong phiên, không lặp ở bảng test lẻ.
+        const _isBinocularNear = (r) => {
+            if (!r || typeof r !== 'object') return false;
+            const id = String(r.testId || r.test_id || '').trim();
+            const type = String(r.test_type || '').trim();
+            return id === 'binocular-near-assessment' ||
+                type === 'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)';
+        };
         const refractionResults = examResults.filter(_isRefractionSummary);
-        const reportResults = examResults.filter((r) => !_isRefractionSummary(r));
+        const binocularNearResults = examResults.filter(_isBinocularNear);
+        const reportResults = examResults.filter((r) => !_isRefractionSummary(r) && !_isBinocularNear(r));
         let rsumCardHtml = '';
         if (refractionResults.length > 0 && window.EmrRefractionModel &&
             typeof window.EmrRefractionModel.buildReportSummaryHTML === 'function') {
@@ -234,6 +244,27 @@
             }
         }
         if (rsumCardHtml) html += rsumCardHtml;
+        let bnearCardHtml = '';
+        if (binocularNearResults.length > 0 && window.EmrBinocularNearModel &&
+            typeof window.EmrBinocularNearModel.buildReportSummaryHTML === 'function') {
+            let latest = binocularNearResults[0];
+            let latestTs = _tsMs(latest.timestamp);
+            if (isNaN(latestTs)) latestTs = -Infinity;
+            for (let i = 1; i < binocularNearResults.length; i++) {
+                let ts = _tsMs(binocularNearResults[i].timestamp);
+                if (isNaN(ts)) ts = -Infinity;
+                if (ts >= latestTs) {
+                    latest = binocularNearResults[i];
+                    latestTs = ts;
+                }
+            }
+            try {
+                bnearCardHtml = window.EmrBinocularNearModel.buildReportSummaryHTML(latest, !!isPrintMode) || '';
+            } catch (e) {
+                bnearCardHtml = '';
+            }
+        }
+        if (bnearCardHtml) html += bnearCardHtml;
 
         // [P#4] Sắp xếp kết quả theo thứ tự lâm sàng chuẩn để Báo cáo EMR liền mạch:
         // 1) Thị lực Nhìn Xa → 2) Nhìn Gần → 3) Tương phản → 4) Hình nổi → 5) còn lại
@@ -249,7 +280,7 @@
         const orderedResults = reportResults.slice().sort((a, b) => _clinicalRank(a) - _clinicalRank(b));
 
         if (orderedResults.length === 0) {
-            if (!rsumCardHtml) html += '<p>Chưa có kết quả bài test nào.</p>';
+            if (!rsumCardHtml && !bnearCardHtml) html += '<p>Chưa có kết quả bài test nào.</p>';
         } else {
             if (isPrintMode) {
                 html += `

@@ -79,6 +79,15 @@
             return '—';
         }
 
+        // A2 — Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA): ủy quyền cho lõi.
+        if (/binocular-near-assessment/.test(moduleId) || /ciss|nra\s*\/\s*pra|điều tiết gần/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.EmrBinocularNearModel : null;
+            if (model && typeof model.interpretBinocularNear === 'function') {
+                return model.interpretBinocularNear(result);
+            }
+            return '—';
+        }
+
         // Nhi khoa — Định thị động (CSM): module gửi testId + clinical_metrics.
         if (/dynamic[\s_-]?fixation|định thị nhi/.test(type) || /dynamic-fixation/.test(moduleId)) {
             const readGrade = (needle) => {
