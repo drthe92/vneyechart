@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-ea8c3369';
+self.APP_CACHE = 'vision-emr-app-4fea89a5';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -76,6 +76,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/dashboard_controller.js',
   '/js/emr_history_viewer.js',
   '/js/emr_record_builder.js',
+  '/js/emr_refraction_model.js',
   '/js/exam_session_flow.js',
   '/js/exam_session_manager.js',
   '/js/firebase_config.js',
@@ -137,6 +138,7 @@ self.PRECACHE_APP_SHELL = [
   '/modules/rds_therapy_game.js',
   '/modules/red_cone_stimulator_game.js',
   '/modules/red_desat.js',
+  '/modules/refraction_summary.js',
   '/modules/retina_amsler.js',
   '/modules/retina_hrr.js',
   '/modules/retina_ishihara.js',
