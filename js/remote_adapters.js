@@ -101,6 +101,25 @@ function requireSaveSession() {
   if (!hasSession()) return fail('Chưa mở phiên khám — kết quả chưa được lưu.');
   return null;
 }
+function mirrorEnabled() {
+  const dm = (typeof window !== 'undefined')
+    ? (window.__displayManager || window.displayManager || null)
+    : null;
+  return !!(dm && typeof dm.isMirrorEnabled === 'function' && dm.isMirrorEnabled());
+}
+function toggleMirrorResponse() {
+  const dm = (typeof window !== 'undefined')
+    ? (window.__displayManager || window.displayManager || null)
+    : null;
+  if (!dm || typeof dm.toggleMirrorMode !== 'function') return fail('Mirror Mode chưa sẵn sàng');
+  const on = !!dm.toggleMirrorMode();
+  try {
+    if (typeof window !== 'undefined' && typeof window.__remotePublishMirror === 'function') {
+      window.__remotePublishMirror();
+    }
+  } catch (e) { /* ignore */ }
+  return ok(on ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT');
+}
 
 // ================================================================
 //  1) near-vision-npoint
@@ -183,6 +202,7 @@ const astigmatismAdapter = {
         metric('Vạch đậm nhất', hasSel ? `${formatHour(hour)}–${formatHour(h2)}` : '—'),
         metric('Trục trụ âm', hasSel ? `${axis}°` : '—'),
         metric('Nền', mod._isDuochrome ? 'Đỏ–Xanh' : 'Trắng'),
+        metric('Gương', mirrorEnabled() ? 'BẬT' : 'TẮT'),
       ],
       eyes: ['OD', 'OS'],
       eye,
@@ -193,6 +213,8 @@ const astigmatismAdapter = {
         action('axis_inc15', '+15°', { tone: 'secondary' }),
         action('toggle_duochrome', mod._isDuochrome ? 'Tắt nền Đỏ–Xanh' : 'Bật nền Đỏ–Xanh',
           { active: !!mod._isDuochrome, tone: 'secondary' }),
+        action('toggle_mirror', mirrorEnabled() ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT',
+          { active: mirrorEnabled(), tone: 'secondary' }),
         action('reset', '↺ Đặt lại', { tone: 'secondary' }),
       ],
       save: saveInfo(true, hasSel && !mod._saved, mod._saved, 'Lưu vào bệnh án'),
@@ -224,6 +246,7 @@ const astigmatismAdapter = {
         }
         return ok(mod._isDuochrome ? 'Nền Đỏ–Xanh: Bật' : 'Nền Đỏ–Xanh: Tắt');
       }
+      if (name === 'toggle_mirror') return toggleMirrorResponse();
       if (name === 'reset') {
         mod._resetAll();
         return ok('Đã đặt lại đồng hồ');
@@ -476,11 +499,112 @@ const accommodationAdapter = {
 //  5) jcc-simulation
 // ================================================================
 function jccMirrorEnabled() {
-  const dm = (typeof window !== 'undefined')
-    ? (window.__displayManager || window.displayManager || null)
-    : null;
-  return !!(dm && typeof dm.isMirrorEnabled === 'function' && dm.isMirrorEnabled());
+  return mirrorEnabled();
 }
+
+// FCC gần 40 cm — lưới chữ thập ±0.50 D, khóa cứng 40 cm
+const fccNearGridAdapter = {
+  getMirrorState(mod) {
+    const eye = ['OU', 'OD', 'OS'].includes(mod._eye) ? mod._eye : 'OU';
+    const grid = typeof mod._getGridInfo === 'function'
+      ? mod._getGridInfo()
+      : { id: mod._gridType === '3x3' ? '3x3' : '5x5', label: mod._gridType === '3x3' ? '3×3' : '5×5' };
+    const bg = typeof mod._getBackgroundInfo === 'function'
+      ? mod._getBackgroundInfo()
+      : { id: 'white', label: 'Trắng' };
+    const respInfo = typeof mod._getResponseInfo === 'function' ? mod._getResponseInfo() : null;
+    const respId = respInfo ? respInfo.id : (mod._response || null);
+    const respLabel = typeof mod._getResponseLabel === 'function' ? mod._getResponseLabel() : 'Chưa chọn';
+    const power = Number.isFinite(Number(mod._powerD)) ? Number(mod._powerD) : 1.0;
+    const hint = typeof mod._getClinicalHint === 'function' ? mod._getClinicalHint() : '';
+    const fmtPower = (v) => `${Number(v) >= 0 ? '+' : '-'}${Math.abs(Number(v)).toFixed(2)} D`;
+    return {
+      view: 'generic', testId: mod.id, label: mod.label,
+      phase: respLabel === 'Chưa chọn' ? 'Chọn phản hồi lưới' : respLabel,
+      summary: `${grid.label} · Nền ${bg.label} · FCC/Add ${fmtPower(power)} · ${respLabel}`,
+      metrics: [
+        metric('Mắt', eye),
+        metric('Cự ly', '40 cm'),
+        metric('Lưới', grid.label),
+        metric('Nền', bg.label),
+        metric('Phản hồi', respLabel),
+        metric('Công suất FCC / Add', fmtPower(power)),
+        metric('Gợi ý lâm sàng', hint || '—'),
+      ],
+      eyes: ['OU', 'OD', 'OS'],
+      eye,
+      choices: [
+        { id: 'horizontal', label: '═ Ngang rõ hơn', active: respId === 'horizontal', action: 'set_response', value: 'horizontal', tone: respId === 'horizontal' ? 'success' : 'default' },
+        { id: 'equal', label: '╬ Bằng nhau', active: respId === 'equal', action: 'set_response', value: 'equal', tone: respId === 'equal' ? 'success' : 'default' },
+        { id: 'vertical', label: '║ Dọc rõ hơn', active: respId === 'vertical', action: 'set_response', value: 'vertical', tone: respId === 'vertical' ? 'success' : 'default' },
+      ],
+      actions: [
+        action('set_grid_5x5', 'Lưới 5×5', { active: grid.id === '5x5', tone: 'secondary' }),
+        action('set_grid_3x3', 'Lưới 3×3', { active: grid.id === '3x3', tone: 'secondary' }),
+        action('set_bg_white', 'Nền Trắng', { active: bg.id === 'white', tone: 'secondary' }),
+        action('set_bg_dim', 'Nền Dịu sáng', { active: bg.id === 'dim', tone: 'secondary' }),
+        action('power_minus', '−0.25 D', { tone: 'secondary' }),
+        action('power_plus', '+0.25 D', { tone: 'secondary' }),
+      ],
+      save: saveInfo(true, !!respId && !mod._saved, mod._saved, 'Lưu kết quả'),
+      note: '1/2/3 chọn phản hồi · ↑/↓ chỉnh ±0.25 D · S lưu kết quả.',
+    };
+  },
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (type === T.SET_EYE) {
+      const eye = ['OU', 'OD', 'OS'].includes(payload.eye) ? payload.eye : null;
+      if (!eye) return fail('Mắt không hợp lệ');
+      mod._setEye(eye);
+      return ok(`Đã đổi mắt ${eye}`);
+    }
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+      if (name === 'set_response' || name === 'response' || name === 'choice') {
+        const v = String(payloadValue(payload)).toLowerCase();
+        if (!['horizontal', 'equal', 'vertical'].includes(v)) return fail('Phản hồi không hợp lệ');
+        mod._setResponse(v);
+        return ok(`Đã chọn: ${mod._getResponseLabel?.() || v}`);
+      }
+      if (name === 'set_grid' || name === 'grid' || name.startsWith('set_grid_')) {
+        const raw = name.startsWith('set_grid_') ? name.replace('set_grid_', '') : String(payloadValue(payload));
+        const grid = /3/.test(raw) ? '3x3' : '5x5';
+        mod._setGridType(grid);
+        return ok(`Lưới ${mod._getGridInfo?.().label || grid}`);
+      }
+      if (name === 'set_background' || name === 'background' || name === 'set_bg' || name.startsWith('set_bg_')) {
+        let raw = String(payloadValue(payload));
+        if (name.startsWith('set_bg_')) raw = name.replace('set_bg_', '');
+        else if (name === 'set_bg_white') raw = 'white';
+        else if (name === 'set_bg_dim') raw = 'dim';
+        const bg = /dim|dịu/i.test(raw) ? 'dim' : 'white';
+        mod._setBackground(bg);
+        return ok(`Nền ${mod._getBackgroundInfo?.().label || bg}`);
+      }
+      if (name === 'power_minus' || name === 'power_plus') {
+        mod._nudgePower(name === 'power_plus' ? 0.25 : -0.25);
+        return ok(`FCC/Add ${Number(mod._powerD).toFixed(2)} D`);
+      }
+      if (name === 'set_power') {
+        const v = num(payloadValue(payload), NaN);
+        if (!Number.isFinite(v)) return fail('Công suất không hợp lệ');
+        mod._setPower(v);
+        return ok(`FCC/Add ${Number(mod._powerD).toFixed(2)} D`);
+      }
+      return fail('Hành động không hỗ trợ');
+    }
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (!mod._response) return fail('Chưa chọn phản hồi lưới');
+      if (mod._saved) return ok('Đã lưu');
+      mod._saveResult();
+      return mod._saved ? ok('Đã lưu kết quả FCC gần 40 cm') : fail('Chưa lưu được kết quả');
+    }
+    return fail('Lệnh không hỗ trợ');
+  },
+};
 
 function jccModeLabel(mod) {
   return mod && mod._mode === 'sim' ? 'Mô phỏng đào tạo' : 'Mục tiêu JCC thật';
@@ -665,6 +789,117 @@ const jccAdapter = {
 };
 
 // ================================================================
+// ================================================================
+//  Cân bằng cầu hai mắt (Binocular Spherical Balance)
+// ================================================================
+const binocularBalanceAdapter = {
+  getMirrorState(mod) {
+    const method = typeof mod._getMethod === 'function'
+      ? mod._getMethod()
+      : { id: 'prism', label: 'Lăng kính', fullLabel: 'Phân tách lăng kính (Prism-Dissociated)' };
+    const level = typeof mod._getLevel === 'function'
+      ? mod._getLevel()
+      : { label: '20/30', logmar: 0.2 };
+    const respInfo = typeof mod._getResponseInfo === 'function' ? mod._getResponseInfo() : null;
+    const respId = respInfo ? respInfo.id : (mod._response || null);
+    const respLabel = typeof mod._getResponseLabel === 'function' ? mod._getResponseLabel() : 'Chưa chọn';
+    const od = Number.isFinite(Number(mod._deltaOd)) ? Number(mod._deltaOd) : 0;
+    const os = Number.isFinite(Number(mod._deltaOs)) ? Number(mod._deltaOs) : 0;
+    const hint = typeof mod._getClinicalHint === 'function' ? mod._getClinicalHint() : '';
+    const fmt = (v) => `${Number(v) >= 0 ? '+' : '-'}${Math.abs(Number(v)).toFixed(2)} D`;
+    const mirrorOn = mirrorEnabled();
+    return {
+      view: 'generic', testId: mod.id, label: mod.label,
+      phase: respLabel === 'Chưa chọn' ? 'Chọn kết quả' : respLabel,
+      summary: `${method.label} · ${level.label} · Bù cầu OD ${fmt(od)} / OS ${fmt(os)}`,
+      metrics: [
+        metric('Phương pháp', method.label),
+        metric('Cỡ thị tiêu', level.label),
+        metric('Làm mờ', '+0.75 D'),
+        metric('Bù cầu', `OD ${fmt(od)} / OS ${fmt(os)}`),
+        metric('Kết quả', respLabel),
+        metric('Gương', mirrorOn ? 'BẬT' : 'TẮT'),
+      ],
+      choices: [
+        { id: 'od', label: 'OD rõ hơn', active: respId === 'od', action: 'set_response', value: 'od', tone: respId === 'od' ? 'success' : 'default' },
+        { id: 'equal', label: '⚖️ Bằng nhau', active: respId === 'equal', action: 'set_response', value: 'equal', tone: respId === 'equal' ? 'success' : 'default' },
+        { id: 'os', label: 'OS rõ hơn', active: respId === 'os', action: 'set_response', value: 'os', tone: respId === 'os' ? 'success' : 'default' },
+      ],
+      shuffle: { label: 'Đảo chữ' },
+      actions: [
+        action('set_method_prism', 'Lăng kính', { active: method.id === 'prism', tone: 'secondary' }),
+        action('set_method_alternate', 'Luân phiên', { active: method.id === 'alternate', tone: 'secondary' }),
+        action('set_method_anaglyph', 'Anaglyph', { active: method.id === 'anaglyph', tone: 'secondary' }),
+        action('set_logmar_03', '20/40', { active: Math.abs(level.logmar - 0.3) < 0.001, tone: 'secondary' }),
+        action('set_logmar_02', '20/30', { active: Math.abs(level.logmar - 0.2) < 0.001, tone: 'secondary' }),
+        action('set_logmar_01', '20/25', { active: Math.abs(level.logmar - 0.1) < 0.001, tone: 'secondary' }),
+        action('od_minus', 'OD −0.25 D', { tone: 'secondary' }),
+        action('od_plus', 'OD +0.25 D', { tone: 'secondary' }),
+        action('os_minus', 'OS −0.25 D', { tone: 'secondary' }),
+        action('os_plus', 'OS +0.25 D', { tone: 'secondary' }),
+        action('toggle_mirror', mirrorOn ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT',
+          { active: mirrorOn, tone: 'secondary' }),
+      ],
+      save: saveInfo(true, !!respId && !mod._saved, mod._saved, 'Lưu kết quả'),
+      note: 'OD rõ hơn → thêm +0.25 D vào OD · OS rõ hơn → thêm +0.25 D vào OS · Space đảo chữ.',
+    };
+  },
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (type === T.SHUFFLE) {
+      mod._shuffleLetters();
+      return ok('Đã đảo chữ');
+    }
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+      if (name === 'toggle_mirror') return toggleMirrorResponse();
+      if (name === 'set_method' || name === 'method' || name.startsWith('set_method_')) {
+        const raw = name.startsWith('set_method_')
+          ? name.replace('set_method_', '')
+          : String(payloadValue(payload)).toLowerCase();
+        if (!['prism', 'alternate', 'anaglyph'].includes(raw)) return fail('Phương pháp không hợp lệ');
+        mod._setMethod(raw);
+        return ok(`Phương pháp ${mod._getMethod?.().label || raw}`);
+      }
+      if (name === 'set_logmar' || name === 'size' || name.startsWith('set_logmar_')) {
+        let raw = String(payloadValue(payload));
+        if (name.startsWith('set_logmar_')) {
+          const suffix = name.replace('set_logmar_', '');
+          const map = { '03': 0.3, '02': 0.2, '01': 0.1 };
+          raw = Object.prototype.hasOwnProperty.call(map, suffix) ? map[suffix] : Number(suffix.replace('0', '0.'));
+        }
+        mod._setLogmar(raw);
+        return ok(`Cỡ ${mod._getLevel?.().label || raw}`);
+      }
+      if (name === 'set_response' || name === 'response' || name === 'choice') {
+        const v = String(payloadValue(payload)).toLowerCase();
+        if (!['od', 'equal', 'os', 'right', 'left'].includes(v)) return fail('Kết quả không hợp lệ');
+        mod._setResponse(v);
+        return ok(`Đã chọn: ${mod._getResponseLabel?.() || v}`);
+      }
+      if (name === 'od_minus' || name === 'od_plus') {
+        mod._nudgeOd(name === 'od_plus' ? 0.25 : -0.25);
+        return ok(`Bù cầu OD ${Number(mod._deltaOd).toFixed(2)} D`);
+      }
+      if (name === 'os_minus' || name === 'os_plus') {
+        mod._nudgeOs(name === 'os_plus' ? 0.25 : -0.25);
+        return ok(`Bù cầu OS ${Number(mod._deltaOs).toFixed(2)} D`);
+      }
+      return fail('Hành động không hỗ trợ');
+    }
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (!mod._response) return fail('Chưa chọn kết quả cân bằng cầu');
+      if (mod._saved) return ok('Đã lưu');
+      mod._saveResult();
+      return mod._saved ? ok('Đã lưu kết quả Cân bằng cầu hai mắt') : fail('Chưa lưu được kết quả');
+    }
+    return fail('Lệnh không hỗ trợ');
+  },
+};
+
 // ================================================================
 //  6) dynamic-vergence
 // ================================================================
@@ -1925,6 +2160,7 @@ const duochromeAdapter = {
         metric('Mắt', eye),
         metric('Kết quả', selected ? DUO_CHOICES[selected] : '—'),
         metric('Gợi ý chỉnh cầu', selected === 'red' ? 'Thêm −0.25 D' : selected === 'green' ? 'Thêm +0.25 D' : selected === 'equal' ? 'Đã cân bằng' : '—'),
+        metric('Gương', mirrorEnabled() ? 'BẬT' : 'TẮT'),
       ],
       eyes: ['OD', 'OS'],
       eye,
@@ -1932,6 +2168,10 @@ const duochromeAdapter = {
         id, label: DUO_CHOICES[id], active: selected === id, action: 'set_choice', value: id,
         tone: selected === id ? 'success' : 'default',
       })),
+      actions: [
+        action('toggle_mirror', mirrorEnabled() ? '🪞 Gương: BẬT' : '🪞 Gương: TẮT',
+          { active: mirrorEnabled(), tone: 'secondary' }),
+      ],
       shuffle: { label: 'Đảo chữ' },
       save: saveInfo(true, !!selected && !mod._saved, mod._saved, 'Lưu kết quả'),
       note: 'Đỏ rõ hơn → thêm −0.25 D · Xanh rõ hơn → thêm +0.25 D.',
@@ -1955,6 +2195,7 @@ const duochromeAdapter = {
     }
     if (type === T.ACTION) {
       const name = actionName(payload);
+      if (name === 'toggle_mirror') return toggleMirrorResponse();
       if (name === 'set_choice' || name === 'choice' || name === 'choose') {
         const choice = String(payloadValue(payload));
         if (!DUO_CHOICES[choice]) return fail('Lựa chọn không hợp lệ');
@@ -2837,6 +3078,8 @@ const ADAPTERS = new Map([
   ['binocular', binocularAdapter],
   ['accommodation', accommodationAdapter],
   ['jcc-simulation', jccAdapter],
+  ['near-fcc-grid', fccNearGridAdapter],
+  ['binocular-balance', binocularBalanceAdapter],
   ['dynamic-vergence', dynamicVergenceAdapter],
   ['retina-amsler', amslerAdapter],
   ['retina-ishihara', ishiharaAdapter],

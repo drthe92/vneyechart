@@ -511,6 +511,60 @@
             return out;
         }
 
+        // FCC gần 40 cm — công suất Add, phân biệt trung hòa / lag / lead
+        if (/fcc/.test(type) || /near-fcc-grid/.test(moduleId)) {
+            const response = String(find(['phản hồi lưới', 'phản hồi']) || '').trim();
+            const powerRaw = find(['công suất fcc / add (d)', 'công suất fcc / add', 'công suất fcc', 'add']);
+            const power = num(powerRaw);
+            const hint = String(find(['gợi ý lâm sàng']) || '').trim();
+            if (!response && power === null) return 'Chưa đủ dữ liệu để nhận định';
+            const powerText = power !== null
+                ? `FCC/Add ${power >= 0 ? '+' : ''}${power.toFixed(2)} D`
+                : 'FCC/Add —';
+            let verdict;
+            if (/ngang rõ hơn/i.test(response)) {
+                verdict = '⚠️ Còn lag điều tiết (Ngang rõ hơn) — thử thêm +0.25 D';
+            } else if (/dọc rõ hơn/i.test(response)) {
+                verdict = '⚠️ Lead / quá cộng (Dọc rõ hơn) — thử giảm −0.25 D';
+            } else if (/bằng nhau/i.test(response)) {
+                verdict = '✅ Đạt trung hòa điều tiết (Ngang – Dọc bằng nhau)';
+            } else if (response) {
+                verdict = `Phản hồi: ${response}`;
+            } else {
+                verdict = 'Chưa chọn phản hồi lưới';
+            }
+            let out = `FCC gần 40 cm: ${powerText} — ${verdict}`;
+            if (hint) out += ` · ${hint}`;
+            return out;
+        }
+
+        // Cân bằng cầu hai mắt (Binocular Spherical Balance)
+        if (/binocular spherical balance|cân bằng cầu/.test(type) || /binocular-balance/.test(moduleId)) {
+            const method = String(find(['phương pháp']) || '').trim();
+            const resultRaw = String(find(['kết quả', 'phản hồi']) || '').trim();
+            const od = String(find(['chỉnh cầu od (d)', 'chỉnh cầu od']) || '').trim();
+            const os = String(find(['chỉnh cầu os (d)', 'chỉnh cầu os']) || '').trim();
+            const hint = String(find(['gợi ý lâm sàng']) || '').trim();
+            if (!resultRaw) return 'Chưa đủ dữ liệu để nhận định';
+            let out;
+            if (/bằng nhau/i.test(resultRaw)) {
+                out = '✅ Đã cân bằng cầu hai mắt (OU)';
+            } else if (/mắt phải|\bod\b/i.test(resultRaw)) {
+                out = '⚠️ Còn lệch cân bằng cầu hai mắt: Mắt phải (OD) rõ hơn — thêm +0.25 D vào OD rồi kiểm tra lại';
+            } else if (/mắt trái|\bos\b/i.test(resultRaw)) {
+                out = '⚠️ Còn lệch cân bằng cầu hai mắt: Mắt trái (OS) rõ hơn — thêm +0.25 D vào OS rồi kiểm tra lại';
+            } else {
+                out = `Kết quả: ${resultRaw}`;
+            }
+            const bits = [];
+            if (method) bits.push(method);
+            if (od) bits.push(`OD ${od}`);
+            if (os) bits.push(`OS ${os}`);
+            if (bits.length) out += ` (${bits.join(' · ')})`;
+            if (hint) out += ` · ${hint}`;
+            return out;
+        }
+
         // Astigmatism axis
         if (/astigmatism|loạn thị/.test(type)) {
             const axis = find(['trục trụ âm', 'axis']);
