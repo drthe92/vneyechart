@@ -222,7 +222,8 @@
         'near-vision-auto-near-va',
         'far-vision-auto-bcva-crowding',
         'retina-auto-contrast-e',
-        'binocular-auto-stereo-random-dot'
+        'binocular-auto-stereo-random-dot',
+        'emr-refraction-summary'
     ]);
 
     /** test_type của module → testId menu (16 bài chưa từng lên Firestore). */

@@ -38,6 +38,7 @@ import redDesatModule from '../modules/red_desat.js';
 import duochromeModule from '../modules/duochrome_test.js';
 import jccSimulationModule from '../modules/astigmatism_jcc.js';
 import binocularBalanceModule from '../modules/binocular_balance.js';
+import refractionSummaryModule from '../modules/refraction_summary.js';
 import autoStereoRandomDotModule from '../modules/auto_stereo_random_dot.js';
 import schoberTestModule from '../modules/schober_test.js';
 import dynamicFixationModule from '../modules/dynamic_fixation.js';
@@ -301,6 +302,8 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'maddox-grid': 'FAR',
   'binocular': 'FAR',
   'binocular-balance': 'FAR',
+  // A6: biểu mẫu tổng hợp Xa (4 m) + Gần (40 cm) — giữ preset Xa khi quay lại ETDRS/Snellen.
+  'emr-refraction-summary': 'FAR',
   // ----- Nhìn Gần -----
   'near-vision-logmar': 'NEAR',
   'near-vision-lea': 'NEAR',
@@ -360,6 +363,7 @@ const CALIBRATION_HARD_GATE_IDS = new Set([
 const CALIBRATION_NO_GATE_IDS = new Set([
   'dynamic-fixation',
   'hiding-heidi',
+  'emr-refraction-summary',
 ]);
 
 /**
@@ -892,6 +896,9 @@ registerTestModule(duochromeModule);       // id: 'neuro-duochrome'
 
 registerTestModule(jccSimulationModule);   // id: 'jcc-simulation'
 registerTestModule(binocularBalanceModule); // id: 'binocular-balance'
+
+// ----- A6: Tóm tắt Khúc xạ & Hai mắt (EMR) — Khuôn A dọc -----
+registerTestModule(refractionSummaryModule); // id: 'emr-refraction-summary'
 
 // ----- Schober Test (Heterophoria) -----
 registerTestModule(schoberTestModule);     // id: 'schober-heterophoria'

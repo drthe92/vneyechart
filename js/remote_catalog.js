@@ -1,5 +1,5 @@
 /**
- * remote_catalog.js — Single Source of Truth cho 29 bài Khám (khớp 100%
+ * remote_catalog.js — Single Source of Truth cho 30 bài Khám (khớp 100%
  * data-test của #menu-diagnostic trong index.html), chia 6 nhóm.
  * Không chứa logic đo, chỉ dữ liệu danh mục dùng chung Host/Remote.
  */
@@ -35,6 +35,7 @@ const RAW_GROUPS = [
       { id: 'accommodation', label: 'Điều tiết', title: 'Điều tiết' },
       { id: 'jcc-simulation', label: 'JCC · Khúc xạ loạn thị', title: 'JCC · Khúc xạ loạn thị (Trụ chéo Jackson)' },
       { id: 'binocular-balance', label: 'Cân bằng cầu 2 mắt', title: 'Cân bằng cầu hai mắt (Binocular Balance)' },
+      { id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ', title: 'Tóm tắt Khúc xạ & Cover Test (EMR)' },
       { id: 'dynamic-vergence', label: 'Hợp thị Động', title: 'Biên độ Hợp thị Động' },
     ],
   },

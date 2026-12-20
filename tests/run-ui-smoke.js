@@ -3281,11 +3281,11 @@ function readSwExpectations() {
       phoneAfterReload.hash === `#kiosk=${kioskId}`,
       `status="${phoneAfterReload.status}", locked=${phoneAfterReload.locked}, hash=${phoneAfterReload.hash}, channelOk=${phoneAfterReload.channelId === initialChannelId}`);
 
-    // Picker 29 bài (6 nhóm + Tất cả) trên 390×844.
+    // Picker 30 bài (6 nhóm + Tất cả) trên 390×844.
     await remote.click('#remote-picker-btn');
-    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 29 bài',
+    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 30 bài',
       () => document.getElementById('remote-picker-overlay')?.hidden === false &&
-        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 29, null, 5000);
+        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 30, null, 5000);
     const pickerInfo = await remote.evaluate(async () => {
       const ids = Array.from(document.querySelectorAll('#remote-picker-list [data-test-id]'))
         .map((b) => b.dataset.testId);
@@ -3304,8 +3304,8 @@ function readSwExpectations() {
       };
     });
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-picker-390.png') });
-    check('Remote v3 Picker 390×844: đủ 29/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
-      pickerInfo.ids.length === 29 &&
+    check('Remote v3 Picker 390×844: đủ 30/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
+      pickerInfo.ids.length === 30 &&
       JSON.stringify(pickerInfo.ids) === JSON.stringify(pickerInfo.catalog) &&
       ['all', 'far', 'near', 'binocular', 'neuro', 'pediatric', 'auto'].every((g) => pickerInfo.tabs.includes(g)) &&
       pickerInfo.activeId === 'far-vision-etdrs' &&
@@ -3335,7 +3335,7 @@ function readSwExpectations() {
       selectHostDialog === 0,
       `auto=${autoTabCount}, isVa=${pickerSelect.isVa}, label="${pickerSelect.label}", testId=${pickerSelect.testId}, dialog=${selectHostDialog}`);
 
-    // Vòng lặp đủ 29/29 bài Khám trên Host + Remote 390×844.
+    // Vòng lặp đủ 30/30 bài Khám trên Host + Remote 390×844.
     const catalogIds = await page.evaluate(async () => (await import('/js/remote_catalog.js')).REMOTE_TEST_IDS.slice());
     const loopFailures = [];
     const loopResults = [];
@@ -3344,7 +3344,7 @@ function readSwExpectations() {
       const hostOk = await waitForUi(page, `SELECT_TEST ${id}: Host mở bài + mirror`,
         (tid) => window.__state.currentTest === tid &&
           window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
-      const phoneOk = await waitPhoneMirror(remote, `Remote 29/29: ${id} nhận mirror + view hợp lệ`,
+      const phoneOk = await waitPhoneMirror(remote, `Remote 30/30: ${id} nhận mirror + view hợp lệ`,
         (tid) => {
           const c = window.__remoteClient;
           const m = c && c.mirror;
@@ -3400,13 +3400,13 @@ function readSwExpectations() {
           `over=${info.overflowX} minBtn=${info.minButton?.toFixed(1)} bytes=${info.bytes} phi=${info.phi}`);
       }
     }
-    check('Remote v3 29/29 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
-      loopFailures.length === 0 && loopResults.length === 29 &&
-      new Set(loopResults.map((r) => r.id)).size === 29,
-      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `29/29 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
+    check('Remote v3 30/30 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
+      loopFailures.length === 0 && loopResults.length === 30 &&
+      new Set(loopResults.map((r) => r.id)).size === 30,
+      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `30/30 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
     const loopViews = loopResults.reduce((acc, r) => { acc[r.info.view] = (acc[r.info.view] || 0) + 1; return acc; }, {});
-    check('Remote v3 29/29 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
-      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 25,
+    check('Remote v3 30/30 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
+      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 26,
       JSON.stringify(loopViews));
 
     // Thực thi ít nhất 1 lệnh thật cho mỗi nhóm bài (6 nhóm).
@@ -4471,10 +4471,10 @@ function readSwExpectations() {
       };
     });
     // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
-    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 29 sau khi thêm FCC gần
-    // 40 cm + Cân bằng cầu hai mắt (A1.6); nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 29 menu, alias cũ hoạt động',
-      vaMenu.count === 29 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 30 sau khi thêm FCC gần
+    // 40 cm + Cân bằng cầu hai mắt (A1.6) + Tóm tắt Khúc xạ (A6); nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 30 menu, alias cũ hoạt động',
+      vaMenu.count === 30 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -11111,8 +11111,8 @@ function readSwExpectations() {
         overrides: window.__TEST_DISTANCE_M || {},
       };
     });
-    check('Wave 4.5 distance: đủ 29/29 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
-      w45Dist.menuCount === 29 && w45Dist.missing.length === 0 &&
+    check('Wave 4.5 distance: đủ 30/30 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara',
+      w45Dist.menuCount === 30 && w45Dist.missing.length === 0 &&
       w45Dist.overrides['near-fcc-grid'] === 0.4 &&
       w45Dist.overrides['retina-pelli-robson'] === 1 &&
       w45Dist.overrides['retina-amsler'] === 0.33 &&
@@ -13463,7 +13463,7 @@ function readSwExpectations() {
       await b7Page.waitForTimeout(300);
       await dismissCalibrationGate(b7Page);
 
-      // --- 29 testId menu đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
+      // --- 30 testId menu đều có đường đồng bộ (cũ hoặc B7), không rơi bài ---
       const b7Registry = await b7Page.evaluate(() => {
         const menu = Array.from(document.querySelectorAll('.menu-item[data-test]'))
           .map((el) => el.dataset.test).filter(Boolean);
@@ -13489,8 +13489,8 @@ function readSwExpectations() {
       const b7RegSet = new Set(Object.keys(b7Registry.routes));
       const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
         Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
-      check('B7 registry: đủ 29 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
-        b7Registry.menuCount === 29 && b7Registry.registered === 29 &&
+      check('B7 registry: đủ 30 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 30 && b7Registry.registered === 30 &&
         b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
         b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
         `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +
@@ -14750,7 +14750,7 @@ function readSwExpectations() {
       `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
 
     // ================================================================
-    // Docs 29/29 — Đủ 29 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
+    // Docs 30/30 — Đủ 30 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
     // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm
     // ================================================================
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -14762,10 +14762,10 @@ function readSwExpectations() {
       }
     });
     await page.waitForTimeout(150);
-    const all29Ids = [
+    const all30Ids = [
       'far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified',
       'near-vision-logmar', 'near-vision-npoint', 'near-fcc-grid',
-      'astigmatism', 'jcc-simulation', 'binocular-balance', 'accommodation', 'binocular', 'dynamic-vergence',
+      'astigmatism', 'jcc-simulation', 'binocular-balance', 'emr-refraction-summary', 'accommodation', 'binocular', 'dynamic-vergence',
       'retina-amsler', 'retina-pelli-robson', 'retina-ishihara', 'retina-hrr',
       'color-vision-d15', 'neuro-red-desat', 'neuro-okn', 'neuro-duochrome',
       'schober-heterophoria', 'maddox-grid',
@@ -14775,7 +14775,7 @@ function readSwExpectations() {
       'binocular-auto-stereo-random-dot',
     ];
     const docsAuditRows = [];
-    for (const tid of all29Ids) {
+    for (const tid of all30Ids) {
       await openTest(tid);
       if (tid === 'dynamic-fixation') {
         await page.evaluate(() => {
@@ -14811,7 +14811,7 @@ function readSwExpectations() {
         await page.waitForTimeout(150);
       }
     }
-    const doc29Hrefs = Array.from(new Set(docsAuditRows.map((r) => r.href).filter(Boolean)));
+    const doc30Hrefs = Array.from(new Set(docsAuditRows.map((r) => r.href).filter(Boolean)));
     const docsFetchCheck = await page.evaluate(async (hrefs) => {
       const statuses = {};
       for (const h of hrefs) {
@@ -14824,15 +14824,15 @@ function readSwExpectations() {
         all200: hrefs.every((h) => statuses[h] === 200),
         inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
       };
-    }, doc29Hrefs);
-    const docs29Ok = docsAuditRows.length === 29 &&
+    }, doc30Hrefs);
+    const docs30Ok = docsAuditRows.length === 30 &&
       docsAuditRows.every((r) =>
         r.found && r.visible && r.targetBlank && /Hướng dẫn/.test(r.text) &&
         /^\/docs\/.+\.html$/.test(r.href) && r.href !== '/docs/overview.html') &&
-      doc29Hrefs.length === 29 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
-    check('Docs 29/29: tất cả 29 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
-      docs29Ok,
-      `unique=${doc29Hrefs.length}/29, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
+      doc30Hrefs.length === 30 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
+    check('Docs 30/30: tất cả 30 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
+      docs30Ok,
+      `unique=${doc30Hrefs.length}/30, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
       `missing=${docsAuditRows.filter((r) => !r.found || !r.visible || r.href === '/docs/overview.html').map((r) => `${r.id}:${r.href}`).join(',')}`);
 
     // 390×844 mobile: Pelli-Robson vẫn hiện nút Hướng dẫn + Heidi/Fixation không kích hoạt nhầm

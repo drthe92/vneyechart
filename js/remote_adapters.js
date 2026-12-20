@@ -1,5 +1,5 @@
 /**
- * remote_adapters.js — Lớp adapter Remote v3 cho 23/27 bài Khám còn lại.
+ * remote_adapters.js — Lớp adapter Remote v3 cho các bài Khám còn lại.
  *
  * - Chuẩn hóa mirror Generic View (metrics, eyes, nav, shuffle, dpad, choices,
  *   actions, save, note) — không PHI, Host sẽ sanitizeMirror().
@@ -10,6 +10,8 @@
  * - Mọi lệnh SAVE đi qua đúng hàm lưu EMR của module; chưa mở phiên khám thì
  *   từ chối lưu giả và giữ nguyên số đo.
  */
+
+import '../js/emr_refraction_model.js';
 
 const T = Object.freeze({
   NEXT: 'NEXT', PREV: 'PREV', SHUFFLE: 'SHUFFLE', BACK: 'BACK',
@@ -3070,6 +3072,232 @@ const autoStereoRandomDotAdapter = {
 };
 
 // ================================================================
+//  A6) emr-refraction-summary — Tóm tắt Khúc xạ & Hai mắt (Zero-PHI)
+// ================================================================
+function rsumModel() {
+  if (typeof globalThis !== 'undefined' && globalThis.EmrRefractionModel) {
+    return globalThis.EmrRefractionModel;
+  }
+  if (typeof window !== 'undefined' && window.EmrRefractionModel) {
+    return window.EmrRefractionModel;
+  }
+  return null;
+}
+
+function rsumSummary(mod) {
+  const m = rsumModel();
+  if (!m || !mod) return null;
+  const raw = (typeof mod._getSummary === 'function') ? mod._getSummary() : mod._summary;
+  return m.normalizeRefractionSummary(raw);
+}
+
+function rsumTarget(mod) {
+  return mod && mod._remoteCoverTarget === 'near' ? 'near' : 'far';
+}
+
+function rsumSetField(mod, path, value) {
+  if (mod && typeof mod._setField === 'function') return mod._setField(path, value);
+  return false;
+}
+
+function rsumRefresh(mod) {
+  if (mod && typeof mod._refreshView === 'function') mod._refreshView();
+}
+
+const refractionSummaryAdapter = {
+  getMirrorState(mod) {
+    const m = rsumModel();
+    const target = rsumTarget(mod);
+    const targetLabel = target === 'near' ? 'Gần' : 'Xa';
+    if (!m || !mod) {
+      return {
+        view: 'generic', testId: mod && mod.id ? mod.id : 'emr-refraction-summary',
+        label: mod && mod.label ? mod.label : 'Tóm tắt Khúc xạ',
+        phase: `Cover ${targetLabel}`,
+        summary: 'Chưa sẵn sàng dữ liệu Tóm tắt Khúc xạ.',
+        metrics: [],
+        eyes: ['OD', 'OS'],
+        choices: [],
+        actions: [],
+        save: saveInfo(false, false, false, 'Lưu vào EMR'),
+        note: 'Chấm Cover Test Xa/Gần và Mắt chủ đạo; lưu qua EMR trên Host.',
+      };
+    }
+    const s = rsumSummary(mod);
+    const far = s.cover_test.far;
+    const near = s.cover_test.near;
+    const targetEntry = target === 'near' ? near : far;
+    const dom = s.dominant_eye;
+    const eyeCandidate = targetEntry.eye === 'OS' ? 'OS'
+      : (targetEntry.eye === 'OD' ? 'OD' : (dom.eye === 'OS' ? 'OS' : 'OD'));
+    const eye = mod._remoteEye === 'OS' || mod._remoteEye === 'OD' ? mod._remoteEye : eyeCandidate;
+    const typeActive = (type, dir) => targetEntry.type === type && targetEntry.hDir === dir;
+
+    return {
+      view: 'generic',
+      testId: mod.id,
+      label: mod.label,
+      phase: `Cover ${targetLabel}`,
+      summary: `Cover ${targetLabel}: ${m.formatCoverTestNotation(targetEntry, target === 'near')} · ` +
+        `Mắt chủ đạo: ${m.formatDominantEye(dom)}`,
+      metrics: [
+        metric('Chủ quan OD', m.formatRefractionCompact(s.subjective.od)),
+        metric('Chủ quan OS', m.formatRefractionCompact(s.subjective.os)),
+        metric('Kính cũ OD', m.formatRefractionCompact(s.habitual.od)),
+        metric('Kính cũ OS', m.formatRefractionCompact(s.habitual.os)),
+        metric('PD', m.formatPdHud(s.pd)),
+        metric('Cover Xa', m.formatCoverTestNotation(far, false)),
+        metric('Cover Gần', m.formatCoverTestNotation(near, true)),
+        metric('Mắt chủ đạo', m.formatDominantEye(dom)),
+      ],
+      eyes: ['OD', 'OS'],
+      eye,
+      choices: [
+        {
+          id: 'OD', label: 'OD', active: dom.eye === 'OD',
+          action: 'set_dominant', value: 'OD',
+          tone: dom.eye === 'OD' ? 'success' : 'default',
+        },
+        {
+          id: 'OS', label: 'OS', active: dom.eye === 'OS',
+          action: 'set_dominant', value: 'OS',
+          tone: dom.eye === 'OS' ? 'success' : 'default',
+        },
+        {
+          id: 'undetermined', label: 'Không rõ', active: dom.eye === 'undetermined',
+          action: 'set_dominant', value: 'undetermined',
+          tone: dom.eye === 'undetermined' ? 'success' : 'default',
+        },
+      ],
+      actions: [
+        action('prefill_session', '📥 Nạp từ phiên', { tone: 'secondary' }),
+        action('copy_habitual', '📋 Chép Kính cũ → Chủ quan', { tone: 'secondary' }),
+        action('cover_target_far', 'Cover Xa (4 m)', { active: target === 'far', tone: 'secondary' }),
+        action('cover_target_near', 'Cover Gần (40 cm)', { active: target === 'near', tone: 'secondary' }),
+        action('cover_ortho', 'Ortho', { active: targetEntry.type === 'ortho', tone: 'secondary' }),
+        action('cover_xp', 'XP', { active: typeActive('phoria', 'exo'), tone: 'secondary' }),
+        action('cover_ep', 'EP', { active: typeActive('phoria', 'eso'), tone: 'secondary' }),
+        action('cover_xt', 'X(T)/XT', {
+          active: (typeActive('intermittent', 'exo') || typeActive('constant', 'exo')), tone: 'secondary',
+        }),
+        action('cover_et', 'E(T)/ET', {
+          active: (typeActive('intermittent', 'eso') || typeActive('constant', 'eso')), tone: 'secondary',
+        }),
+        action('cover_prism_minus', '−2Δ', { tone: 'secondary' }),
+        action('cover_prism_plus', '+2Δ', { tone: 'secondary' }),
+      ],
+      save: saveInfo(true, !mod._saved, mod._saved, 'Lưu vào EMR'),
+      note: 'Chấm Cover Test Xa/Gần và Mắt chủ đạo; S lưu qua EMR trên Host.',
+    };
+  },
+
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (!mod) return fail('Module Tóm tắt Khúc xạ chưa sẵn sàng');
+
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (mod._saved) return ok('Đã lưu Tóm tắt Khúc xạ');
+      const saved = typeof mod._saveResult === 'function' ? mod._saveResult() : false;
+      return saved && mod._saved ? ok('Đã lưu Tóm tắt Khúc xạ & Hai mắt') : fail('Chưa lưu được Tóm tắt Khúc xạ');
+    }
+
+    if (type === T.SET_EYE) {
+      const eye = payload.eye === 'OS' ? 'OS' : (payload.eye === 'OD' ? 'OD' : null);
+      if (!eye) return fail('Mắt không hợp lệ');
+      mod._remoteEye = eye;
+      const s = rsumSummary(mod);
+      const target = rsumTarget(mod);
+      const entry = s.cover_test[target];
+      if (entry.type === 'intermittent' || entry.type === 'constant') {
+        rsumSetField(mod, `cover_test.${target}.eye`, eye);
+      }
+      if (s.dominant_eye.eye === 'not_done' || s.dominant_eye.eye === 'undetermined') {
+        rsumSetField(mod, 'dominant_eye.eye', eye);
+      }
+      rsumRefresh(mod);
+      return ok(`Đã chọn mắt ${eye}`);
+    }
+
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+      const target = rsumTarget(mod);
+
+      if (name === 'prefill_session' || name === 'prefill') {
+        if (typeof mod._prefillFromSession !== 'function') return fail('Chưa hỗ trợ nạp từ phiên');
+        const count = Number(mod._prefillFromSession()) || 0;
+        return count > 0 ? ok(`Đã nạp ${count} trường từ phiên`) : fail('Không có dữ liệu mới để nạp');
+      }
+
+      if (name === 'copy_habitual' || name === 'copy_habitual_to_subjective') {
+        if (typeof mod._copyHabitualToSubjective !== 'function') return fail('Chưa hỗ trợ chép Kính cũ');
+        mod._copyHabitualToSubjective();
+        return ok('Đã chép Kính cũ sang Khúc xạ chủ quan');
+      }
+
+      if (name === 'cover_target_far' || name === 'cover_target_near') {
+        mod._remoteCoverTarget = name === 'cover_target_near' ? 'near' : 'far';
+        rsumRefresh(mod);
+        return ok(mod._remoteCoverTarget === 'near' ? 'Đang chấm Cover Gần — 40 cm' : 'Đang chấm Cover Xa — 4 m');
+      }
+
+      if (name === 'set_dominant' || name === 'dominant_eye' || name === 'dominant') {
+        const raw = String(payloadValue(payload) || payload.eye || '').toLowerCase();
+        const next = raw === 'od' ? 'OD'
+          : (raw === 'os' ? 'OS'
+            : ((raw === 'undetermined' || raw === 'khong_ro' || raw === 'không rõ' || raw === 'none')
+              ? 'undetermined' : null));
+        if (!next) return fail('Mắt chủ đạo không hợp lệ');
+        rsumSetField(mod, 'dominant_eye.eye', next);
+        return ok(`Mắt chủ đạo: ${next === 'undetermined' ? 'Không rõ' : next}`);
+      }
+
+      if (name === 'cover_ortho') {
+        rsumSetField(mod, `cover_test.${target}.type`, 'ortho');
+        return ok(`Cover ${target === 'near' ? 'Gần' : 'Xa'}: Ortho`);
+      }
+
+      if (name === 'cover_xp' || name === 'cover_ep') {
+        rsumSetField(mod, `cover_test.${target}.type`, 'phoria');
+        rsumSetField(mod, `cover_test.${target}.hDir`, name === 'cover_xp' ? 'exo' : 'eso');
+        return ok(`Cover ${target === 'near' ? 'Gần' : 'Xa'}: ${name === 'cover_xp' ? 'XP' : 'EP'}`);
+      }
+
+      if (name === 'cover_xt' || name === 'cover_et') {
+        const dir = name === 'cover_xt' ? 'exo' : 'eso';
+        const s = rsumSummary(mod);
+        const entry = s.cover_test[target];
+        let nextType = 'intermittent';
+        if (entry.hDir === dir && entry.type === 'intermittent') nextType = 'constant';
+        else if (entry.hDir === dir && entry.type === 'constant') nextType = 'intermittent';
+        rsumSetField(mod, `cover_test.${target}.type`, nextType);
+        rsumSetField(mod, `cover_test.${target}.hDir`, dir);
+        return ok(`Cover ${target === 'near' ? 'Gần' : 'Xa'}: ${nextType === 'constant' ? 'Lác hiện hằng định' : 'Lác hiện từng lúc'}`);
+      }
+
+      if (name === 'cover_prism_minus' || name === 'cover_prism_plus') {
+        const s = rsumSummary(mod);
+        const entry = s.cover_test[target];
+        if (!entry.hDir || entry.hDir === 'none') {
+          return fail('Chọn hướng ngang (XP/EP/X(T)/XT/E(T)/ET) trước khi chỉnh lăng kính');
+        }
+        if (typeof mod._nudgeCoverPrism === 'function') {
+          mod._nudgeCoverPrism(target, 'h', name === 'cover_prism_plus' ? 2 : -2);
+        }
+        const updated = rsumSummary(mod).cover_test[target];
+        return ok(`Lăng kính ngang ${updated.hPrism === null ? 0 : updated.hPrism}Δ`);
+      }
+
+      return fail('Hành động không hỗ trợ');
+    }
+
+    return fail('Lệnh không hỗ trợ');
+  },
+};
+
+// ================================================================
 //  Registry
 // ================================================================
 const ADAPTERS = new Map([
@@ -3080,6 +3308,7 @@ const ADAPTERS = new Map([
   ['jcc-simulation', jccAdapter],
   ['near-fcc-grid', fccNearGridAdapter],
   ['binocular-balance', binocularBalanceAdapter],
+  ['emr-refraction-summary', refractionSummaryAdapter],
   ['dynamic-vergence', dynamicVergenceAdapter],
   ['retina-amsler', amslerAdapter],
   ['retina-ishihara', ishiharaAdapter],

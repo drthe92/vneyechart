@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-2b802964';
+self.APP_CACHE = 'vision-emr-app-f9062bdd';
 
 self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
@@ -61,6 +61,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/pelli_robson.html',
   '/docs/post_op_strabismus_protocol.html',
   '/docs/red_desat.html',
+  '/docs/refraction_summary.html',
   '/docs/schober_test.html',
   '/docs/shortcuts.html',
   '/docs/snellen_va.html',

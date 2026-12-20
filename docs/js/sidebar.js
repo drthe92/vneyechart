@@ -1,6 +1,6 @@
 /* ============================================================
    sidebar.js — Tự dựng Sidebar điều hướng cho toàn bộ /docs
-   - Khớp 1-1 với 29 test chẩn đoán + 2 phác đồ + 13 bài tập
+   - Khớp 1-1 với 30 test chẩn đoán + 2 phác đồ + 13 bài tập
    - Dùng <details class="menu-subgroup"> để thu gọn/mở rộng tự động
    - Tự đánh dấu bài viết đang xem (class "active")
    ============================================================ */
@@ -25,14 +25,15 @@
             ]
         },
         {
-            title: "2.3. Khúc xạ & Hai mắt (6)",
+            title: "2.3. Khúc xạ & Hai mắt (7)",
             items: [
                 ["astigmatism_dial.html", "Trục loạn thị"],
                 ["jcc_simulation.html", "JCC · Khúc xạ loạn thị"],
                 ["binocular_balance.html", "Cân bằng cầu 2 mắt"],
                 ["accommodation_test.html", "Điều tiết (NPA & Flipper)"],
                 ["worth4dot.html", "Worth 4 Dot test"],
-                ["dynamic_vergence.html", "Hợp thị Động (BI/BO)"]
+                ["dynamic_vergence.html", "Hợp thị Động (BI/BO)"],
+                ["refraction_summary.html", "Tóm tắt Khúc xạ & Cover Test"]
             ]
         },
         {
@@ -118,7 +119,7 @@
 
     html += '<div class="menu-group"><h3>1. Bắt đầu nhanh</h3>' + renderLinks(quickItems) + "</div>";
 
-    html += '<div class="menu-group"><h3>2. 29 Test Nhãn khoa</h3>';
+    html += '<div class="menu-group"><h3>2. 30 Test Nhãn khoa</h3>';
     diagnosticSubgroups.forEach(function (sub, idx) {
         var open = hasCurrent(sub.items) || (current === "index.html" && idx === 4);
         html += '<details class="menu-subgroup"' + (open ? " open" : "") + "><summary>" + sub.title + "</summary>" + renderLinks(sub.items) + "</details>";
