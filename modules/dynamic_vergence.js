@@ -24,7 +24,26 @@
  */
 
 import { getValidPxPerMm } from '../js/calibration.js';
-import { confirmDestructiveAction, renderNoSessionBanner, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
+import '../js/binocular_distance_model.js';
+import {
+    confirmDestructiveAction,
+    isEditableKeyboardTarget,
+    hasOpenModalOrMenu,
+    renderNoSessionBanner,
+    renderVtDocsLink,
+    VT_DOCS_HREF,
+} from '../js/ui_helpers.js';
+
+function getDistanceModel() {
+  if (typeof window !== 'undefined' && window.BinocularDistanceModel) return window.BinocularDistanceModel;
+  return (typeof globalThis !== 'undefined' && globalThis.BinocularDistanceModel) || null;
+}
+
+function formatDistanceM(value, fallback) {
+  const n = Number(value);
+  const d = Number.isFinite(n) && n > 0 ? n : fallback;
+  return String(d);
+}
 
 // ================================================================
 //  Constants
@@ -116,9 +135,11 @@ const dynamicVergence = {
 
   _sidebarHidden: false,
   _targetFontPx: 0,
+  _distanceMode: 'near', // Mặc định Gần 0.4 m → đổi sang Xa theo cal.distanceFarM.
 
   _boundKeydown: null,
   _boundWheel: null,
+  _boundResize: null,
   _boundWarnKeydown: null,
   _sessionStartedHandler: null,
 
@@ -126,13 +147,53 @@ const dynamicVergence = {
   _notice: null,
   _confirmOpen: false,
 
+  getDistanceGroup() {
+    return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
+  },
+
+  _getNearM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceNearM) > 0) ? Number(cal.distanceNearM) : NEAR_DISTANCE_FALLBACK_M;
+  },
+
+  _getFarM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceFarM) > 0) ? Number(cal.distanceFarM) : 4;
+  },
+
   _getDistanceM() {
     const cal = window.__calibrator;
-    return (cal && cal.distanceM > 0) ? cal.distanceM : NEAR_DISTANCE_FALLBACK_M;
+    const active = (cal && Number(cal.distanceM) > 0) ? Number(cal.distanceM) : null;
+    if (this._distanceMode === 'far') {
+      if (active !== null && active >= 1) return active;
+      return this._getFarM();
+    }
+    if (active !== null && active < 1) return active;
+    return this._getNearM();
   },
 
   _getTargetFontPx() {
     return getDynamicVergenceTargetFontPx(this._getDistanceM(), getValidPxPerMm());
+  },
+
+  /** Đồng bộ lại cỡ chữ 20/45 + gap + trần khi đổi cự ly hoặc resize. */
+  _syncTargetMetrics() {
+    const pxPerMm = getValidPxPerMm();
+    const distanceM = this._getDistanceM();
+    this._targetFontPx = getDynamicVergenceTargetFontPx(distanceM, pxPerMm);
+    const gapPx = this._targetFontPx * TARGET_GAP_RATIO;
+    [this._redLayer, this._cyanLayer].forEach((layer) => {
+      if (!layer) return;
+      layer.style.fontSize = `${this._targetFontPx}px`;
+      layer.style.gap = `${gapPx}px`;
+    });
+    const maxPrism = this._calcMaxPrism();
+    if (this._currentPrism > maxPrism) {
+      this._currentPrism = maxPrism;
+      this._atCap = true;
+    }
+    this._updateLayers();
+    this._updateHUD();
   },
 
   /**
@@ -153,6 +214,16 @@ const dynamicVergence = {
     if (!drawWidth && this._board) {
       // Dự phòng khi chưa layout xong: trừ bề rộng panel ước lượng.
       drawWidth = this._board.clientWidth - (this._sidebarHidden ? 0 : SIDEBAR_WIDTH_PX);
+    }
+
+    const model = getDistanceModel();
+    if (model && typeof model.getDynamicVergenceMaxPrism === 'function') {
+      return model.getDynamicVergenceMaxPrism({
+        distanceM,
+        pxPerMm,
+        fontSizePx,
+        drawWidth,
+      });
     }
 
     // offset mỗi kênh cho 1Δ = 10 * distanceM * pxPerMm / 2
@@ -196,6 +267,9 @@ const dynamicVergence = {
     const distanceM = this._getDistanceM();
     const pxPerMm = getValidPxPerMm();
     this._targetFontPx = getDynamicVergenceTargetFontPx(distanceM, pxPerMm);
+    const isFar = this._distanceMode === 'far';
+    const nearM = formatDistanceM(this._getNearM(), NEAR_DISTANCE_FALLBACK_M);
+    const farM = formatDistanceM(this._getFarM(), 4);
 
     if (this._boundWarnKeydown) {
       document.removeEventListener('keydown', this._boundWarnKeydown);
@@ -224,10 +298,21 @@ const dynamicVergence = {
         <header class="dv-head vt-hud--top">
           <h1 class="dv-title">Biên độ Hợp thị Động</h1>
 
+          <div class="dv-mode-seg vt-segmented" role="group" aria-label="Cự ly khám">
+            <button type="button" class="vt-btn vt-btn--secondary" data-test="dv-mode-near"
+              aria-pressed="${!isFar ? 'true' : 'false'}">Gần (${nearM}m)</button>
+            <button type="button" class="vt-btn vt-btn--secondary" data-test="dv-mode-far"
+              aria-pressed="${isFar ? 'true' : 'false'}">Xa (${farM}m)</button>
+          </div>
+
           <div class="dv-head__chips">
             <span class="vt-hud__chip" data-test="dv-distance">
               <span class="vt-hud__label">Khoảng cách:</span>
-              <span class="vt-hud__value" id="dv-distance-value">${distanceM}m</span>
+              <span class="vt-hud__value" id="dv-distance-value">${formatDistanceM(distanceM, NEAR_DISTANCE_FALLBACK_M)}m</span>
+            </span>
+            <span class="vt-hud__chip dv-cap-chip" data-test="dv-max-prism">
+              <span class="vt-hud__label">Trần:</span>
+              <span class="vt-hud__value" id="dv-max-prism-val">0Δ</span>
             </span>
             <span class="vt-hud__chip" data-test="dv-step-chip">
               <span class="vt-hud__label">Tiến độ:</span>
@@ -244,10 +329,19 @@ const dynamicVergence = {
             class="dv-eyewear__os">XANH MẮT TRÁI</span>]</p>
         </header>
 
+        <div class="vt-banner vt-banner--warning dv-narrow-warning" data-test="dv-narrow-warning" hidden>
+          Màn hình hẹp: trần lăng kính đo xa chỉ <strong id="dv-narrow-max">0Δ</strong> (&lt; 4Δ) —
+          dùng TV/màn lớn, bấm <kbd>H</kbd> ẩn bảng hoặc chuyển về Gần.
+        </div>
+
         <p class="dv-instruction">
           <strong>Quy trình:</strong> đo <strong>BI</strong> (phân kỳ) trước rồi <strong>BO</strong>.
           Tăng/giảm <strong>1Δ</strong>, ghi <strong>Nhòe → Vỡ → Phục hồi</strong>.
           Bấm <kbd>H</kbd> ẩn bảng khi cần tách định thị ngoại vi.
+        </p>
+
+        <p class="dv-far-bi-hint" data-test="dv-far-bi-hint" hidden>
+          BI xa sinh lý thường không có điểm Nhòe — bấm <kbd>X</kbd> Không Nhòe nếu thấy tách đôi trực tiếp.
         </p>
 
         <section class="dv-results" aria-label="Kết quả 3 mốc đo">
@@ -389,6 +483,8 @@ const dynamicVergence = {
     on('dv-show-sidebar', () => this._toggleSidebar());
     on('dv-save-btn', () => this._dispatchResult());
     on('dv-reset-btn', () => this._requestReset());
+    on('dv-mode-near', () => this._requestDistanceModeChange('near'));
+    on('dv-mode-far', () => this._requestDistanceModeChange('far'));
 
     on('dv-start-exam-btn', () => {
       const btn = document.getElementById('start-exam-btn');
@@ -399,6 +495,56 @@ const dynamicVergence = {
       this._sessionStartedHandler = () => this._updateHUD();
       document.addEventListener('exam:session-started', this._sessionStartedHandler);
     }
+  },
+
+  /** Đổi cự ly Gần/Xa: hỏi xác nhận nếu đang có số đo dở (trừ Remote). */
+  _setDistanceMode(mode, options = {}) {
+    const target = mode === 'far' ? 'far' : 'near';
+
+    const apply = () => {
+      this._distanceMode = target;
+      this._direction = 'BI';
+      this._currentPrism = 0;
+      this._stepIndex = 0;
+      this._results = {};
+      this._atCap = false;
+      this._notice = null;
+      if (typeof window.__applyDistanceGroup === 'function') window.__applyDistanceGroup(this.id);
+      if (typeof window.updateDistanceIndicator === 'function') window.updateDistanceIndicator();
+      this.render(0);
+    };
+
+    if (target === this._distanceMode) {
+      if (options.skipConfirm === true) {
+        apply();
+        return true;
+      }
+      return true;
+    }
+
+    if (options.skipConfirm === true || !this._hasPendingMeasurements()) {
+      apply();
+      return true;
+    }
+    if (this._confirmOpen) return false;
+
+    const nextLabel = target === 'far' ? 'Xa' : 'Gần';
+    this._confirmOpen = true;
+    confirmDestructiveAction({
+      title: `Đổi cự ly sang ${nextLabel}?`,
+      message: `Đang có số đo dở ở cự ly ${this._distanceMode === 'far' ? 'Xa' : 'Gần'}. Đổi cự ly sẽ xóa 3 mốc vừa ghi và đưa lăng kính về 0Δ.`,
+      confirmLabel: 'Đổi cự ly & xóa số đo',
+      cancelLabel: 'Giữ lại',
+      type: 'warning',
+    }).then((ok) => {
+      this._confirmOpen = false;
+      if (ok) apply();
+    });
+    return false;
+  },
+
+  _requestDistanceModeChange(mode) {
+    this._setDistanceMode(mode);
   },
 
   _metricDisplay(value) {
@@ -452,6 +598,36 @@ const dynamicVergence = {
     const skipBtn = document.getElementById('dv-skip-blur-btn');
     const stepVal = document.getElementById('dv-step-val');
     const saveBtn = document.getElementById('dv-save-btn');
+
+    const isFar = this._distanceMode === 'far';
+    const root = document.getElementById('dv-root');
+    const nearBtn = root ? root.querySelector('[data-test="dv-mode-near"]') : null;
+    const farBtn = root ? root.querySelector('[data-test="dv-mode-far"]') : null;
+    if (nearBtn) nearBtn.setAttribute('aria-pressed', isFar ? 'false' : 'true');
+    if (farBtn) farBtn.setAttribute('aria-pressed', isFar ? 'true' : 'false');
+
+    const distanceVal = document.getElementById('dv-distance-value');
+    if (distanceVal) distanceVal.textContent = `${formatDistanceM(this._getDistanceM(), NEAR_DISTANCE_FALLBACK_M)}m`;
+
+    const maxPrism = this._calcMaxPrism();
+    const maxChipVal = document.getElementById('dv-max-prism-val');
+    if (maxChipVal) maxChipVal.textContent = `${maxPrism}Δ`;
+    const narrowWarn = document.querySelector('[data-test="dv-narrow-warning"]');
+    if (narrowWarn) {
+      const showWarn = isFar && maxPrism < 4;
+      narrowWarn.hidden = !showWarn;
+      const narrowMax = document.getElementById('dv-narrow-max');
+      if (narrowMax) narrowMax.textContent = `${maxPrism}Δ`;
+    }
+
+    const farBiHint = document.querySelector('[data-test="dv-far-bi-hint"]');
+    const showFarBiHint = isFar && this._direction === 'BI' && this._stepIndex === 0;
+    if (farBiHint) farBiHint.hidden = !showFarBiHint;
+    if (skipBtn) {
+      skipBtn.textContent = (isFar && this._direction === 'BI')
+        ? '[X] Không Nhòe (chuẩn BI xa)'
+        : '[X] Không Nhòe';
+    }
 
     if (pVal) pVal.textContent = this._atCap ? `> ${this._currentPrism}Δ` : `${this._currentPrism}Δ`;
 
@@ -735,21 +911,35 @@ const dynamicVergence = {
       return false;
     }
 
-    const cal = window.__calibrator;
-    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
-    const payload = {
-      test_type: 'Dynamic_Fusional_Vergence',
-      direction: this._direction,
-      clinical_metrics: {
-        // Hướng đo phải nằm trong clinical_metrics để báo cáo/PDF/CSV in ra được.
-        'Hướng đo': this._direction,
-        // Ghi rõ cự ly đã dùng để tính prism→mm (bài đo Nhìn Gần, 0.4m).
-        'Khoảng cách (m)': distanceM,
-        blur: this._results.blur !== undefined ? this._results.blur : null,
-        break: this._results.break !== undefined ? this._results.break : null,
-        recovery: this._results.recovery !== undefined ? this._results.recovery : null
-      }
-    };
+    const distanceM = this._getDistanceM();
+    const model = getDistanceModel();
+    let payload;
+    if (model && typeof model.buildDynamicVergencePayload === 'function') {
+      payload = model.buildDynamicVergencePayload({
+        direction: this._direction,
+        distanceMode: this._distanceMode,
+        distanceM,
+        results: {
+          blur: this._results.blur !== undefined ? this._results.blur : null,
+          break: this._results.break !== undefined ? this._results.break : null,
+          recovery: this._results.recovery !== undefined ? this._results.recovery : null,
+        },
+      });
+    } else {
+      payload = {
+        test_type: 'Dynamic_Fusional_Vergence',
+        direction: this._direction,
+        distance_mode: this._distanceMode,
+        clinical_metrics: {
+          'Chế độ cự ly': this._distanceMode === 'far' ? 'Nhìn xa' : 'Nhìn gần',
+          'Hướng đo': this._direction,
+          'Khoảng cách (m)': distanceM,
+          blur: this._results.blur !== undefined ? this._results.blur : null,
+          break: this._results.break !== undefined ? this._results.break : null,
+          recovery: this._results.recovery !== undefined ? this._results.recovery : null
+        }
+      };
+    }
 
     const event = new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true });
     document.dispatchEvent(event);
@@ -830,6 +1020,12 @@ const dynamicVergence = {
         e.preventDefault();
         this._toggleSidebar();
         break;
+      case 'd':
+      case 'D':
+        if (isEditableKeyboardTarget(e.target) || hasOpenModalOrMenu()) break;
+        e.preventDefault();
+        this._setDistanceMode(this._distanceMode === 'far' ? 'near' : 'far');
+        break;
     }
   },
 
@@ -861,12 +1057,17 @@ const dynamicVergence = {
       // Lưu ý: Cờ { passive: false } giúp ngăn trình duyệt cuộn trang khi lăn chuột
       document.addEventListener('wheel', this._boundWheel, { passive: false });
     }
+    if (!this._boundResize) {
+      this._boundResize = () => this._syncTargetMetrics();
+      window.addEventListener('resize', this._boundResize);
+    }
   },
 
   cleanup() {
     if (this._boundKeydown) document.removeEventListener('keydown', this._boundKeydown);
     if (this._boundWarnKeydown) document.removeEventListener('keydown', this._boundWarnKeydown);
     if (this._boundWheel) document.removeEventListener('wheel', this._boundWheel);
+    if (this._boundResize) window.removeEventListener('resize', this._boundResize);
     if (this._sessionStartedHandler) {
       document.removeEventListener('exam:session-started', this._sessionStartedHandler);
     }
@@ -874,6 +1075,7 @@ const dynamicVergence = {
     this._boundKeydown = null;
     this._boundWarnKeydown = null;
     this._boundWheel = null;
+    this._boundResize = null;
     this._sessionStartedHandler = null;
     this._redLayer = null;
     this._cyanLayer = null;
@@ -890,6 +1092,7 @@ const dynamicVergence = {
     this._targetFontPx = 0;
     this._notice = null;
     this._confirmOpen = false;
+    this._distanceMode = 'near';
 
     if (this._board) {
       this._board.innerHTML = '';

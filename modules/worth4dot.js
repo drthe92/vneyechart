@@ -16,7 +16,26 @@
  * ngôn ngữ thiết kế Đợt 0–2: stage quang học + sidepanel điều khiển.
  */
 
-import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
+import '../js/binocular_distance_model.js';
+import {
+  isEditableKeyboardTarget,
+  hasOpenModalOrMenu,
+  renderNoSessionBanner,
+  setSaveButtonState,
+  renderVtDocsLink,
+  VT_DOCS_HREF,
+} from '../js/ui_helpers.js';
+
+function getDistanceModel() {
+    if (typeof window !== 'undefined' && window.BinocularDistanceModel) return window.BinocularDistanceModel;
+    return (typeof globalThis !== 'undefined' && globalThis.BinocularDistanceModel) || null;
+}
+
+function formatDistanceM(value, fallback) {
+    const n = Number(value);
+    const d = Number.isFinite(n) && n > 0 ? n : fallback;
+    return String(d);
+}
 
 // ================================================================
 //  Constants
@@ -65,6 +84,8 @@ const worth4dot = {
   _flickerTimer: null,
   _flickerPhase: 0,
   _boundKeydown: null,
+  _distanceMode: 'far', // Mặc định Xa 4 m (bảo toàn tương thích ngược)
+  _savedByMode: { far: false, near: false },
 
   // Ghi kết quả 2 bước: chọn đáp án → bấm "Lưu kết quả".
   _selectedRes: null,
@@ -74,6 +95,47 @@ const worth4dot = {
 
   _lastIndex: null,
   _sessionStartedHandler: null,
+
+  getDistanceGroup() {
+    return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
+  },
+
+  _getNearM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceNearM) > 0) ? Number(cal.distanceNearM) : 0.4;
+  },
+
+  _getFarM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceFarM) > 0) ? Number(cal.distanceFarM) : 4;
+  },
+
+  _getDistanceM() {
+    const cal = window.__calibrator;
+    const active = (cal && Number(cal.distanceM) > 0) ? Number(cal.distanceM) : null;
+    if (this._distanceMode === 'far') {
+      if (active !== null && active >= 1) return active;
+      return this._getFarM();
+    }
+    if (active !== null && active < 1) return active;
+    return this._getNearM();
+  },
+
+  _setDistanceMode(mode, options = {}) {
+    const target = mode === 'far' ? 'far' : 'near';
+    if (target === this._distanceMode) return true;
+    this._distanceMode = target;
+    this._clearSelection();
+    if (typeof window.__applyDistanceGroup === 'function') window.__applyDistanceGroup(this.id);
+    if (typeof window.updateDistanceIndicator === 'function') window.updateDistanceIndicator();
+    const state = window.__state;
+    const idx = (state && typeof state.stepIndex === 'number')
+      ? state.stepIndex
+      : (this._lastIndex !== null ? this._lastIndex : 0);
+    this.render(idx);
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
+    return true;
+  },
 
   render(index) {
     if (!this._boundKeydown) {
@@ -151,6 +213,13 @@ const worth4dot = {
   /** Khuôn B: stage quang học (SVG 4 điểm) + sidepanel điều khiển. */
   _shellHtml(svg, index, spacing, visualAngle) {
     const flickerOn = !!this._flickerTimer;
+    const isFar = this._distanceMode === 'far';
+    const nearM = formatDistanceM(this._getNearM(), 0.4);
+    const farM = formatDistanceM(this._getFarM(), 4);
+    const distanceM = formatDistanceM(this._getDistanceM(), isFar ? 4 : 0.4);
+    const distanceLabel = `Cự ly: ${isFar ? 'Xa' : 'Gần'} ${distanceM}m`;
+    const savedFar = !!this._savedByMode.far;
+    const savedNear = !!this._savedByMode.near;
     const resultBtn = (value) => {
       const pressed = this._selectedRes === value ? 'true' : 'false';
       return `<button type="button" class="vt-btn vt-btn--secondary w4d-res-btn"`
@@ -166,13 +235,27 @@ const worth4dot = {
         <aside class="vt-sidepanel w4d-panel" aria-label="Bảng điều khiển Worth 4 Dot">
           <header class="w4d-panel__head vt-hud--top">
             <h1 class="vt-hud__title w4d-title">Worth 4 Dot test</h1>
+            <div class="w4d-mode-seg vt-segmented" role="group" aria-label="Cự ly khám">
+              <button type="button" class="vt-btn vt-btn--secondary" data-test="w4d-mode-far"
+                aria-pressed="${isFar ? 'true' : 'false'}">Xa (${farM}m)</button>
+              <button type="button" class="vt-btn vt-btn--secondary" data-test="w4d-mode-near"
+                aria-pressed="${!isFar ? 'true' : 'false'}">Gần (${nearM}m)</button>
+            </div>
             <span id="worth4dot-flicker-state" class="vt-hud__badge w4d-flicker-state"
               data-test="worth4dot-flicker-state">${flickerOn ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt'}</span>
           </header>
 
+          <div class="w4d-saved-summary" data-test="w4d-saved-summary" role="status" aria-live="polite">
+            <span class="w4d-saved-pill${savedFar ? ' is-saved' : ''}" data-test="w4d-saved-far">Xa: ${savedFar ? 'Đã lưu ✓' : 'Chưa lưu'}</span>
+            <span class="w4d-saved-pill${savedNear ? ' is-saved' : ''}" data-test="w4d-saved-near">Gần: ${savedNear ? 'Đã lưu ✓' : 'Chưa lưu'}</span>
+          </div>
+
           <div class="w4d-metrics" role="group" aria-label="Thông số mô phỏng">
+            <span class="vt-hud__chip w4d-distance-chip" data-test="worth4dot-distance">
+              <span class="vt-hud__label" id="worth4dot-distance-label">${distanceLabel}</span>
+            </span>
             <span class="vt-hud__chip">
-              <span class="vt-hud__label">Khoảng cách</span>
+              <span class="vt-hud__label">Cỡ mẫu</span>
               <span class="vt-hud__value" data-test="worth4dot-spacing">${spacing}</span>
             </span>
             <span class="vt-hud__chip">
@@ -223,7 +306,8 @@ const worth4dot = {
           <p id="worth4dot-status" class="w4d-status" role="status" data-test="worth4dot-status"></p>
 
           <p class="w4d-kbd">
-            <kbd>Space</kbd> đảo kênh Đỏ/Chung · <kbd>F</kbd> bật/tắt nhấp nháy
+            <kbd>Space</kbd> đảo kênh Đỏ/Chung · <kbd>F</kbd> bật/tắt nhấp nháy ·
+            <kbd>D</kbd> đổi Xa/Gần
           </p>
         </aside>
       </div>`;
@@ -239,6 +323,11 @@ const worth4dot = {
         this.toggleFlicker();
       });
     }
+
+    const farBtn = root.querySelector('[data-test="w4d-mode-far"]');
+    if (farBtn) farBtn.addEventListener('click', () => this._setDistanceMode('far'));
+    const nearBtn = root.querySelector('[data-test="w4d-mode-near"]');
+    if (nearBtn) nearBtn.addEventListener('click', () => this._setDistanceMode('near'));
 
     // Bước 1 của ghi kết quả: chỉ CHỌN đáp án, chưa ghi hồ sơ.
     root.querySelectorAll('.w4d-res-btn').forEach((btn) => {
@@ -266,7 +355,10 @@ const worth4dot = {
 
     // Ẩn banner "chưa mở phiên" ngay khi phiên khám bắt đầu.
     if (!this._sessionStartedHandler) {
-      this._sessionStartedHandler = () => this._updateSaveUI();
+      this._sessionStartedHandler = () => {
+        this._savedByMode = { far: false, near: false };
+        this._updateSaveUI();
+      };
       document.addEventListener('exam:session-started', this._sessionStartedHandler);
     }
   },
@@ -282,6 +374,31 @@ const worth4dot = {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+
+    const isFar = this._distanceMode === 'far';
+    const farBtn = root.querySelector('[data-test="w4d-mode-far"]');
+    const nearBtn = root.querySelector('[data-test="w4d-mode-near"]');
+    if (farBtn) farBtn.setAttribute('aria-pressed', isFar ? 'true' : 'false');
+    if (nearBtn) nearBtn.setAttribute('aria-pressed', isFar ? 'false' : 'true');
+
+    const distanceLabel = root.querySelector('#worth4dot-distance-label');
+    if (distanceLabel) {
+      const distanceM = formatDistanceM(this._getDistanceM(), isFar ? 4 : 0.4);
+      distanceLabel.textContent = `Cự ly: ${isFar ? 'Xa' : 'Gần'} ${distanceM}m`;
+    }
+
+    const savedFar = !!this._savedByMode.far;
+    const savedNear = !!this._savedByMode.near;
+    const pillFar = root.querySelector('[data-test="w4d-saved-far"]');
+    const pillNear = root.querySelector('[data-test="w4d-saved-near"]');
+    if (pillFar) {
+      pillFar.textContent = `Xa: ${savedFar ? 'Đã lưu ✓' : 'Chưa lưu'}`;
+      pillFar.classList.toggle('is-saved', savedFar);
+    }
+    if (pillNear) {
+      pillNear.textContent = `Gần: ${savedNear ? 'Đã lưu ✓' : 'Chưa lưu'}`;
+      pillNear.classList.toggle('is-saved', savedNear);
+    }
 
     const hasSession = !!window.__currentExam;
     const saveBtn = document.getElementById('worth4dot-save-btn');
@@ -323,35 +440,55 @@ const worth4dot = {
   },
 
   /**
-   * Bước 2 — xác nhận lưu. Payload giữ nguyên từng trường so với bản 1 chạm:
-   * test_type 'Worth 4 Dot' + 4 khoá clinical_metrics.
+   * Bước 2 — xác nhận lưu. Payload tách test_type theo cự ly Xa/Gần nhưng
+   * vẫn giữ 4 khoá clinical_metrics cũ để tương thích báo cáo/CSV.
    */
   _saveResult() {
     const result = this._selectedRes;
     if (!result) return;
 
-    // Số đo tại thời điểm chọn đáp án (đổi bước/kênh sẽ xoá lựa chọn).
+    // Số đo tại thời điểm chọn đáp án (đổi bước/kênh/cự ly sẽ xoá lựa chọn).
     const snap = this._selectedSnapshot
       || { spacing: SPACING_STEPS[this._lastIndex], visualAngle: null };
     const spacing = snap.spacing;
     const visualAngle = snap.visualAngle
       || (2 * Math.atan(spacing / 1000) * 180 / Math.PI).toFixed(1);
+    const distanceMode = this._distanceMode === 'near' ? 'near' : 'far';
+    const distanceM = this._getDistanceM();
 
-    const payload = {
-      test_type: 'Worth 4 Dot',
-      clinical_metrics: {
-        'Kết quả': result,
-        'Khoảng cách': spacing,
-        'Góc thị giác': visualAngle + '°',
-        'Đảo kênh': this._isInverted ? 'Có' : 'Không'
-      }
-    };
+    const model = getDistanceModel();
+    let payload;
+    if (model && typeof model.buildWorth4DotPayload === 'function') {
+      payload = model.buildWorth4DotPayload({
+        distanceMode,
+        distanceM,
+        spacing,
+        visualAngle,
+        result,
+        isInverted: this._isInverted,
+      });
+    } else {
+      payload = {
+        testId: 'binocular',
+        test_type: distanceMode === 'near' ? 'Worth 4 Dot (Gần)' : 'Worth 4 Dot (Xa)',
+        distance_mode: distanceMode,
+        clinical_metrics: {
+          'Cự ly khám': distanceMode === 'near' ? 'Nhìn gần' : 'Nhìn xa',
+          'Khoảng cách (m)': distanceM,
+          'Kết quả': result,
+          'Khoảng cách': spacing,
+          'Góc thị giác': visualAngle + '°',
+          'Đảo kênh': this._isInverted ? 'Có' : 'Không'
+        }
+      };
+    }
     document.dispatchEvent(new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true }));
 
     // Không báo "đã lưu" khi chưa có phiên khám (examSessionManager cũng đã
     // cảnh báo và không ghi). Người dùng mở phiên rồi bấm Lưu lại.
     this._saveAttempted = true;
     this._saved = !!window.__currentExam;
+    if (this._saved) this._savedByMode[distanceMode] = true;
     this._updateSaveUI();
   },
 
@@ -393,7 +530,14 @@ const worth4dot = {
   },
 
   _onKeydown(e) {
-    if (e.key.toLowerCase() === 'f') {
+    const key = String(e.key || '').toLowerCase();
+    if (key === 'd') {
+      if (isEditableKeyboardTarget(e.target) || hasOpenModalOrMenu()) return;
+      e.preventDefault();
+      this._setDistanceMode(this._distanceMode === 'far' ? 'near' : 'far');
+      return;
+    }
+    if (key === 'f') {
       this.toggleFlicker();
     }
   },
@@ -416,6 +560,8 @@ const worth4dot = {
     }
 
     this._clearSelection();
+    this._savedByMode = { far: false, near: false };
+    this._distanceMode = 'far';
     this._lastIndex = null;
   },
 };

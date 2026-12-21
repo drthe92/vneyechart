@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-0e794da3';
+self.APP_CACHE = 'vision-emr-app-1f5cc950';
 
 self.PRECACHE_APP_SHELL = [
   '/css/binocular_distance_a3.css',

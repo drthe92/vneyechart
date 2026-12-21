@@ -20,7 +20,27 @@
  */
 
 import { getValidPxPerMm } from '../js/calibration.js';
-import { renderNoSessionBanner, setSaveButtonState, renderVtDocsLink, VT_DOCS_HREF } from '../js/ui_helpers.js';
+import '../js/binocular_distance_model.js';
+import {
+  confirmDestructiveAction,
+  isEditableKeyboardTarget,
+  hasOpenModalOrMenu,
+  renderNoSessionBanner,
+  setSaveButtonState,
+  renderVtDocsLink,
+  VT_DOCS_HREF,
+} from '../js/ui_helpers.js';
+
+function getDistanceModel() {
+  if (typeof window !== 'undefined' && window.BinocularDistanceModel) return window.BinocularDistanceModel;
+  return (typeof globalThis !== 'undefined' && globalThis.BinocularDistanceModel) || null;
+}
+
+function formatDistanceM(value, fallback) {
+  const n = Number(value);
+  const d = Number.isFinite(n) && n > 0 ? n : fallback;
+  return String(Number.isInteger(d) ? d : d);
+}
 
 // ================================================================
 //  Constants
@@ -73,16 +93,56 @@ const schoberTest = {
   _isInverted: false, // false: Mắt Trái định thị. true: Mắt Phải định thị.
   _testActive: false, // Trạng thái ẩn HUD để đo lường
   _savedToSession: false,
+  _distanceMode: 'near', // Mặc định Gần 0.4 m (bảo toàn tương thích ngược)
+  _capNotice: null,
+  _confirmOpen: false,
 
   _boundKeydown: null,
   _boundResize: null,
   _boundWarnKeydown: null,
   _sessionStartedHandler: null,
 
+  getDistanceGroup() {
+    return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
+  },
+
+  _getNearM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceNearM) > 0) ? Number(cal.distanceNearM) : 0.4;
+  },
+
+  _getFarM() {
+    const cal = window.__calibrator;
+    return (cal && Number(cal.distanceFarM) > 0) ? Number(cal.distanceFarM) : 4;
+  },
+
   /** Cự ly khám đang áp dụng (m). Không đổi công thức quy đổi px→Δ. */
   _getDistanceM() {
     const cal = window.__calibrator;
-    return (cal && cal.distanceM > 0) ? cal.distanceM : 3.0;
+    const active = (cal && Number(cal.distanceM) > 0) ? Number(cal.distanceM) : null;
+    if (this._distanceMode === 'far') {
+      if (active !== null && active >= 1) return active;
+      return this._getFarM();
+    }
+    if (active !== null && active < 1) return active;
+    return this._getNearM();
+  },
+
+  _getViewportLimits() {
+    const model = getDistanceModel();
+    const distanceM = this._getDistanceM();
+    const pxPerMm = getValidPxPerMm();
+    if (!model || typeof model.getSchoberViewportLimits !== 'function') {
+      return {
+        maxOffsetX: 0, maxOffsetY: 0, maxPrismH: 0, maxPrismV: 0,
+      };
+    }
+    return model.getSchoberViewportLimits({
+      canvasWidth: this._canvasWidth,
+      canvasHeight: this._canvasHeight,
+      distanceM,
+      pxPerMm,
+    });
   },
 
   _initDOM() {
@@ -93,6 +153,11 @@ const schoberTest = {
     board.style.overflow = 'hidden';
 
     const distanceM = this._getDistanceM();
+    const nearM = formatDistanceM(this._getNearM(), 0.4);
+    const farM = formatDistanceM(this._getFarM(), 4);
+    const isFar = this._distanceMode === 'far';
+    const limits = this._getViewportLimits();
+    const capText = Math.max(limits.maxPrismH || 0, limits.maxPrismV || 0).toFixed(1);
 
     const root = document.createElement('div');
     root.id = 'schober-root';
@@ -108,9 +173,18 @@ const schoberTest = {
       <aside id="schober-sidebar" class="vt-sidepanel sch-panel" aria-label="Bảng điều khiển Schober Test">
         <header class="sch-panel__head vt-hud--top">
           <h1 class="vt-hud__title sch-title">Schober Test (Lác ẩn)</h1>
+          <div class="sch-mode-seg vt-segmented" role="group" aria-label="Cự ly khám">
+            <button type="button" class="vt-btn vt-btn--secondary" data-test="schober-mode-near"
+              aria-pressed="${!isFar ? 'true' : 'false'}">Gần (${nearM}m)</button>
+            <button type="button" class="vt-btn vt-btn--secondary" data-test="schober-mode-far"
+              aria-pressed="${isFar ? 'true' : 'false'}">Xa (${farM}m)</button>
+          </div>
           <span class="vt-hud__chip sch-distance" data-test="schober-distance">
             <span class="vt-hud__label">K/cách:</span>
-            <span class="vt-hud__value" id="schober-distance-value">${distanceM}m</span>
+            <span class="vt-hud__value" id="schober-distance-value">${formatDistanceM(distanceM, 0.4)}m</span>
+          </span>
+          <span class="vt-hud__chip sch-cap-chip" data-test="schober-cap-chip"${isFar ? '' : ' hidden'}>
+            Trần màn hình: ±${capText}Δ
           </span>
           <p class="sch-designation">
             Đeo kính ĐỎ mắt <strong>PHẢI</strong> · kính XANH mắt <strong>TRÁI</strong>
@@ -175,8 +249,8 @@ const schoberTest = {
 
         <p id="schober-status" class="sch-status" role="status" data-test="schober-status"></p>
 
-        <p class="sch-kbd">
-          <kbd>↑ ↓ ← →</kbd> dịch chữ thập · <kbd>Space</kbd> đảo mắt · <kbd>Enter</kbd> chốt · <kbd>Esc</kbd> thoát bài
+        <p class="sch-kbd sch-shortcut-hint" id="schober-shortcut-hint" data-test="schober-shortcut-hint">
+          ${this._shortcutHintHtml()}
         </p>
       </aside>
     `;
@@ -187,6 +261,38 @@ const schoberTest = {
     this._wire();
     this._resizeCanvas();
     this._updateSessionUI();
+  },
+
+  _shortcutHintHtml() {
+    if (this._distanceMode === 'far') {
+      return '<kbd>↑↓←→</kbd> ±0.25Δ · <kbd>Shift+Mũi tên</kbd> ±1Δ · <kbd>D</kbd> đổi Xa/Gần';
+    }
+    return '<kbd>↑↓←→</kbd> ±1px · <kbd>Shift+Mũi tên</kbd> ±10px · <kbd>D</kbd> đổi Xa/Gần';
+  },
+
+  _updateModeUI() {
+    const root = document.getElementById('schober-root');
+    if (!root) return;
+
+    const isFar = this._distanceMode === 'far';
+    const nearBtn = root.querySelector('[data-test="schober-mode-near"]');
+    const farBtn = root.querySelector('[data-test="schober-mode-far"]');
+    if (nearBtn) nearBtn.setAttribute('aria-pressed', isFar ? 'false' : 'true');
+    if (farBtn) farBtn.setAttribute('aria-pressed', isFar ? 'true' : 'false');
+
+    const distanceEl = document.getElementById('schober-distance-value');
+    if (distanceEl) distanceEl.textContent = `${formatDistanceM(this._getDistanceM(), 0.4)}m`;
+
+    const capChip = root.querySelector('[data-test="schober-cap-chip"]');
+    if (capChip) {
+      const limits = this._getViewportLimits();
+      const capText = Math.max(limits.maxPrismH || 0, limits.maxPrismV || 0).toFixed(1);
+      capChip.textContent = `Trần màn hình: ±${capText}Δ`;
+      capChip.hidden = !isFar;
+    }
+
+    const hint = document.getElementById('schober-shortcut-hint');
+    if (hint) hint.innerHTML = this._shortcutHintHtml();
   },
 
   _resolveCanvasRefs() {
@@ -209,6 +315,11 @@ const schoberTest = {
       this._flipFixingEye();
       this._draw();
     });
+
+    const nearBtn = document.querySelector('[data-test="schober-mode-near"]');
+    if (nearBtn) nearBtn.addEventListener('click', () => this._requestDistanceModeChange('near'));
+    const farBtn = document.querySelector('[data-test="schober-mode-far"]');
+    if (farBtn) farBtn.addEventListener('click', () => this._requestDistanceModeChange('far'));
 
     const startExamBtn = document.getElementById('schober-start-exam-btn');
     if (startExamBtn) {
@@ -295,7 +406,110 @@ const schoberTest = {
     this._centerX = rect.width / 2;
     this._centerY = rect.height / 2;
 
+    // Kẹp chữ thập trong phạm vi vùng vẽ (đặc biệt cự ly xa).
+    const limits = this._getViewportLimits();
+    if (limits.maxOffsetX > 0 || limits.maxOffsetY > 0) {
+      this._offsetX = Math.max(-limits.maxOffsetX, Math.min(limits.maxOffsetX, this._offsetX));
+      this._offsetY = Math.max(-limits.maxOffsetY, Math.min(limits.maxOffsetY, this._offsetY));
+    }
+
+    this._updateModeUI();
     this._draw();
+  },
+
+  /** Dịch chữ thập theo bước chuẩn của lõi dùng chung + kẹp biên. */
+  _nudge(dx, dy, options = {}) {
+    const model = getDistanceModel();
+    if (!model || typeof model.nudgeSchoberOffset !== 'function') return null;
+    const pxPerMm = getValidPxPerMm();
+    const distanceM = this._getDistanceM();
+    const count = Math.max(1, Math.min(20, Number(options.count) || 1));
+    let result = null;
+    for (let i = 0; i < count; i++) {
+      result = model.nudgeSchoberOffset({
+        offsetX: this._offsetX,
+        offsetY: this._offsetY,
+        dx,
+        dy,
+        distanceM,
+        pxPerMm,
+        canvasWidth: this._canvasWidth,
+        canvasHeight: this._canvasHeight,
+        shift: options.shift === true || options.shiftKey === true,
+        alt: options.alt === true || options.altKey === true,
+      });
+      this._offsetX = result.offsetX;
+      this._offsetY = result.offsetY;
+      if (result.hitCap) break;
+    }
+
+    if (result && result.hitCap) {
+      const cap = Math.max(result.maxPrismH || 0, result.maxPrismV || 0);
+      this._capNotice = `Đã chạm trần màn hình ±${cap.toFixed(1)}Δ — giảm cự ly xa xuống 3 m hoặc dùng Maddox/lăng kính rời.`;
+    } else {
+      this._capNotice = null;
+    }
+
+    this._draw();
+    this._updateSessionUI();
+    return result;
+  },
+
+  _setDistanceMode(mode, options = {}) {
+    const target = mode === 'far' ? 'far' : 'near';
+    if (target === this._distanceMode) return true;
+    if (options && options.skipConfirm === true) {
+      this._applyDistanceMode(target);
+      return true;
+    }
+    this._requestDistanceModeChange(target);
+    return false;
+  },
+
+  _requestDistanceModeChange(mode) {
+    const target = mode === 'far' ? 'far' : 'near';
+    if (target === this._distanceMode || this._confirmOpen) return;
+
+    const dirty = !this._isLocked && (this._offsetX !== 0 || this._offsetY !== 0);
+    if (!dirty) {
+      this._applyDistanceMode(target);
+      return;
+    }
+
+    const nextLabel = target === 'far' ? 'Xa' : 'Gần';
+    this._confirmOpen = true;
+    confirmDestructiveAction({
+      title: `Đổi cự ly sang ${nextLabel}?`,
+      message: `Đang có kết quả đo dở ở cự ly ${this._distanceMode === 'far' ? 'Xa' : 'Gần'}. Đổi cự ly sẽ xóa tọa độ hiện tại và đưa chữ thập về tâm.`,
+      confirmLabel: 'Đổi cự ly & xóa kết quả dở',
+      cancelLabel: 'Giữ lại',
+      type: 'warning',
+    }).then((ok) => {
+      this._confirmOpen = false;
+      if (ok) this._applyDistanceMode(target);
+    });
+  },
+
+  _applyDistanceMode(mode) {
+    if (this._testActive) this._endTest(false);
+    this._distanceMode = mode === 'far' ? 'far' : 'near';
+    this._offsetX = 0;
+    this._offsetY = 0;
+    this._isLocked = false;
+    this._savedToSession = false;
+    this._capNotice = null;
+
+    const btnStart = document.getElementById('btn-start-test');
+    if (btnStart) btnStart.hidden = false;
+    const btnReset = document.getElementById('schober-reset-btn');
+    if (btnReset) btnReset.hidden = true;
+
+    if (typeof window.__applyDistanceGroup === 'function') window.__applyDistanceGroup(this.id);
+    if (typeof window.updateDistanceIndicator === 'function') window.updateDistanceIndicator();
+
+    this._resizeCanvas();
+    this._updateSessionUI();
+    try { if (typeof window !== 'undefined') window.__remotePublishMirror?.(); } catch (e) { /* Remote tuỳ chọn */ }
   },
 
   _draw() {
@@ -359,6 +573,7 @@ const schoberTest = {
   _updateHUD() {
     const prismH = this._calcPrismDiopter(this._offsetX);
     const prismV = this._calcPrismDiopter(this._offsetY);
+    this._updateModeUI();
 
     const elFixEye = document.getElementById('schober-fixing-eye');
     const elDevEye = document.getElementById('schober-deviating-eye');
@@ -446,7 +661,7 @@ const schoberTest = {
     if (this._isLocked) {
       if (this._savedToSession) {
         status.removeAttribute('data-tone');
-        status.textContent = 'Đã lưu kết quả vào hồ sơ phiên khám.';
+        status.textContent = 'Đã lưu kết quả vào hồ sơ phiên khám.' + (this._capNotice ? ` ${this._capNotice}` : '');
       } else {
         status.setAttribute('data-tone', 'warning');
         status.textContent = 'Chưa mở phiên khám — kết quả chưa được lưu. Bấm “Bắt đầu khám”, rồi “Đặt lại tọa độ” và lưu lại.';
@@ -454,6 +669,9 @@ const schoberTest = {
     } else if (this._testActive) {
       status.removeAttribute('data-tone');
       status.textContent = 'Đang đo — dùng phím mũi tên, Enter để chốt, Esc để thoát.';
+    } else if (this._capNotice) {
+      status.setAttribute('data-tone', 'warning');
+      status.textContent = this._capNotice;
     } else if (this._offsetX === 0 && this._offsetY === 0) {
       status.removeAttribute('data-tone');
       status.textContent = 'Bấm “Bắt đầu test” để ẩn khung điều khiển và bắt đầu đo.';
@@ -468,25 +686,44 @@ const schoberTest = {
     if (this._isLocked) return;
     this._isLocked = true;
 
-    const prismH = this._calcPrismDiopter(this._offsetX);
-    const prismV = this._calcPrismDiopter(this._offsetY);
+    const distanceM = this._getDistanceM();
+    const pxPerMm = getValidPxPerMm();
+    const limits = this._getViewportLimits();
+    const hitX = limits.maxOffsetX > 0 && Math.abs(Math.abs(this._offsetX) - limits.maxOffsetX) < 0.5;
+    const hitY = limits.maxOffsetY > 0 && Math.abs(Math.abs(this._offsetY) - limits.maxOffsetY) < 0.5;
+    const hitCap = hitX || hitY || !!this._capNotice;
 
-    const devEyeName = this._isInverted ? "OS" : "OD";
-
-    const cal = window.__calibrator;
-    const distanceM = (cal && cal.distanceM > 0) ? cal.distanceM : null;
-
-    const payload = {
-      test_type: 'Schober_Heterophoria',
-      fixing_eye: this._isInverted ? 'OD' : 'OS',
-      deviating_eye: devEyeName,
-      clinical_metrics: {
-        // Cự ly đã dùng để quy đổi offset px → prism Δ (bài đo Nhìn Gần 0.4m).
-        'Khoảng cách (m)': distanceM,
-        horizontal_prism: parseFloat(prismH.toFixed(2)),
-        vertical_prism: parseFloat(prismV.toFixed(2)),
-      }
-    };
+    const model = getDistanceModel();
+    let payload;
+    if (model && typeof model.buildSchoberPayload === 'function') {
+      payload = model.buildSchoberPayload({
+        distanceMode: this._distanceMode,
+        distanceM,
+        pxPerMm,
+        offsetX: this._offsetX,
+        offsetY: this._offsetY,
+        isInverted: this._isInverted,
+        maxPrismH: limits.maxPrismH,
+        maxPrismV: limits.maxPrismV,
+        hitCap,
+      });
+    } else {
+      const prismH = this._calcPrismDiopter(this._offsetX);
+      const prismV = this._calcPrismDiopter(this._offsetY);
+      const devEyeName = this._isInverted ? 'OS' : 'OD';
+      payload = {
+        test_type: 'Schober_Heterophoria',
+        distance_mode: this._distanceMode,
+        fixing_eye: this._isInverted ? 'OD' : 'OS',
+        deviating_eye: devEyeName,
+        clinical_metrics: {
+          'Chế độ cự ly': this._distanceMode === 'far' ? 'Nhìn xa' : 'Nhìn gần',
+          'Khoảng cách (m)': distanceM,
+          horizontal_prism: parseFloat(prismH.toFixed(2)),
+          vertical_prism: parseFloat(prismV.toFixed(2)),
+        },
+      };
+    }
 
     const event = new CustomEvent('visionTestCompleted', { detail: payload, bubbles: true });
     document.dispatchEvent(event);
@@ -511,6 +748,7 @@ const schoberTest = {
     this._offsetY = 0;
     this._isLocked = false;
     this._savedToSession = false;
+    this._capNotice = null;
 
     const btnStart = document.getElementById('btn-start-test');
     if (btnStart) btnStart.hidden = false;
@@ -557,15 +795,24 @@ const schoberTest = {
   },
 
   _onKeydown(e) {
-    if (this._isLocked && e.key !== 'Escape') return;
+    const key = String(e.key || '');
+    const isD = key === 'd' || key === 'D';
+    if (this._isLocked && key !== 'Escape' && !isD) return;
+
+    if (isD) {
+      if (isEditableKeyboardTarget(e.target) || hasOpenModalOrMenu()) return;
+      e.preventDefault();
+      this._requestDistanceModeChange(this._distanceMode === 'far' ? 'near' : 'far');
+      return;
+    }
 
     if (this._testActive) {
       let updated = false;
-      switch (e.key) {
-        case 'ArrowUp': e.preventDefault(); this._offsetY -= MOVEMENT_STEP; updated = true; break;
-        case 'ArrowDown': e.preventDefault(); this._offsetY += MOVEMENT_STEP; updated = true; break;
-        case 'ArrowLeft': e.preventDefault(); this._offsetX -= MOVEMENT_STEP; updated = true; break;
-        case 'ArrowRight': e.preventDefault(); this._offsetX += MOVEMENT_STEP; updated = true; break;
+      switch (key) {
+        case 'ArrowUp': e.preventDefault(); this._nudge(0, -1, { shift: e.shiftKey, alt: e.altKey }); updated = true; break;
+        case 'ArrowDown': e.preventDefault(); this._nudge(0, 1, { shift: e.shiftKey, alt: e.altKey }); updated = true; break;
+        case 'ArrowLeft': e.preventDefault(); this._nudge(-1, 0, { shift: e.shiftKey, alt: e.altKey }); updated = true; break;
+        case 'ArrowRight': e.preventDefault(); this._nudge(1, 0, { shift: e.shiftKey, alt: e.altKey }); updated = true; break;
         case ' ':
           e.preventDefault();
           this._flipFixingEye();
@@ -580,13 +827,13 @@ const schoberTest = {
           this._endTest(false);
           return;
       }
-      if (updated) this._draw();
+      if (updated && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) this._draw();
     } else {
-      if (e.key === ' ') {
+      if (key === ' ') {
         e.preventDefault();
         this._flipFixingEye();
         this._draw();
-      } else if (e.key === 'Enter') {
+      } else if (key === 'Enter') {
         e.preventDefault();
         this._startTest();
       }
@@ -612,7 +859,7 @@ const schoberTest = {
     if (document.getElementById('schober-root')) {
       this._resolveCanvasRefs();
       const distanceEl = document.getElementById('schober-distance-value');
-      if (distanceEl) distanceEl.textContent = `${this._getDistanceM()}m`;
+      if (distanceEl) distanceEl.textContent = `${formatDistanceM(this._getDistanceM(), 0.4)}m`;
       this._resizeCanvas();
       this._updateSessionUI();
       return;
@@ -647,6 +894,9 @@ const schoberTest = {
     this._isLocked = false;
     this._isInverted = false;
     this._savedToSession = false;
+    this._distanceMode = 'near';
+    this._capNotice = null;
+    this._confirmOpen = false;
 
     const board = document.getElementById('display-board');
     if (board) {

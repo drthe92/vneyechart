@@ -12,6 +12,7 @@
  */
 
 import '../js/emr_refraction_model.js';
+import '../js/binocular_distance_model.js';
 
 const T = Object.freeze({
   NEXT: 'NEXT', PREV: 'PREV', SHUFFLE: 'SHUFFLE', BACK: 'BACK',
@@ -314,11 +315,18 @@ const binocularAdapter = {
     const angle = (2 * Math.atan(spacing / 1000) * 180 / Math.PI).toFixed(1);
     const flicker = !!mod._flickerTimer;
     const selected = mod._selectedRes || null;
+    const mode = mod._distanceMode === 'near' ? 'near' : 'far';
+    const distM = typeof mod._getDistanceM === 'function'
+      ? mod._getDistanceM()
+      : (mode === 'far' ? 4 : 0.4);
+    const savedByMode = mod._savedByMode || { far: false, near: false };
     return {
       view: 'generic', testId: mod.id, label: mod.label,
       phase: flicker ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt',
       summary: `Khoảng cách ${spacing} · Góc thị giác ${angle}° · Bước ${idx + 1}/${steps.length}`,
       metrics: [
+        metric('Cự ly khám', `${mode === 'far' ? 'Nhìn xa' : 'Nhìn gần'} ${distM} m`),
+        metric('Trạng thái lưu', `Xa: ${savedByMode.far ? '✓' : '—'} · Gần: ${savedByMode.near ? '✓' : '—'}`),
         metric('Khoảng cách', spacing),
         metric('Góc thị giác', `${angle}°`),
         metric('Bước', `${idx + 1}/${steps.length}`),
@@ -337,6 +345,8 @@ const binocularAdapter = {
         tone: selected === label ? 'success' : 'default',
       })),
       actions: [
+        action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
+        action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
         action('toggle_flicker', flicker ? 'Tắt nhấp nháy' : 'Bật nhấp nháy',
           { active: flicker, tone: 'secondary' }),
       ],
@@ -367,6 +377,15 @@ const binocularAdapter = {
         mod.toggleFlicker();
         return ok(mod._flickerTimer ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt');
       }
+      if (name === 'set_dist_far' || name === 'set_dist_near' || name === 'set_distance_mode') {
+        const raw = name === 'set_dist_far' ? 'far'
+          : name === 'set_dist_near' ? 'near'
+            : String(payloadValue(payload)).toLowerCase();
+        const mode = raw === 'near' ? 'near' : 'far';
+        if (typeof mod._setDistanceMode === 'function') mod._setDistanceMode(mode, { skipConfirm: true });
+        else mod._distanceMode = mode;
+        return ok(`Cự ly ${mode === 'far' ? 'Xa' : 'Gần'}`);
+      }
       if (name === 'choose_result' || name === 'set_result' || name === 'choice') {
         const value = String(payloadValue(payload));
         if (!W4D_RESULTS.includes(value)) return fail('Kết quả không hợp lệ');
@@ -389,7 +408,8 @@ const binocularAdapter = {
       if (!mod._selectedRes) return fail('Chưa chọn kết quả');
       if (mod._saved) return ok('Đã lưu');
       mod._saveResult();
-      return mod._saved ? ok('Đã lưu kết quả Worth 4 Dot') : fail('Chưa lưu được kết quả');
+      const modeLabel = mod._distanceMode === 'near' ? 'Worth 4 Dot (Gần)' : 'Worth 4 Dot (Xa)';
+      return mod._saved ? ok(`Đã lưu kết quả ${modeLabel}`) : fail('Chưa lưu được kết quả');
     }
     return fail('Lệnh không hỗ trợ');
   },
@@ -923,11 +943,16 @@ const dynamicVergenceAdapter = {
     const prismText = mod._atCap ? `> ${p}Δ` : `${p}Δ`;
     const done = stepIdx >= DV_STEPS.length;
     const stepName = DV_STEPS[stepIdx] || 'hoàn tất';
+    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
+    const distM = typeof mod._getDistanceM === 'function' ? mod._getDistanceM() : (mode === 'far' ? 4 : 0.4);
+    const maxPrism = typeof mod._calcMaxPrism === 'function' ? mod._calcMaxPrism() : 0;
     return {
       view: 'generic', testId: mod.id, label: mod.label,
       phase: done ? 'Đã ghi đủ 3 mốc' : `Bước ${stepIdx + 1}/3 · ${DV_LABELS[stepName]}`,
       summary: mod._notice || `Hướng ${dir} · Lăng kính ${prismText} · Mốc ${DV_LABELS[stepName] || 'xong'}`,
       metrics: [
+        metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
+        metric('Trần màn hình', `${maxPrism}Δ`),
         metric('Hướng đo', dir),
         metric('Lăng kính', prismText),
         metric('Nhòe', dvMetricDisplay(mod._results && mod._results.blur)),
@@ -940,6 +965,8 @@ const dynamicVergenceAdapter = {
         { id: 'BO', label: 'BO (Đáy ngoài)', active: dir === 'BO', action: 'set_direction', value: 'BO' },
       ],
       actions: [
+        action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
+        action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
         action('dec_prism', '◀ −1Δ', { disabled: done, tone: 'secondary' }),
         action('inc_prism', '+1Δ ▶', { disabled: done, tone: 'secondary' }),
         action('dec_prism5', '−5Δ', { disabled: done, tone: 'secondary' }),
@@ -967,6 +994,24 @@ const dynamicVergenceAdapter = {
     }
     if (type === T.ACTION) {
       const name = actionName(payload);
+      if (name === 'set_dist_near' || name === 'set_dist_far' || name === 'set_distance_mode') {
+        const raw = name === 'set_dist_near' ? 'near'
+          : name === 'set_dist_far' ? 'far'
+            : String(payloadValue(payload)).toLowerCase();
+        const mode = raw === 'near' ? 'near' : 'far';
+        if (typeof mod._setDistanceMode === 'function') {
+          mod._setDistanceMode(mode, { skipConfirm: true });
+        } else {
+          mod._distanceMode = mode;
+          mod._direction = 'BI';
+          mod._currentPrism = 0;
+          mod._stepIndex = 0;
+          mod._results = {};
+          mod._atCap = false;
+          if (typeof mod.render === 'function') mod.render(0);
+        }
+        return ok(`Cự ly ${mode === 'far' ? 'Xa' : 'Gần'}`);
+      }
       if (name === 'dec_prism' || name === 'inc_prism' || name === 'dec_prism5' || name === 'inc_prism5') {
         if (num(mod._stepIndex) >= DV_STEPS.length) return fail('Đã ghi đủ 3 mốc');
         const delta = name === 'inc_prism' ? 1 : name === 'dec_prism' ? -1
@@ -2248,6 +2293,26 @@ const schoberAdapter = {
     const deviating = mod._isInverted ? 'OS' : 'OD';
     const prismH = schoberPrism(mod, num(mod._offsetX));
     const prismV = schoberPrism(mod, num(mod._offsetY));
+    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
+    const distM = typeof mod._getDistanceM === 'function'
+      ? mod._getDistanceM()
+      : (mode === 'far' ? 4 : 0.4);
+    let capText = '—';
+    if (mode === 'far' && typeof mod._getViewportLimits === 'function') {
+      const lim = mod._getViewportLimits();
+      const cap = Math.max(num(lim && lim.maxPrismH), num(lim && lim.maxPrismV));
+      capText = `±${cap.toFixed(1)}Δ`;
+    }
+    const metrics = [
+      metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
+      metric('Mắt định thị', fixing),
+      metric('Mắt đo lác', deviating),
+      metric('Lệch ngang', `${Math.abs(prismH).toFixed(2)}Δ`),
+      metric('Lệch đứng', `${Math.abs(prismV).toFixed(2)}Δ`),
+      metric('Offset X', `${num(mod._offsetX)} px`),
+      metric('Offset Y', `${num(mod._offsetY)} px`),
+    ];
+    if (mode === 'far') metrics.splice(1, 0, metric('Trần màn hình', capText));
     return {
       view: 'generic', testId: mod.id, label: mod.label,
       phase: locked ? 'Đã chốt' : (active ? 'Đang đo (ẩn HUD)' : 'Chờ bắt đầu'),
@@ -2256,32 +2321,39 @@ const schoberAdapter = {
         : (active
           ? `Đang đo · Offset (${num(mod._offsetX)}, ${num(mod._offsetY)}) px`
           : 'Bấm Bắt đầu đo để ẩn HUD, dùng D-Pad đưa chữ thập về tâm vòng tròn.'),
-      metrics: [
-        metric('Mắt định thị', fixing),
-        metric('Mắt đo lác', deviating),
-        metric('Lệch ngang', `${Math.abs(prismH).toFixed(2)}Δ`),
-        metric('Lệch đứng', `${Math.abs(prismV).toFixed(2)}Δ`),
-        metric('Offset X', `${num(mod._offsetX)} px`),
-        metric('Offset Y', `${num(mod._offsetY)} px`),
-      ],
+      metrics,
       dpad: { mode: 'schober', okLabel: locked ? 'Đã chốt' : (active ? 'Chốt' : 'Bắt đầu') },
+      choices: [
+        { id: 'near', label: 'Gần', active: mode === 'near', action: 'set_distance_mode', value: 'near' },
+        { id: 'far', label: 'Xa', active: mode === 'far', action: 'set_distance_mode', value: 'far' },
+      ],
       actions: [
         action('toggle_test', active ? 'Kết thúc đo' : 'Bắt đầu đo (ẩn HUD)', { tone: 'primary' }),
         action('flip_eye', 'Đảo mắt định thị', { tone: 'secondary' }),
         action('reset', '↺ Đặt lại', { tone: 'secondary' }),
-        action('move_left5', '← 5px', { tone: 'secondary' }),
-        action('move_right5', '→ 5px', { tone: 'secondary' }),
-        action('move_up5', '↑ 5px', { tone: 'secondary' }),
-        action('move_down5', '↓ 5px', { tone: 'secondary' }),
+        ...(mode === 'far'
+          ? [
+            action('move_left_half', '← 0.5Δ', { tone: 'secondary' }),
+            action('move_right_half', '→ 0.5Δ', { tone: 'secondary' }),
+            action('move_up_half', '↑ 0.5Δ', { tone: 'secondary' }),
+            action('move_down_half', '↓ 0.5Δ', { tone: 'secondary' }),
+          ]
+          : [
+            action('move_left5', '← 5px', { tone: 'secondary' }),
+            action('move_right5', '→ 5px', { tone: 'secondary' }),
+            action('move_up5', '↑ 5px', { tone: 'secondary' }),
+            action('move_down5', '↓ 5px', { tone: 'secondary' }),
+          ]),
       ],
       save: saveInfo(true, !locked && !mod._savedToSession, !!mod._savedToSession, 'Chốt & Lưu kết quả'),
-      note: 'D-Pad dịch chữ thập 1px (hoặc 5px qua nút) · OK = chốt/khóa kết quả.',
+      note: 'D-Pad dịch chữ thập 0.25Δ (Xa) hoặc 1px (Gần) · OK = chốt/khóa kết quả.',
     };
   },
   handleCommand(mod, cmd) {
     const type = cmd && cmd.type;
     const payload = (cmd && cmd.payload) || {};
     const redraw = () => { if (typeof mod._draw === 'function') mod._draw(); };
+    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
     if (type === T.SET_EYE) {
       const eye = payload.eye === 'OD' ? 'OD' : (payload.eye === 'OS' ? 'OS' : null);
       if (!eye) return fail('Mắt không hợp lệ');
@@ -2296,7 +2368,7 @@ const schoberAdapter = {
     }
     if (type === T.DPAD) {
       const dir = String(payload.dir || '');
-      const step = clamp(num(payload.step, 1), 1, 20);
+      const count = clamp(num(payload.step, 1), 1, 20);
       if (dir === 'ok') {
         if (mod._isLocked) return fail('Đã chốt kết quả');
         if (mod._testActive) mod._endTest(true);
@@ -2305,16 +2377,32 @@ const schoberAdapter = {
       }
       if (!mod._testActive) return fail('Bấm Bắt đầu đo trước');
       if (mod._isLocked) return fail('Đã chốt kết quả');
-      if (dir === 'left') mod._offsetX = num(mod._offsetX) - step;
-      else if (dir === 'right') mod._offsetX = num(mod._offsetX) + step;
-      else if (dir === 'up') mod._offsetY = num(mod._offsetY) - step;
-      else if (dir === 'down') mod._offsetY = num(mod._offsetY) + step;
-      else return fail('Hướng không hợp lệ');
-      redraw();
+      const sign = {
+        left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1],
+      }[dir];
+      if (!sign) return fail('Hướng không hợp lệ');
+      if (typeof mod._nudge === 'function') {
+        mod._nudge(sign[0], sign[1], { count });
+      } else {
+        mod._offsetX = num(mod._offsetX) + sign[0] * count;
+        mod._offsetY = num(mod._offsetY) + sign[1] * count;
+        redraw();
+      }
       return ok(`Offset (${num(mod._offsetX)}, ${num(mod._offsetY)}) px`);
     }
     if (type === T.ACTION) {
       const name = actionName(payload);
+      if (name === 'set_distance_mode' || name === 'set_dist_near' || name === 'set_dist_far') {
+        if (mod._testActive) return fail('Kết thúc đo trước khi đổi cự ly');
+        const raw = name === 'set_dist_near' ? 'near'
+          : name === 'set_dist_far' ? 'far'
+            : String(payloadValue(payload)).toLowerCase();
+        const target = raw === 'near' ? 'near' : 'far';
+        if (typeof mod._setDistanceMode === 'function') mod._setDistanceMode(target, { skipConfirm: true });
+        else if (typeof mod._applyDistanceMode === 'function') mod._applyDistanceMode(target);
+        else mod._distanceMode = target;
+        return ok(`Cự ly ${target === 'far' ? 'Xa' : 'Gần'}`);
+      }
       if (name === 'toggle_test') {
         if (mod._isLocked) return fail('Đã chốt kết quả');
         if (mod._testActive) { mod._endTest(false); return ok('Đã kết thúc đo'); }
@@ -2333,15 +2421,21 @@ const schoberAdapter = {
         return ok('Đã đặt lại tọa độ');
       }
       const moveMap = {
-        move_left5: ['x', -5], move_right5: ['x', 5], move_up5: ['y', -5], move_down5: ['y', 5],
+        move_left5: [-1, 0], move_right5: [1, 0], move_up5: [0, -1], move_down5: [0, 1],
+        move_left_half: [-1, 0], move_right_half: [1, 0], move_up_half: [0, -1], move_down_half: [0, 1],
       };
       if (Object.prototype.hasOwnProperty.call(moveMap, name)) {
         if (!mod._testActive) return fail('Bấm Bắt đầu đo trước');
         if (mod._isLocked) return fail('Đã chốt kết quả');
-        const [axis, delta] = moveMap[name];
-        if (axis === 'x') mod._offsetX = num(mod._offsetX) + delta;
-        else mod._offsetY = num(mod._offsetY) + delta;
-        redraw();
+        const [sx, sy] = moveMap[name];
+        const count = mode === 'far' ? 2 : 5;
+        if (typeof mod._nudge === 'function') {
+          mod._nudge(sx, sy, { count });
+        } else {
+          mod._offsetX = num(mod._offsetX) + sx * count;
+          mod._offsetY = num(mod._offsetY) + sy * count;
+          redraw();
+        }
         return ok(`Offset (${num(mod._offsetX)}, ${num(mod._offsetY)}) px`);
       }
       return fail('Hành động không hỗ trợ');
