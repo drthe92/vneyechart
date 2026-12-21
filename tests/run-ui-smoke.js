@@ -15460,11 +15460,12 @@ function readSwExpectations() {
       `before=${JSON.stringify(mdxSpaceBefore)}, near=${JSON.stringify(mdxSpaceNear)}, far=${JSON.stringify(mdxSpaceFar)}, def=${JSON.stringify(mdxDefaults)}, near30=${JSON.stringify(mdxNear30)}, input=${JSON.stringify(mdxBlockedInput)}, button=${JSON.stringify(mdxBlockedButton)}`);
 
     // ================================================================
-    // Docs 32/32 — Đủ 32 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
+    // Docs 33/33 — Đủ 33 link "📖 Hướng dẫn" riêng, HTTP 200, trong precache,
     // không trỏ overview.html; 390×844 Pelli-Robson hiện nút & Heidi/Fixation không chấm nhầm.
     // A6 Đợt 4: nâng 29 → 30 (bổ sung bài thứ 30 emr-refraction-summary — Tóm tắt Khúc xạ & Hai mắt).
     // A2 Đợt 4: nâng 30 → 31 (bổ sung bài thứ 31 binocular-near-assessment — CISS · NPC · NRA/PRA).
     // A4 Đợt 3: nâng 31 → 32 (bổ sung bài thứ 32 binocular-aniseikonia-cyclotorsion — Aniseikonia · Xoay trục).
+    // A5 Đợt 3: nâng 32 → 33 (bổ sung bài thứ 33 binocular-oculomotor-dem — Vận nhãn đọc số DEM).
     // ================================================================
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => {
@@ -15475,11 +15476,11 @@ function readSwExpectations() {
       }
     });
     await page.waitForTimeout(150);
-    const all32Ids = [
+    const all33Ids = [
       'far-vision-etdrs', 'far-vision-snellen', 'far-vision-unified',
       'near-vision-logmar', 'near-vision-npoint', 'near-fcc-grid',
       'astigmatism', 'jcc-simulation', 'binocular-balance', 'emr-refraction-summary', 'accommodation', 'binocular', 'dynamic-vergence',
-      'binocular-near-assessment', 'binocular-aniseikonia-cyclotorsion',
+      'binocular-near-assessment', 'binocular-aniseikonia-cyclotorsion', 'binocular-oculomotor-dem',
       'retina-amsler', 'retina-pelli-robson', 'retina-ishihara', 'retina-hrr',
       'color-vision-d15', 'neuro-red-desat', 'neuro-okn', 'neuro-duochrome',
       'schober-heterophoria', 'maddox-grid',
@@ -15489,7 +15490,7 @@ function readSwExpectations() {
       'binocular-auto-stereo-random-dot',
     ];
     const docsAuditRows = [];
-    for (const tid of all32Ids) {
+    for (const tid of all33Ids) {
       await openTest(tid);
       if (tid === 'dynamic-fixation') {
         await page.evaluate(() => {
@@ -15539,14 +15540,14 @@ function readSwExpectations() {
         inPrecache: hrefs.every((h) => precache.includes(`'${h}'`)),
       };
     }, doc30Hrefs);
-    const docs32Ok = docsAuditRows.length === 32 &&
+    const docs33Ok = docsAuditRows.length === 33 &&
       docsAuditRows.every((r) =>
         r.found && r.visible && r.targetBlank && /Hướng dẫn/.test(r.text) &&
         /^\/docs\/.+\.html$/.test(r.href) && r.href !== '/docs/overview.html') &&
-      doc30Hrefs.length === 32 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
-    check('Docs 32/32: tất cả 32 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
-      docs32Ok,
-      `unique=${doc30Hrefs.length}/32, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
+      doc30Hrefs.length === 33 && docsFetchCheck.all200 && docsFetchCheck.inPrecache;
+    check('Docs 33/33: tất cả 33 bài test có nút "📖 Hướng dẫn" riêng (không overview.html), target=_blank, HTTP 200 & trong sw-precache',
+      docs33Ok,
+      `unique=${doc30Hrefs.length}/33, all200=${docsFetchCheck.all200}, inPrecache=${docsFetchCheck.inPrecache}, ` +
       `missing=${docsAuditRows.filter((r) => !r.found || !r.visible || r.href === '/docs/overview.html').map((r) => `${r.id}:${r.href}`).join(',')}`);
 
     // 390×844 mobile: Pelli-Robson vẫn hiện nút Hướng dẫn + Heidi/Fixation không kích hoạt nhầm
@@ -17093,6 +17094,812 @@ function readSwExpectations() {
       const dm = window.__displayManager;
       if (dm) dm.setMirrorMode(!!window.__a4SavedMirror);
       window.__currentExam = window.__a4PrevExam || null;
+    });
+
+    // ================================================================
+    // A5 Đợt 3 — E2E Vận nhãn đọc số kiểu DEM (DEM-Style):
+    // Khuôn B nền trắng + chip 0.4 m + Mirror Tạm nghỉ; Pretest 10 số,
+    // A/B 2×20, C 16×5 spacing không đều; bấm giờ + phím Q/W/E/R/Z +
+    // công thức V_adj/H_adj/Ratio/Type; SHUFFLE hỏi xác nhận; H/Esc;
+    // chưa mở phiên chặn fake-save; mở phiên reset + gợi ý 8–9 tuổi;
+    // phím S lưu 1 lần + payload phẳng + Outbox B7; báo cáo Modal/Print
+    // + CSV; Remote v3 mock chọn thẻ/bấm giờ/lỗi/hoàn tác/SAVE + Zero-PHI;
+    // đổi bệnh nhân reset sạch + mobile 390×844 artifact a5-dem-390.png.
+    // ================================================================
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const dm = window.__displayManager;
+      window.__a5PrevExam = window.__currentExam;
+      window.__a5SavedCal = window.isCalibrationValid;
+      window.__a5SavedMirror = dm ? dm.isMirrorEnabled() : false;
+      window.isCalibrationValid = () => false;
+      if (dm) dm.setMirrorMode(true);
+      window.__currentExam = null;
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+      window.__a5Events = [];
+      if (!window.__a5HostCapBound) {
+        window.__a5HostCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.testId === 'binocular-oculomotor-dem') {
+            window.__a5Events.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+    });
+    await openTest('binocular-oculomotor-dem');
+    await page.waitForTimeout(250);
+    await page.evaluate(() => {
+      try { window.__remoteHost?.publishMirror?.(undefined, { force: true }); } catch (e) { /* ignore */ }
+    });
+    const a5Open = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="dem-root"]');
+      const stage = board?.querySelector('#dem-stage');
+      const chip = document.getElementById('distance-indicator');
+      const badge = document.getElementById('mirror-mode-indicator');
+      const saveBtn = board?.querySelector('[data-test="dem-save-btn"]');
+      const docLink = board?.querySelector('[data-test="dem-doc-link"]');
+      return {
+        rendered: !!root && root.classList.contains('dem-shell') &&
+          root.classList.contains('vt-shell--split'),
+        stageBg: stage ? getComputedStyle(stage).backgroundColor : '',
+        activeDistance: Number(window.__calibrator?.distanceM),
+        chipVisible: !!chip && getComputedStyle(chip).display !== 'none' &&
+          chip.getBoundingClientRect().width > 0,
+        chipText: (chip?.textContent || '').trim(),
+        demDistanceText: (document.querySelector('[data-test="dem-distance"]')?.textContent || '').trim(),
+        mirrorApplied: document.getElementById('workspace-diagnostic')?.getAttribute('data-mirror-applied'),
+        badgeText: (badge?.textContent || '').trim(),
+        badgeVisible: !!badge && getComputedStyle(badge).display !== 'none',
+        saveLabelHook: !!saveBtn?.querySelector('[data-vt-save-label]'),
+        docHref: docLink?.getAttribute('href') || '',
+        disclaimer: (document.querySelector('[data-test="dem-disclaimer"]')?.textContent || '').trim(),
+        bannerVisible: document.getElementById('dem-no-session')?.hidden === false,
+        cardDefault: document.querySelector('[data-test="dem-card-pretest"]')?.getAttribute('data-card') || '',
+      };
+    });
+    check('A5 E2E #1: mở từ menu, render Khuôn B nền #FFFFFF, chip 0.4 m, Mirror Tạm nghỉ, link docs, banner chưa mở phiên',
+      a5Open.rendered && a5Open.stageBg === 'rgb(255, 255, 255)' &&
+      Math.abs(a5Open.activeDistance - 0.4) < 1e-6 &&
+      a5Open.chipVisible && /0\.4\s*m/.test(a5Open.chipText) &&
+      /Gần 0\.4 m/.test(a5Open.demDistanceText) &&
+      a5Open.mirrorApplied === 'false' &&
+      /Tạm nghỉ/.test(a5Open.badgeText) && a5Open.badgeVisible &&
+      a5Open.saveLabelHook && a5Open.docHref === '/docs/oculomotor_dem.html' &&
+      /không thay thế bộ công cụ DEM có bản quyền/.test(a5Open.disclaimer) &&
+      a5Open.bannerVisible && a5Open.cardDefault === 'pretest',
+      JSON.stringify(a5Open));
+
+    const a5Pretest = await page.evaluate(() => {
+      const digits = [...document.querySelectorAll('#dem-card-container [data-test="dem-digit"]')]
+        .map((el) => (el.textContent || '').trim());
+      return { count: digits.length, digits, card: document.querySelector('[data-test="dem-card-pretest"]')?.getAttribute('data-card') || '' };
+    });
+    await page.locator('[data-test="dem-card-btn-a"]').click();
+    await page.waitForTimeout(80);
+    const a5CardA = await page.evaluate(() => {
+      const cols = [...document.querySelectorAll('#dem-card-container [data-test="dem-vcol"]')];
+      const digits = [...document.querySelectorAll('#dem-card-container [data-test="dem-digit"]')].map((el) => (el.textContent || '').trim());
+      return { cols: cols.length, colCounts: cols.map((c) => c.querySelectorAll('[data-test="dem-digit"]').length), count: digits.length, digits };
+    });
+    await page.locator('[data-test="dem-card-btn-b"]').click();
+    await page.waitForTimeout(80);
+    const a5CardB = await page.evaluate(() => {
+      const cols = [...document.querySelectorAll('#dem-card-container [data-test="dem-vcol"]')];
+      const digits = [...document.querySelectorAll('#dem-card-container [data-test="dem-digit"]')].map((el) => (el.textContent || '').trim());
+      return { cols: cols.length, colCounts: cols.map((c) => c.querySelectorAll('[data-test="dem-digit"]').length), count: digits.length, digits };
+    });
+    await page.locator('[data-test="dem-card-btn-c"]').click();
+    await page.waitForTimeout(100);
+    const a5CardC = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#dem-card-container [data-test="dem-hrow"]')];
+      const digits = [...document.querySelectorAll('#dem-card-container [data-test="dem-digit"]')].map((el) => (el.textContent || '').trim());
+      const rowInfo = rows.map((row) => {
+        const cells = [...row.querySelectorAll('[data-test="dem-digit"]')];
+        const gaps = String(row.dataset.gaps || '').split(',').map((x) => Number(x));
+        return {
+          count: cells.length,
+          gaps,
+          sum: gaps.reduce((a, b) => a + b, 0),
+          minGap: gaps.length ? Math.min(...gaps) : 0,
+          firstLeft: cells[0]?.style.left || '',
+          lastLeft: cells[cells.length - 1]?.style.left || '',
+        };
+      });
+      const allGaps = rowInfo.flatMap((r) => r.gaps);
+      const mean = allGaps.reduce((a, b) => a + b, 0) / Math.max(1, allGaps.length);
+      const variance = allGaps.reduce((a, b) => a + (b - mean) * (b - mean), 0) / Math.max(1, allGaps.length);
+      const cv = mean > 0 ? Math.sqrt(variance) / mean : 0;
+      const adjacentDifferent = rowInfo.every((r, i) => i === 0 ||
+        r.gaps.join(',') !== rowInfo[i - 1].gaps.join(','));
+      const rowPatterns = new Set(rowInfo.map((r) => r.gaps.join(',')));
+      return {
+        rows: rows.length,
+        count: digits.length,
+        digits,
+        rowCounts: [...new Set(rowInfo.map((r) => r.count))],
+        rowSums: [...new Set(rowInfo.map((r) => Math.round(r.sum * 100) / 100))],
+        minGap: rowInfo.length ? Math.min(...rowInfo.map((r) => r.minGap)) : 0,
+        firstLeftOk: rowInfo.every((r) => r.firstLeft === '0%'),
+        lastLeftOk: rowInfo.every((r) => r.lastLeft === '100%'),
+        cv,
+        adjacentDifferent,
+        patterns: rowPatterns.size,
+      };
+    });
+    const a5DigitsValid = [a5Pretest.digits, a5CardA.digits, a5CardB.digits, a5CardC.digits]
+      .every((arr) => arr.every((d) => /^[1-9]$/.test(d)));
+    const a5ABDifferent = a5CardA.digits.join('') !== a5CardB.digits.join('');
+    check('A5 E2E #2: Pretest 10 số, Dọc A/B 2×20 (40 số), Ngang C 16×5 (80 số, spacing không đều, lề 0–100%, CV > 0.25)',
+      a5Pretest.count === 10 && a5Pretest.card === 'pretest' &&
+      a5CardA.cols === 2 && a5CardA.colCounts.every((n) => n === 20) && a5CardA.count === 40 &&
+      a5CardB.cols === 2 && a5CardB.colCounts.every((n) => n === 20) && a5CardB.count === 40 &&
+      a5ABDifferent && a5CardC.rows === 16 && a5CardC.count === 80 &&
+      a5CardC.rowCounts.length === 1 && a5CardC.rowCounts[0] === 5 &&
+      a5CardC.rowSums.length === 1 && Math.abs(a5CardC.rowSums[0] - 100) < 0.01 &&
+      a5CardC.minGap >= 8 && a5CardC.firstLeftOk && a5CardC.lastLeftOk &&
+      a5CardC.cv > 0.25 && a5CardC.adjacentDifferent && a5CardC.patterns > 1 &&
+      a5DigitsValid,
+      JSON.stringify({ pretest: a5Pretest.count, a: [a5CardA.colCounts, a5CardA.count], b: [a5CardB.colCounts, a5CardB.count], c: [a5CardC.rows, a5CardC.count, a5CardC.minGap, a5CardC.cv, a5CardC.patterns] }));
+
+    // Đo A/B/C bằng bấm giờ thật + nhập thời gian kiểm chứng, cộng lỗi Q/W/E/R + Z hoàn tác.
+    const a5SetManualTime = async (value) => {
+      await page.evaluate((v) => {
+        const input = document.getElementById('dem-manual-time');
+        if (!input) return;
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+      await page.waitForTimeout(50);
+    };
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('2');
+    await page.waitForTimeout(80);
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(180);
+    const a5TimerRunning = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const btn = document.getElementById('dem-start-stop');
+      return {
+        running: !!mod?._timer?.running,
+        btn: (btn?.textContent || '').trim(),
+        state: (document.getElementById('dem-timer-state')?.textContent || '').trim(),
+      };
+    });
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(100);
+    const a5TimerStopped = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      return {
+        running: !!mod?._timer?.running,
+        card: mod?._card,
+        recorded: !!mod?._getState().cards.a.recorded,
+        rawSec: mod?._getState().cards.a.rawSec,
+        state: (document.getElementById('dem-timer-state')?.textContent || '').trim(),
+      };
+    });
+    await a5SetManualTime('21.4');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    for (const k of ['q', 'w', 'z', 'w']) await page.keyboard.press(k);
+    await page.keyboard.press('3');
+    await page.waitForTimeout(80);
+    await a5SetManualTime('22.1');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('q');
+    await page.keyboard.press('4');
+    await page.waitForTimeout(80);
+    await a5SetManualTime('66.2');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    for (const k of ['q', 'w', 'w', 'r']) await page.keyboard.press(k);
+    await page.locator('[data-test="dem-age-band"]').selectOption('adult');
+    await page.waitForTimeout(150);
+    const a5Measured = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const s = mod?._getState();
+      return {
+        card: mod?._card,
+        a: s?.cards.a,
+        b: s?.cards.b,
+        c: s?.cards.c,
+        ageBand: s?.ageBand,
+        summaryV: (document.getElementById('dem-summary-v')?.textContent || '').trim(),
+        summaryH: (document.getElementById('dem-summary-h')?.textContent || '').trim(),
+        summaryRatio: (document.getElementById('dem-summary-ratio')?.textContent || '').trim(),
+        summaryErrors: (document.getElementById('dem-summary-errors')?.textContent || '').trim(),
+        classification: (document.getElementById('dem-classification')?.textContent || '').trim(),
+        classificationCode: document.getElementById('dem-classification')?.getAttribute('data-code') || '',
+        errS: (document.querySelector('[data-test="dem-err-s"]')?.textContent || '').trim(),
+        errO: (document.querySelector('[data-test="dem-err-o"]')?.textContent || '').trim(),
+        errA: (document.querySelector('[data-test="dem-err-a"]')?.textContent || '').trim(),
+        errT: (document.querySelector('[data-test="dem-err-t"]')?.textContent || '').trim(),
+      };
+    });
+    check('A5 E2E #3: bấm giờ Start/Stop + nhập 21.4/22.1/66.2; Q/W/E/R/Z → S/O/A/T; V_adj 44.1, H_adj 67.9, Ratio 1.54, 7 lỗi, Type IV',
+      a5TimerRunning.running && /Dừng/.test(a5TimerRunning.btn) && a5TimerRunning.state === 'Đang chạy' &&
+      !a5TimerStopped.running && a5TimerStopped.card === 'a' && a5TimerStopped.recorded &&
+      a5TimerStopped.rawSec > 0 && a5TimerStopped.state === 'Đã chốt' &&
+      a5Measured.a.rawSec === 21.4 && a5Measured.a.errors.s === 1 && a5Measured.a.errors.o === 1 &&
+      a5Measured.a.errors.a === 0 && a5Measured.a.errors.t === 0 &&
+      a5Measured.b.rawSec === 22.1 && a5Measured.b.errors.s === 1 && a5Measured.b.errors.o === 0 &&
+      a5Measured.c.rawSec === 66.2 && a5Measured.c.errors.s === 1 && a5Measured.c.errors.o === 2 &&
+      a5Measured.c.errors.a === 0 && a5Measured.c.errors.t === 1 &&
+      a5Measured.ageBand === 'adult' &&
+      /44\.1 s/.test(a5Measured.summaryV) && /67\.9 s/.test(a5Measured.summaryH) &&
+      /1\.54/.test(a5Measured.summaryRatio) &&
+      /Tổng lỗi: 7 \(S3 · O3 · A0 · T1\)/.test(a5Measured.summaryErrors) &&
+      /Type IV/.test(a5Measured.classification) && a5Measured.classificationCode === 'type_4' &&
+      a5Measured.errS === 'Sai (S): 1' && a5Measured.errO === 'Sót (O): 2' &&
+      a5Measured.errA === 'Thêm (A): 0' && a5Measured.errT === 'Đảo (T): 1',
+      `timer=${JSON.stringify(a5TimerRunning)}/${JSON.stringify(a5TimerStopped)}, measured=${JSON.stringify(a5Measured)}`);
+
+    // SHUFFLE khi có số đo dở: hỏi xác nhận; Hủy giữ nguyên, đồng ý đổi seed + ma trận mới.
+    const a5BeforeShuffle = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const m = mod._getMatrix();
+      return {
+        seed: mod._getState().seed,
+        sig: JSON.stringify({ p: m.pretest.digits, a: m.verticalA.columns, c: m.horizontalC.rowData.map((r) => r.digits) }),
+        cRecorded: mod._getState().cards.c.recorded,
+      };
+    });
+    await page.locator('[data-test="dem-shuffle-btn"]').click();
+    await page.waitForTimeout(200);
+    const a5ShuffleDlg = await page.evaluate(() => {
+      const overlay = document.querySelector('.global-dialog-overlay');
+      return {
+        open: !!overlay && !!overlay.querySelector('.global-dialog-confirm') &&
+          !!overlay.querySelector('.global-dialog-cancel') &&
+          getComputedStyle(overlay).display !== 'none' &&
+          overlay.getBoundingClientRect().width > 0,
+        text: overlay?.textContent || '',
+      };
+    });
+    await page.locator('.global-dialog-cancel:visible').first().click();
+    await page.waitForTimeout(150);
+    const a5ShuffleCancel = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      return {
+        overlayGone: !document.querySelector('.global-dialog-overlay'),
+        seed: mod._getState().seed,
+        cRecorded: mod._getState().cards.c.recorded,
+        ratio: (document.getElementById('dem-summary-ratio')?.textContent || '').trim(),
+      };
+    });
+    await page.locator('[data-test="dem-shuffle-btn"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('.global-dialog-confirm:visible').first().click();
+    await page.waitForTimeout(200);
+    const a5ShuffleDone = await page.evaluate((beforeSig) => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const m = mod._getMatrix();
+      const s = mod._getState();
+      return {
+        seed: s.seed,
+        seedText: (document.querySelector('[data-test="dem-seed"]')?.textContent || '').trim(),
+        card: mod._card,
+        cRecorded: s.cards.c.recorded,
+        aRecorded: s.cards.a.recorded,
+        sig: JSON.stringify({ p: m.pretest.digits, a: m.verticalA.columns, c: m.horizontalC.rowData.map((r) => r.digits) }),
+        beforeSig,
+      };
+    }, a5BeforeShuffle.sig);
+    check('A5 E2E #4: SHUFFLE khi có số đo dở hỏi xác nhận; Hủy giữ nguyên seed/số đo; đồng ý đổi seed + ma trận mới',
+      a5ShuffleDlg.open && /Đổi bộ số mới/.test(a5ShuffleDlg.text) &&
+      /số đo dở/.test(a5ShuffleDlg.text) &&
+      a5ShuffleCancel.overlayGone && a5ShuffleCancel.seed === a5BeforeShuffle.seed &&
+      a5ShuffleCancel.cRecorded && /1\.54/.test(a5ShuffleCancel.ratio) &&
+      a5ShuffleDone.seed !== a5BeforeShuffle.seed &&
+      a5ShuffleDone.seedText === `#${a5ShuffleDone.seed}` &&
+      a5ShuffleDone.card === 'pretest' && !a5ShuffleDone.cRecorded && !a5ShuffleDone.aRecorded &&
+      a5ShuffleDone.sig !== a5ShuffleDone.beforeSig,
+      JSON.stringify({ dlg: a5ShuffleDlg, cancel: a5ShuffleCancel, done: { ...a5ShuffleDone, sig: undefined, beforeSig: undefined } }));
+
+    // Nhập lại nhanh A/B/C (đủ dữ liệu cho fake-save và H/Esc).
+    await page.locator('[data-test="dem-card-btn-a"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('21.4');
+    await page.locator('[data-test="dem-card-btn-b"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('22.1');
+    await page.locator('[data-test="dem-card-btn-c"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('66.2');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+
+    // H ẩn bảng + #menu-toggle-btn/#distance-indicator; Esc hiện lại không thoát bài.
+    await page.keyboard.press('h');
+    await page.waitForTimeout(150);
+    const a5Hidden = await page.evaluate(() => {
+      const root = document.getElementById('dem-root');
+      const panel = root?.querySelector('.dem-panel');
+      const showBtn = document.getElementById('dem-show-panel');
+      const menuBtn = document.getElementById('menu-toggle-btn');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        testing: !!root && root.classList.contains('is-testing'),
+        panelDisplay: panel ? getComputedStyle(panel).display : '',
+        showBtnVisible: !!showBtn && !showBtn.hidden && showBtn.getBoundingClientRect().width > 0,
+        menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
+        chipDisplay: chip ? getComputedStyle(chip).display : '',
+        barVisible: !!document.getElementById('dem-testing-bar') && !document.getElementById('dem-testing-bar').hidden,
+      };
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    const a5Shown = await page.evaluate(() => {
+      const root = document.getElementById('dem-root');
+      const panel = root?.querySelector('.dem-panel');
+      const menuBtn = document.getElementById('menu-toggle-btn');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        testing: !!root && root.classList.contains('is-testing'),
+        panelDisplay: panel ? getComputedStyle(panel).display : '',
+        menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
+        chipDisplay: chip ? getComputedStyle(chip).display : '',
+        stillCurrentTest: window.__state?.currentTest || '',
+      };
+    });
+    check('A5 E2E #5: H ẩn sidepanel + #menu-toggle-btn/#distance-indicator; Esc hiện lại mà không thoát bài',
+      a5Hidden.testing && a5Hidden.panelDisplay === 'none' && a5Hidden.showBtnVisible &&
+      a5Hidden.menuDisplay === 'none' && a5Hidden.chipDisplay === 'none' && a5Hidden.barVisible &&
+      !a5Shown.testing && a5Shown.panelDisplay !== 'none' &&
+      a5Shown.menuDisplay !== 'none' && a5Shown.chipDisplay !== 'none' &&
+      a5Shown.stillCurrentTest === 'binocular-oculomotor-dem',
+      `hidden=${JSON.stringify(a5Hidden)}, shown=${JSON.stringify(a5Shown)}`);
+
+    // Chưa mở phiên → bấm Lưu bị chặn fake-save, 0 event, giữ nguyên A/B/C.
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.locator('[data-test="dem-save-btn"]').click();
+    await page.waitForTimeout(200);
+    const a5FakeSave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const s = mod?._getState();
+      const btn = document.getElementById('dem-save-btn');
+      return {
+        saved: mod?._saved,
+        attempted: mod?._saveAttempted,
+        events: (window.__a5Events || []).length,
+        a: s?.cards.a.rawSec,
+        b: s?.cards.b.rawSec,
+        c: s?.cards.c.rawSec,
+        status: (document.getElementById('dem-status')?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+      };
+    });
+    check('A5 E2E #6: chưa mở phiên bấm Lưu bị chặn fake-save (blocked), 0 event, giữ nguyên số đo A/B/C',
+      a5FakeSave.saved === false && a5FakeSave.attempted === true && a5FakeSave.events === 0 &&
+      a5FakeSave.a === 21.4 && a5FakeSave.b === 22.1 && a5FakeSave.c === 66.2 &&
+      /Chưa mở phiên khám/.test(a5FakeSave.status) &&
+      a5FakeSave.saveState === 'blocked',
+      JSON.stringify(a5FakeSave));
+
+    // Mở phiên khám patientAge 9 → reset sạch, gợi ý nhóm 8–9 tuổi, ẩn banner.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: '0900000015_A5', patientName: 'Bệnh Nhân Kiểm Thử A5', patientAge: 9,
+        patientYOB: '2017', startTime: Date.now() - 1000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    await page.waitForTimeout(200);
+    const a5OpenedReset = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const s = mod?._getState();
+      const ageSel = document.getElementById('dem-age-band');
+      return {
+        card: mod?._card,
+        saved: mod?._saved,
+        aRec: s?.cards.a.recorded, aRaw: s?.cards.a.rawSec,
+        bRec: s?.cards.b.recorded, bRaw: s?.cards.b.rawSec,
+        cRec: s?.cards.c.recorded, cRaw: s?.cards.c.rawSec,
+        errs: s?.cards.a.errors.s + s?.cards.b.errors.s + s?.cards.c.errors.s,
+        behaviors: s?.behaviors,
+        ageBand: s?.ageBand,
+        ageSelect: ageSel?.value || '',
+        ageLabel: ageSel?.selectedOptions?.[0]?.textContent || '',
+        bannerHidden: document.getElementById('dem-no-session')?.hidden,
+        summaryRatio: (document.getElementById('dem-summary-ratio')?.textContent || '').trim(),
+      };
+    });
+    check('A5 E2E #7: mở phiên (exam:session-started, patientAge 9) reset sạch 3 thẻ, gợi ý 8–9 tuổi, ẩn banner',
+      a5OpenedReset.card === 'pretest' && a5OpenedReset.saved === false &&
+      !a5OpenedReset.aRec && a5OpenedReset.aRaw === 0 &&
+      !a5OpenedReset.bRec && a5OpenedReset.bRaw === 0 &&
+      !a5OpenedReset.cRec && a5OpenedReset.cRaw === 0 &&
+      a5OpenedReset.errs === 0 &&
+      a5OpenedReset.behaviors.headMovement === false &&
+      a5OpenedReset.behaviors.fingerPointing === false &&
+      a5OpenedReset.behaviors.lineLoss === false &&
+      a5OpenedReset.ageBand === '8-9' && a5OpenedReset.ageSelect === '8-9' &&
+      /8–9 tuổi/.test(a5OpenedReset.ageLabel) &&
+      a5OpenedReset.bannerHidden === true &&
+      /Chưa đủ 3 thẻ/.test(a5OpenedReset.summaryRatio),
+      JSON.stringify(a5OpenedReset));
+
+    // Đo lại A/B/C + lỗi + hành vi → phím S lưu đúng 1 lần + Outbox B7.
+    await page.locator('[data-test="dem-card-btn-a"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('21.4');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    for (const k of ['q', 'w', 'z', 'w']) await page.keyboard.press(k);
+    await page.locator('[data-test="dem-card-btn-b"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('22.1');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('q');
+    await page.locator('[data-test="dem-card-btn-c"]').click();
+    await page.waitForTimeout(60);
+    await a5SetManualTime('66.2');
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    for (const k of ['q', 'w', 'w', 'r']) await page.keyboard.press(k);
+    await page.locator('[data-test="dem-behavior-head"]').check();
+    await page.locator('[data-test="dem-behavior-line"]').check();
+    await page.waitForTimeout(120);
+    const a5ReadySave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const s = mod?._getState();
+      return {
+        a: s?.cards.a, b: s?.cards.b, c: s?.cards.c,
+        behaviors: s?.behaviors,
+        saveState: document.getElementById('dem-save-btn')?.dataset.saveState || '',
+        events: (window.__a5Events || []).length,
+        classificationCode: document.getElementById('dem-classification')?.getAttribute('data-code') || '',
+      };
+    });
+    await page.evaluate(() => {
+      window.__a5Enqueued = [];
+      const q = window.OfflineSyncQueue;
+      if (q && typeof q.enqueueSession === 'function' && !q.__a5Wrap) {
+        const orig = q.enqueueSession.bind(q);
+        q.__a5Wrap = true;
+        q.enqueueSession = (pid, rec) => {
+          window.__a5Enqueued.push({
+            pid, id: rec && rec.id, test_id: rec && rec.test_id, gameName: rec && rec.gameName,
+          });
+          return orig(pid, rec);
+        };
+      }
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    const a5SaveOk = await waitForUi(page, 'A5 E2E #8: phím S lưu đúng 1 lần + Outbox B7',
+      () => window.__getTestModule('binocular-oculomotor-dem')?._saved === true &&
+        (window.__a5Events || []).length === 1 &&
+        (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-oculomotor-dem').length === 1 &&
+        (window.__a5Enqueued || []).filter((q) => q && q.test_id === 'binocular-oculomotor-dem').length === 1 &&
+        /Đã lưu ✓/.test(document.getElementById('dem-save-btn')?.textContent || ''), null, 8000);
+    const a5Saved = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const ev = (window.__a5Events || [])[0] || {};
+      const btn = document.getElementById('dem-save-btn');
+      const queued = (window.__a5Enqueued || []).filter((q) => q && q.test_id === 'binocular-oculomotor-dem');
+      const p = ev.dem_oculomotor_payload || {};
+      const cm = ev.clinical_metrics || {};
+      return {
+        saved: mod?._saved,
+        label: (btn?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+        events: (window.__a5Events || []).length,
+        testId: ev.testId || null,
+        testType: ev.test_type || null,
+        distanceMode: ev.distance_mode || null,
+        distanceM: ev.distance_m,
+        eye: ev.eye_tested || null,
+        durationMs: ev.duration_ms,
+        schema: p.schemaVersion || null,
+        generator: p.generatorVersion || null,
+        seed: p.seed,
+        pAge: p.ageBand,
+        pComputed: p.computed || {},
+        pCards: p.cards || {},
+        pBehaviors: p.behaviors || {},
+        pClass: p.classification || {},
+        metricsFlat: !!ev.clinical_metrics &&
+          Object.values(ev.clinical_metrics).every((v) => v !== null && typeof v !== 'object'),
+        metricDistanceM: cm['Khoảng cách (m)'],
+        metricSeed: cm['Bộ số (thuật toán)'] || '',
+        metricFont: cm['Cỡ chữ hiển thị'] || '',
+        metricAge: cm['Nhóm tuổi tham chiếu'] || '',
+        metricA: cm['Dọc A (40 số)'] || '',
+        metricB: cm['Dọc B (40 số)'] || '',
+        metricVAdj: cm['Thời gian Dọc hiệu chỉnh (V_adj)'] || '',
+        metricC: cm['Ngang C (80 số)'] || '',
+        metricHAdj: cm['Thời gian Ngang hiệu chỉnh (H_adj)'] || '',
+        metricRatio: cm['Tỷ lệ Ngang/Dọc (Ratio H/V)'] || '',
+        metricErrors: cm['Tổng lỗi (S/O/A/T)'] || '',
+        metricBehaviors: cm['Quan sát hành vi'] || '',
+        metricClass: cm['Phân loại tham chiếu'] || '',
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-oculomotor-dem').length,
+        queued,
+      };
+    });
+    check('A5 E2E #8: đo lại A/B/C + hành vi, phím S lưu 1 lần "Đã lưu ✓", payload phẳng + schemaVersion 1 + Outbox diag-binocular-oculomotor-dem-*',
+      a5ReadySave.a.rawSec === 21.4 && a5ReadySave.a.errors.s === 1 && a5ReadySave.a.errors.o === 1 &&
+      a5ReadySave.b.rawSec === 22.1 && a5ReadySave.b.errors.s === 1 &&
+      a5ReadySave.c.rawSec === 66.2 && a5ReadySave.c.errors.s === 1 && a5ReadySave.c.errors.o === 2 &&
+      a5ReadySave.c.errors.t === 1 && a5ReadySave.behaviors.headMovement === true &&
+      a5ReadySave.behaviors.lineLoss === true && a5ReadySave.behaviors.fingerPointing === false &&
+      a5ReadySave.events === 0 && a5ReadySave.classificationCode === 'type_2' &&
+      a5SaveOk && a5Saved.saved === true &&
+      a5Saved.label === 'Đã lưu ✓' && a5Saved.saveState === 'saved' &&
+      a5Saved.events === 1 && a5Saved.testId === 'binocular-oculomotor-dem' &&
+      a5Saved.testType === 'Vận nhãn đọc số kiểu DEM (DEM-Style)' &&
+      a5Saved.distanceMode === 'near' && Math.abs(Number(a5Saved.distanceM) - 0.4) < 1e-9 &&
+      a5Saved.eye === 'OU' && a5Saved.durationMs === 109700 &&
+      a5Saved.schema === 1 && a5Saved.generator === 'algo-v1' && a5Saved.pAge === '8-9' &&
+      a5Saved.metricsFlat &&
+      Math.abs(Number(a5Saved.metricDistanceM) - 0.4) < 1e-9 &&
+      new RegExp(`^DEM-Style algo-v1 #${a5Saved.seed}$`).test(a5Saved.metricSeed) &&
+      a5Saved.metricFont === 'Chuẩn (~2.4 mm)' && a5Saved.metricAge === '8–9 tuổi' &&
+      a5Saved.metricA === '21.4 s (Lỗi: S1 O1 A0 T0)' &&
+      a5Saved.metricB === '22.1 s (Lỗi: S1 O0 A0 T0)' &&
+      a5Saved.metricVAdj === '44.1 s (thô 43.5 s)' &&
+      a5Saved.metricC === '66.2 s (Lỗi: S1 O2 A0 T1)' &&
+      a5Saved.metricHAdj === '67.9 s (thô 66.2 s)' &&
+      a5Saved.metricRatio === '1.54' &&
+      a5Saved.metricErrors === '7 (S3 · O3 · A0 · T1)' &&
+      a5Saved.metricBehaviors === 'Lắc đầu, Mất dòng' &&
+      /Type II/.test(a5Saved.metricClass) &&
+      a5Saved.pComputed.vAdj === 44.1 && a5Saved.pComputed.hAdj === 67.9 &&
+      a5Saved.pComputed.ratio === 1.54 && a5Saved.pComputed.errorsTotal === 7 &&
+      a5Saved.pCards.a?.rawSec === 21.4 && a5Saved.pCards.c?.errors?.o === 2 &&
+      a5Saved.pBehaviors.headMovement === true && a5Saved.pBehaviors.lineLoss === true &&
+      a5Saved.pClass.code === 'type_2' &&
+      a5Saved.results === 1 && a5Saved.queued.length === 1 &&
+      /^diag-binocular-oculomotor-dem-/.test(a5Saved.queued[0].id || ''),
+      `ready=${JSON.stringify(a5ReadySave)}, ok=${a5SaveOk}, saved=${JSON.stringify({ ...a5Saved, queued: a5Saved.queued })}`);
+
+    // Báo cáo Modal + In A4/PDF + CSV sạch [object Object].
+    const a5Report = await page.evaluate(() => {
+      const exam = window.__currentExam || {};
+      const modalHtml = window.examSessionManager.generateReportHTML(false, exam);
+      const printHtml = window.examSessionManager.generateReportHTML(true, exam);
+      const parse = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const text = doc.body.textContent || '';
+        return {
+          rowsWithA5: Array.from(doc.querySelectorAll('.results-table tbody tr'))
+            .filter((tr) => /Vận nhãn đọc số/.test(tr.textContent || '')).length,
+          hasName: /Vận nhãn đọc số kiểu DEM \(DEM-Style\)/.test(text),
+          hasVAdj: /44\.1 s \(thô 43\.5 s\)/.test(text),
+          hasHAdj: /67\.9 s \(thô 66\.2 s\)/.test(text),
+          hasRatio: /1\.54/.test(text),
+          hasErrors: /7 \(S3 · O3 · A0 · T1\)/.test(text),
+          hasInterpret: /Nhận định/.test(text) && /Type II/.test(text) &&
+            /không thay thế bộ công cụ DEM có bản quyền/.test(text),
+          hasEmptyMsg: /Chưa có kết quả bài test nào/.test(text),
+        };
+      };
+      const modal = parse(modalHtml);
+      const print = parse(printHtml);
+      const onlyRes = exam.results && exam.results[0];
+      const onlyHtml = window.examSessionManager.generateReportHTML(false,
+        { ...exam, results: onlyRes ? [onlyRes] : [] });
+      const onlyDoc = new DOMParser().parseFromString(onlyHtml, 'text/html');
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      return {
+        modal, print,
+        onlyNoEmpty: !/Chưa có kết quả bài test nào/.test(onlyDoc.body.textContent || ''),
+        csvHasObject: csv.includes('[object Object]'),
+        csvHasName: csv.includes('Vận nhãn đọc số'),
+        csvHasVAdj: csv.includes('44.1 s (thô 43.5 s)'),
+        csvHasRatio: csv.includes('1.54'),
+        csvHasClass: csv.includes('Type II'),
+      };
+    });
+    check('A5 E2E #9: báo cáo Modal + Print có dòng chỉ số + nhận định DEM-Style; CSV sạch [object Object]',
+      a5Report.modal.rowsWithA5 === 1 && a5Report.print.rowsWithA5 === 1 &&
+      [a5Report.modal, a5Report.print].every((r) => r.hasName && r.hasVAdj && r.hasHAdj &&
+        r.hasRatio && r.hasErrors && r.hasInterpret && !r.hasEmptyMsg) &&
+      a5Report.onlyNoEmpty &&
+      !a5Report.csvHasObject && a5Report.csvHasName &&
+      a5Report.csvHasVAdj && a5Report.csvHasRatio && a5Report.csvHasClass,
+      JSON.stringify(a5Report));
+
+    // Remote v3 (kênh mock): chọn thẻ, bấm giờ, +lỗi, undo, SAVE trên Host; Zero-PHI.
+    const a5Link = await page.evaluate(() => {
+      const d = window.__remoteHost?.getDebugInfo?.();
+      return d ? (d.links?.firestore || d.links?.lan || d.url || '') : '';
+    });
+    const a5Phone = await context.newPage();
+    await a5Phone.setViewportSize({ width: 390, height: 844 });
+    const a5PhoneErrors = [];
+    a5Phone.on('pageerror', (e) => a5PhoneErrors.push(e.message.slice(0, 160)));
+    await a5Phone.goto(a5Link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitPhoneMirror(a5Phone, 'A5 Remote v3: kết nối + mirror Generic View DEM',
+      () => /Đã kết nối/.test(document.getElementById('remote-status-text')?.textContent || '') &&
+        !document.getElementById('remote-app')?.classList.contains('is-locked') &&
+        window.__remoteClient?.mirror?.testId === 'binocular-oculomotor-dem' &&
+        document.getElementById('remote-app')?.classList.contains('is-generic') &&
+        document.querySelectorAll('[data-test="generic-choices"] .generic-choice').length === 4, 12000);
+    const a5RemoteInit = await a5Phone.evaluate(() => {
+      const app = document.getElementById('remote-app');
+      const m = window.__remoteClient?.mirror || {};
+      const json = JSON.stringify(m);
+      const buttons = [...document.querySelectorAll('#remote-app button')].filter((b) => b.offsetParent !== null);
+      const heights = buttons.map((b) => b.getBoundingClientRect().height);
+      return {
+        view: app?.classList.contains('is-generic') ? 'generic' : 'other',
+        choices: document.querySelectorAll('[data-test="generic-choices"] .generic-choice').length,
+        hasErrS: !!document.querySelector('[data-test="generic-action-err_s"]'),
+        hasUndo: !!document.querySelector('[data-test="generic-action-undo_err"]'),
+        hasTimer: !!document.querySelector('[data-test="generic-action-toggle_timer"]'),
+        hasSave: !!document.querySelector('[data-test="generic-save"]'),
+        metrics: (m.metrics || []).map((x) => `${x.k}:${x.v}`),
+        phase: m.phase || '',
+        phi: /patientId|patientName|0900000015_A5|Bệnh Nhân Kiểm Thử|\byob\b|\bphone\b/i.test(json),
+        bytes: new TextEncoder().encode(json).length,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minBtnH: heights.length ? Math.min(...heights) : 0,
+      };
+    });
+    await a5Phone.click('[data-test="generic-choice-card_a"]');
+    const a5RemoteCard = await waitForUi(page, 'A5 Remote: chọn thẻ Dọc A trên Host',
+      () => window.__getTestModule('binocular-oculomotor-dem')?._card === 'a', null, 8000);
+    const a5ErrBefore = await page.evaluate(() => window.__getTestModule('binocular-oculomotor-dem')._getState().cards.a.errors.s);
+    await a5Phone.click('[data-test="generic-action-toggle_timer"]');
+    const a5RemoteRun = await waitForUi(page, 'A5 Remote: toggle_timer bắt đầu trên Host',
+      () => !!window.__getTestModule('binocular-oculomotor-dem')?._timer?.running, null, 8000);
+    await a5Phone.click('[data-test="generic-action-toggle_timer"]');
+    const a5RemoteStop = await waitForUi(page, 'A5 Remote: toggle_timer dừng & chốt trên Host',
+      () => {
+        const mod = window.__getTestModule('binocular-oculomotor-dem');
+        return !!mod && !mod._timer?.running && mod._getState().cards.a.recorded === true;
+      }, null, 8000);
+    await a5Phone.click('[data-test="generic-action-err_s"]');
+    const a5RemoteErr = await waitForUi(page, 'A5 Remote: +Sai (S) tăng lỗi trên Host',
+      (before) => window.__getTestModule('binocular-oculomotor-dem')._getState().cards.a.errors.s === before + 1,
+      a5ErrBefore, 8000);
+    await a5Phone.click('[data-test="generic-action-undo_err"]');
+    const a5RemoteUndo = await waitForUi(page, 'A5 Remote: undo_err hoàn tác lỗi trên Host',
+      (before) => window.__getTestModule('binocular-oculomotor-dem')._getState().cards.a.errors.s === before,
+      a5ErrBefore, 8000);
+    await waitPhoneMirror(a5Phone, 'A5 Remote: mirror cập nhật nút Lưu bật sau khi dirty',
+      () => {
+        const b = document.querySelector('[data-test="generic-save"]');
+        return !!b && !b.disabled;
+      }, 8000);
+    await a5Phone.click('[data-test="generic-save"]');
+    const a5RemoteSave = await waitForUi(page, 'A5 Remote: SAVE lưu thật trên Host + Outbox',
+      () => {
+        const mod = window.__getTestModule('binocular-oculomotor-dem');
+        return !!mod && mod._saved === true &&
+          (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-oculomotor-dem').length === 2 &&
+          (window.__a5Enqueued || []).filter((q) => q && q.test_id === 'binocular-oculomotor-dem').length === 2;
+      }, null, 8000);
+    const a5RemoteFinal = await page.evaluate(() => {
+      const d = window.__remoteHost?.getDebugInfo?.() || {};
+      const json = JSON.stringify(d.lastMirror || {});
+      return {
+        mirrorTestId: d.lastMirror?.testId || null,
+        mirrorPhase: d.lastMirror?.phase || '',
+        bytes: new TextEncoder().encode(json).length,
+        phi: /patientId|patientName|0900000015_A5|Bệnh Nhân Kiểm Thử|\byob\b|\bphone\b/i.test(json),
+        saved: window.__getTestModule('binocular-oculomotor-dem')?._saved,
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-oculomotor-dem').length,
+        queued: (window.__a5Enqueued || []).filter((q) => q && q.test_id === 'binocular-oculomotor-dem').length,
+        events: (window.__a5Events || []).length,
+      };
+    });
+    await a5Phone.close();
+    check('A5 E2E #10: Remote v3 mock chọn thẻ, toggle_timer, +lỗi, undo, SAVE hoạt động trên Host; mirror Generic View Zero-PHI',
+      a5RemoteInit.view === 'generic' && a5RemoteInit.choices === 4 &&
+      a5RemoteInit.hasErrS && a5RemoteInit.hasUndo && a5RemoteInit.hasTimer && a5RemoteInit.hasSave &&
+      a5RemoteInit.metrics.some((x) => x === 'Cự ly:0.4 m') &&
+      a5RemoteInit.metrics.some((x) => /^Mã bộ số:#\d+$/.test(x)) &&
+      !a5RemoteInit.phi && a5RemoteInit.bytes <= 4096 &&
+      a5RemoteInit.overflowX <= 2 && a5RemoteInit.minBtnH >= 44 &&
+      a5RemoteCard && a5RemoteRun && a5RemoteStop && a5RemoteErr && a5RemoteUndo && a5RemoteSave &&
+      a5RemoteFinal.mirrorTestId === 'binocular-oculomotor-dem' &&
+      /Dọc A/.test(a5RemoteFinal.mirrorPhase) &&
+      !a5RemoteFinal.phi && a5RemoteFinal.bytes <= 4096 &&
+      a5RemoteFinal.saved === true && a5RemoteFinal.results === 2 &&
+      a5RemoteFinal.queued === 2 && a5RemoteFinal.events === 2 && a5PhoneErrors.length === 0,
+      `init=${JSON.stringify(a5RemoteInit)}, card=${a5RemoteCard}, run=${a5RemoteRun}, stop=${a5RemoteStop}, err=${a5RemoteErr}, undo=${a5RemoteUndo}, save=${a5RemoteSave}, final=${JSON.stringify(a5RemoteFinal)}, phoneErr=${a5PhoneErrors.join('|')}`);
+
+    // Đổi bệnh nhân → reset sạch 100% + mobile 390×844 artifact a5-dem-390.png.
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: '0900000016_A5_OTHER', patientName: 'Bệnh Nhân Khác A5', patientAge: 30,
+        patientYOB: '1996', startTime: Date.now() + 60000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    const a5ResetOk = await waitForUi(page, 'A5 E2E #11: đổi bệnh nhân reset sạch 100%',
+      () => {
+        const mod = window.__getTestModule('binocular-oculomotor-dem');
+        const s = mod && mod._getState();
+        return !!s && s.cards.a.recorded === false && s.cards.a.rawSec === 0 &&
+          s.cards.b.recorded === false && s.cards.b.rawSec === 0 &&
+          s.cards.c.recorded === false && s.cards.c.rawSec === 0 &&
+          s.behaviors.headMovement === false && s.behaviors.lineLoss === false &&
+          mod._card === 'pretest' && mod._saved === false;
+      }, null, 5000);
+    const a5Reset = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-oculomotor-dem');
+      const s = mod?._getState();
+      return {
+        saved: mod?._saved,
+        a: s?.cards.a, b: s?.cards.b, c: s?.cards.c,
+        behaviors: s?.behaviors,
+        card: mod?._card,
+        ageBand: s?.ageBand,
+        ageSelect: document.getElementById('dem-age-band')?.value || '',
+        bannerHidden: document.getElementById('dem-no-session')?.hidden,
+        summaryV: (document.getElementById('dem-summary-v')?.textContent || '').trim(),
+        summaryH: (document.getElementById('dem-summary-h')?.textContent || '').trim(),
+        summaryRatio: (document.getElementById('dem-summary-ratio')?.textContent || '').trim(),
+        summaryErrors: (document.getElementById('dem-summary-errors')?.textContent || '').trim(),
+        classificationCode: document.getElementById('dem-classification')?.getAttribute('data-code') || '',
+      };
+    });
+    await page.evaluate(() => {
+      document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => {
+      const saveBtn = document.getElementById('dem-save-btn');
+      if (saveBtn) saveBtn.scrollIntoView({ block: 'center' });
+    });
+    await page.waitForTimeout(150);
+    const a5Mobile = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="dem-root"]');
+      const stage = board?.querySelector('#dem-stage');
+      const panel = root?.querySelector('.dem-panel');
+      const saveBtn = board?.querySelector('[data-test="dem-save-btn"]');
+      const docLink = board?.querySelector('[data-test="dem-doc-link"]');
+      const visibleButtons = [...(board?.querySelectorAll('button') || [])].filter((b) => b.offsetParent !== null);
+      const minBtn = visibleButtons.length
+        ? Math.min(...visibleButtons.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+        : 0;
+      const saveRect = saveBtn?.getBoundingClientRect();
+      const docRect = docLink?.getBoundingClientRect();
+      const stageRect = stage?.getBoundingClientRect();
+      const panelRect = panel?.getBoundingClientRect();
+      const hit = saveRect ? document.elementFromPoint(saveRect.left + saveRect.width / 2, saveRect.top + saveRect.height / 2) : null;
+      return {
+        overflowX: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+          stage ? stage.scrollWidth - stage.clientWidth : 0,
+          panel ? panel.scrollWidth - panel.clientWidth : 0),
+        splitColumn: !!root?.classList.contains('vt-shell--split') &&
+          !!stageRect && !!panelRect && panelRect.top >= stageRect.bottom - 2,
+        minBtn,
+        saveH: saveRect?.height || 0,
+        docH: docRect?.height || 0,
+        saveVisible: !!saveRect && saveRect.width > 0 && saveRect.height > 0 &&
+          saveRect.top >= 0 && saveRect.bottom <= window.innerHeight + 1,
+        docVisible: !!docRect && docRect.width > 0 && docRect.height > 0 &&
+          docRect.top >= 0 && docRect.bottom <= window.innerHeight + 1,
+        saveHitInside: !!hit && (hit === saveBtn || !!hit.closest?.('[data-test="dem-save-btn"]')),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'a5-dem-390.png') });
+    check('A5 E2E #11: đổi bệnh nhân reset sạch 100%; mobile 390×844 overflowX ≤ 2, nút ≥ 44px, Lưu + docs click được; artifact a5-dem-390.png',
+      a5ResetOk && a5Reset.saved === false &&
+      !a5Reset.a.recorded && a5Reset.a.rawSec === 0 && a5Reset.a.errors.s === 0 &&
+      !a5Reset.b.recorded && a5Reset.b.rawSec === 0 && a5Reset.b.errors.s === 0 &&
+      !a5Reset.c.recorded && a5Reset.c.rawSec === 0 && a5Reset.c.errors.s === 0 &&
+      a5Reset.behaviors.headMovement === false && a5Reset.behaviors.lineLoss === false &&
+      a5Reset.card === 'pretest' && a5Reset.ageBand === 'adult' && a5Reset.ageSelect === 'adult' &&
+      a5Reset.bannerHidden === true &&
+      /Chưa đủ 2 thẻ/.test(a5Reset.summaryV) && /Chưa đo/.test(a5Reset.summaryH) &&
+      /Chưa đủ 3 thẻ/.test(a5Reset.summaryRatio) && /Tổng lỗi: 0/.test(a5Reset.summaryErrors) &&
+      a5Reset.classificationCode === 'incomplete' &&
+      a5Mobile.splitColumn && a5Mobile.overflowX <= 2 &&
+      a5Mobile.minBtn >= 44 && a5Mobile.saveH >= 44 && a5Mobile.docH >= 44 &&
+      a5Mobile.saveVisible && a5Mobile.docVisible && a5Mobile.saveHitInside &&
+      fs.existsSync(path.join(ARTIFACTS, 'a5-dem-390.png')),
+      `reset=${JSON.stringify(a5Reset)}, mobile=${JSON.stringify(a5Mobile)}`);
+
+    await page.evaluate(() => {
+      window.isCalibrationValid = window.__a5SavedCal;
+      const dm = window.__displayManager;
+      if (dm) dm.setMirrorMode(!!window.__a5SavedMirror);
+      window.__currentExam = window.__a5PrevExam || null;
     });
 
     await page.setViewportSize({ width: 1920, height: 1080 });
