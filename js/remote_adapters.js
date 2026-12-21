@@ -13,6 +13,7 @@
 
 import '../js/emr_refraction_model.js';
 import '../js/binocular_distance_model.js';
+import '../js/aniseikonia_cyclotorsion_model.js';
 import { buildDynamicVergenceMirrorState } from '../modules/dynamic_vergence.js';
 import { buildSchoberMirrorState } from '../modules/schober_test.js';
 import { buildWorth4DotMirrorState } from '../modules/worth4dot.js';
@@ -3610,6 +3611,263 @@ const binocularNearAdapter = {
 };
 
 // ================================================================
+//  A4) binocular-aniseikonia-cyclotorsion — Aniseikonia & Cyclotorsion (Zero-PHI)
+// ================================================================
+function acModel() {
+  if (typeof globalThis !== 'undefined' && globalThis.AniseikoniaCyclotorsionModel) {
+    return globalThis.AniseikoniaCyclotorsionModel;
+  }
+  if (typeof window !== 'undefined' && window.AniseikoniaCyclotorsionModel) {
+    return window.AniseikoniaCyclotorsionModel;
+  }
+  return null;
+}
+
+function acState(mod, m) {
+  const raw = (mod && typeof mod._getState === 'function') ? mod._getState() : (mod && mod._state);
+  return m ? m.normalizeAniseikoniaCyclotorsion(raw || {}) : (raw || {});
+}
+
+function acPublish() {
+  try {
+    if (typeof window !== 'undefined' && typeof window.__remotePublishMirror === 'function') {
+      window.__remotePublishMirror();
+    }
+  } catch (e) { /* Remote tuỳ chọn */ }
+}
+
+function acValueText(mod, tab, m) {
+  const s = acState(mod, m);
+  if (tab === 'cyclotorsion') {
+    return `Xoay trục ${num(s.cyclotorsion && s.cyclotorsion.angleDeg).toFixed(1)}°`;
+  }
+  return `Aniseikonia ${num(s.aniseikonia && s.aniseikonia.valuePercent).toFixed(1)}%`;
+}
+
+const aniseikoniaCyclotorsionAdapter = {
+  getMirrorState(mod) {
+    const m = acModel();
+    if (!m || !mod) {
+      return {
+        view: 'generic', testId: 'binocular-aniseikonia-cyclotorsion',
+        label: 'Aniseikonia · Xoay trục', phase: 'Chưa sẵn sàng',
+        summary: 'Module Aniseikonia & Xoay trục chưa sẵn sàng.',
+        metrics: [], choices: [], nav: nav('Giảm 1 bước', 'Tăng 1 bước', false, false),
+        actions: [], save: saveInfo(false, false, false, 'Lưu kết quả (S)'),
+        note: 'Chưa sẵn sàng.',
+      };
+    }
+    const s = acState(mod, m);
+    const tab = mod._tab === 'cyclotorsion' ? 'cyclotorsion' : 'aniseikonia';
+    const tabLabel = tab === 'aniseikonia' ? 'Aniseikonia (%)' : 'Xoay trục (°)';
+    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
+    const distM = typeof mod._getDistanceM === 'function'
+      ? num(mod._getDistanceM(), mode === 'far' ? 4 : 0.4)
+      : (mode === 'far' ? 4 : 0.4);
+    const hidden = !!mod._panelHidden;
+    const an = m.describeAniseikonia(s.aniseikonia.valuePercent);
+    const cy = m.describeCyclotorsion(s.cyclotorsion.testedEye, s.cyclotorsion.angleDeg);
+    const st = m.getPartStatus(s);
+    const summary = tab === 'aniseikonia'
+      ? `${an.metricLabel} · ${an.label}`
+      : `${cy.metricLabel} · ${cy.label}`;
+    const currentValue = tab === 'aniseikonia'
+      ? `${s.aniseikonia.valuePercent.toFixed(1)}% · ${an.label}`
+      : `${s.cyclotorsion.angleDeg.toFixed(1)}° · ${cy.label}`;
+    const metrics = [
+      metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
+      metric('Chế độ đang mở', tabLabel),
+      metric('Giá trị hiện tại', currentValue),
+      metric('Aniseikonia', st.aniseikonia),
+      metric('Xoay trục', st.cyclotorsion),
+      metric('Bảng điều khiển', hidden ? 'Đang ẩn' : 'Hiện'),
+    ];
+    const choices = tab === 'aniseikonia'
+      ? [
+        {
+          id: 'tab_aniseikonia', label: 'Aniseikonia (%)', active: true,
+          action: 'set_tab', value: 'aniseikonia', tone: 'success',
+        },
+        {
+          id: 'tab_cyclotorsion', label: 'Xoay trục (°)', active: false,
+          action: 'set_tab', value: 'cyclotorsion',
+        },
+        ...m.MERIDIANS.map((item) => ({
+          id: `meridian_${item.id}`,
+          label: item.shortLabel,
+          active: s.aniseikonia.meridian === item.id,
+          action: 'set_meridian',
+          value: item.id,
+          tone: s.aniseikonia.meridian === item.id ? 'success' : 'default',
+        })),
+      ]
+      : [
+        {
+          id: 'tab_aniseikonia', label: 'Aniseikonia (%)', active: false,
+          action: 'set_tab', value: 'aniseikonia',
+        },
+        {
+          id: 'tab_cyclotorsion', label: 'Xoay trục (°)', active: true,
+          action: 'set_tab', value: 'cyclotorsion', tone: 'success',
+        },
+        ...m.CYCLOTORSION_EYES.map((item) => ({
+          id: `eye_${item.id}`,
+          label: item.label,
+          active: s.cyclotorsion.testedEye === item.id,
+          action: 'set_cyclo_eye',
+          value: item.id,
+          tone: s.cyclotorsion.testedEye === item.id ? 'success' : 'default',
+        })),
+      ];
+    const unit = tab === 'aniseikonia' ? '%' : '°';
+    const actions = [
+      action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
+      action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
+      action('step_minus_fast', `−2${unit}`, { tone: 'secondary' }),
+      action('step_minus', `−0.5${unit}`, { tone: 'secondary' }),
+      action('step_plus', `+0.5${unit}`, { tone: 'secondary' }),
+      action('step_plus_fast', `+2${unit}`, { tone: 'secondary' }),
+      action('toggle_hide_panel', hidden ? 'Hiện bảng' : 'Ẩn bảng', { tone: 'secondary' }),
+      action('set_cyclo_layout', `Kiểu vạch: ${m.getCycloLayoutLabel(s.cyclotorsion.layout)}`, {
+        active: s.cyclotorsion.layout === 'cross', tone: 'secondary',
+      }),
+      action('set_cyclo_axis', `Trục gốc: ${m.getCycloAxisLabel(s.cyclotorsion.axis)}`, {
+        active: s.cyclotorsion.axis === 'vertical', tone: 'secondary',
+      }),
+      action('commit_part', 'Ghi nhận phần này', { tone: 'primary' }),
+      action('reset_part', 'Đặt lại phần này', { tone: 'secondary' }),
+    ];
+    const hasRecorded = typeof m.hasRecordedData === 'function' ? !!m.hasRecordedData(s) : false;
+    return {
+      view: 'generic',
+      testId: mod.id || 'binocular-aniseikonia-cyclotorsion',
+      label: mod.label || 'Aniseikonia · Xoay trục',
+      phase: tabLabel,
+      summary,
+      metrics,
+      choices,
+      nav: nav('Giảm 1 bước', 'Tăng 1 bước', true, true),
+      actions,
+      save: saveInfo(true, !mod._saved && hasRecorded, !!mod._saved, 'Lưu kết quả (S)'),
+      note: 'Kính ĐỎ mắt PHẢI (OD) · XANH mắt TRÁI (OS) · Zero-PHI: không gửi thông tin định danh.',
+    };
+  },
+
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (!mod) return fail('Module Aniseikonia & Xoay trục chưa sẵn sàng');
+    const m = acModel();
+    const tab = mod._tab === 'cyclotorsion' ? 'cyclotorsion' : 'aniseikonia';
+
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (mod._saved) return ok('Đã lưu Aniseikonia & Xoay trục');
+      const saved = typeof mod._saveResult === 'function' ? mod._saveResult() : false;
+      acPublish();
+      return saved && mod._saved
+        ? ok('Đã lưu Aniseikonia & Xoay trục (Kính Đỏ–Xanh)')
+        : fail('Chưa lưu được Aniseikonia & Xoay trục');
+    }
+    if (type === T.PREV || type === T.NEXT) {
+      const dir = type === T.NEXT ? 1 : -1;
+      if (typeof mod._step === 'function') mod._step(dir);
+      acPublish();
+      return ok(acValueText(mod, tab, m));
+    }
+    if (type === T.SHUFFLE) {
+      if (typeof mod._flipReferenceEye === 'function') mod._flipReferenceEye();
+      acPublish();
+      if (tab === 'cyclotorsion') {
+        const s = acState(mod, m);
+        return ok(`Mắt xoay ${s.cyclotorsion.testedEye}`);
+      }
+      return ok(`Đảo OD ↔ OS (${acValueText(mod, tab, m).replace('Aniseikonia ', '')})`);
+    }
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+      if (name === 'set_dist_near' || name === 'set_dist_far' || name === 'set_distance_mode') {
+        const raw = name === 'set_dist_near' ? 'near'
+          : name === 'set_dist_far' ? 'far'
+            : String(payloadValue(payload)).toLowerCase();
+        const mode = raw === 'far' ? 'far' : 'near';
+        if (typeof mod._setDistanceMode === 'function') mod._setDistanceMode(mode, { skipConfirm: true });
+        acPublish();
+        return ok(`Cự ly ${mode === 'far' ? 'Xa' : 'Gần'}`);
+      }
+      if (name === 'set_tab') {
+        const raw = String(payloadValue(payload) || payload.tab || '').trim().toLowerCase();
+        if (typeof mod._setTab === 'function') mod._setTab(raw);
+        acPublish();
+        return ok(`Tab ${raw === 'cyclotorsion' ? 'Xoay trục (°)' : 'Aniseikonia (%)'}`);
+      }
+      if (name === 'set_meridian') {
+        const raw = String(payloadValue(payload) || payload.meridian || '').trim();
+        if (typeof mod._setMeridian === 'function') mod._setMeridian(raw);
+        acPublish();
+        const s = acState(mod, m);
+        return ok(`Phương đo ${m ? m.getMeridianLabel(s.aniseikonia.meridian) : raw}`);
+      }
+      if (name === 'set_cyclo_eye' || name === 'shuffle_eye' || name === 'set_eye') {
+        const raw = String(payloadValue(payload) || payload.eye || '').trim();
+        if (raw && typeof mod._setCycloEye === 'function') mod._setCycloEye(raw);
+        else if (typeof mod._toggleCycloEye === 'function') mod._toggleCycloEye();
+        acPublish();
+        const s = acState(mod, m);
+        return ok(`Mắt xoay ${s.cyclotorsion.testedEye}`);
+      }
+      if (name === 'step_minus_fast' || name === 'step_minus' ||
+          name === 'step_plus' || name === 'step_plus_fast') {
+        const dir = (name === 'step_plus' || name === 'step_plus_fast') ? 1 : -1;
+        const fast = name === 'step_minus_fast' || name === 'step_plus_fast';
+        if (typeof mod._step === 'function') mod._step(dir, fast ? { shift: true } : {});
+        acPublish();
+        return ok(acValueText(mod, tab, m));
+      }
+      if (name === 'toggle_hide_panel') {
+        if (typeof mod._togglePanelHidden === 'function') mod._togglePanelHidden();
+        else if (typeof mod._setPanelHidden === 'function') mod._setPanelHidden(!mod._panelHidden);
+        acPublish();
+        return ok(mod._panelHidden ? 'Đã ẩn bảng điều khiển' : 'Đã hiện bảng điều khiển');
+      }
+      if (name === 'set_cyclo_layout') {
+        const s = acState(mod, m);
+        const requested = String(payloadValue(payload) || payload.layout || '').trim();
+        let next = s.cyclotorsion.layout === 'cross' ? 'parallel' : 'cross';
+        if (m && requested) next = m.normalizeCycloLayout(requested, next);
+        if (typeof mod._setCycloLayout === 'function') mod._setCycloLayout(next);
+        acPublish();
+        return ok(`Kiểu vạch: ${m ? m.getCycloLayoutLabel(next) : next}`);
+      }
+      if (name === 'set_cyclo_axis') {
+        const s = acState(mod, m);
+        const requested = String(payloadValue(payload) || payload.axis || '').trim();
+        let next = s.cyclotorsion.axis === 'vertical' ? 'horizontal' : 'vertical';
+        if (m && requested) next = m.normalizeCycloAxis(requested, next);
+        if (typeof mod._setCycloAxis === 'function') mod._setCycloAxis(next);
+        acPublish();
+        return ok(`Trục gốc: ${m ? m.getCycloAxisLabel(next) : next}`);
+      }
+      if (name === 'commit_part') {
+        if (typeof mod._commitPart === 'function') mod._commitPart();
+        else if (typeof mod._recordCurrentPart === 'function') mod._recordCurrentPart();
+        acPublish();
+        return ok(tab === 'cyclotorsion' ? 'Đã ghi nhận Xoay trục' : 'Đã ghi nhận Aniseikonia');
+      }
+      if (name === 'reset_part') {
+        if (typeof mod._resetPart === 'function') mod._resetPart();
+        else if (typeof mod._resetCurrentPart === 'function') mod._resetCurrentPart();
+        acPublish();
+        return ok(tab === 'cyclotorsion' ? 'Đã đặt lại Xoay trục' : 'Đã đặt lại Aniseikonia');
+      }
+      return fail('Hành động không hỗ trợ');
+    }
+    return fail('Lệnh không hỗ trợ');
+  },
+};
+
+// ================================================================
 //  Registry
 // ================================================================
 const ADAPTERS = new Map([
@@ -3622,6 +3880,7 @@ const ADAPTERS = new Map([
   ['binocular-balance', binocularBalanceAdapter],
   ['emr-refraction-summary', refractionSummaryAdapter],
   ['binocular-near-assessment', binocularNearAdapter],
+  ['binocular-aniseikonia-cyclotorsion', aniseikoniaCyclotorsionAdapter],
   ['dynamic-vergence', dynamicVergenceAdapter],
   ['retina-amsler', amslerAdapter],
   ['retina-ishihara', ishiharaAdapter],

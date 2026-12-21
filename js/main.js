@@ -46,6 +46,7 @@ import hidingHeidiModule from '../modules/hiding_heidi.js';
 import dynamicVergence from '../modules/dynamic_vergence.js';
 import accommodationModule from '../modules/accommodation_test.js';
 import binocularNearAssessmentModule from '../modules/binocular_near_assessment.js';
+import aniseikoniaCyclotorsionModule from '../modules/aniseikonia_cyclotorsion.js';
 
 // ----- Maddox Grid (Heterophoria) -----
 import { MaddoxGridModule } from '../modules/maddox_grid_module.js';
@@ -330,6 +331,8 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'accommodation': 'NEAR',
   // A2: CISS · NPC · NRA/PRA — tiêu bản nhìn gần/NPC chuẩn 40 cm (khóa 0.4 m).
   'binocular-near-assessment': 'NEAR',
+  // A4: Aniseikonia & Cyclotorsion — mặc định Gần (Awaya / Double Maddox gần).
+  'binocular-aniseikonia-cyclotorsion': 'NEAR',
   // Võng mạc: Amsler/Pelli-Robson/Ishihara có override cự ly khóa bên dưới.
   'retina-amsler': 'NEAR',
   'retina-ishihara': 'NEAR',
@@ -415,6 +418,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'color-vision-d15',
   'accommodation',
   'binocular-near-assessment',
+  'binocular-aniseikonia-cyclotorsion',
   'dynamic-fixation',
   'hiding-heidi',
 ]);
@@ -928,6 +932,9 @@ registerTestModule(refractionSummaryModule); // id: 'emr-refraction-summary'
 
 // ----- A2: Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA) — Khuôn A dọc -----
 registerTestModule(binocularNearAssessmentModule); // id: 'binocular-near-assessment'
+
+// ----- A4: Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh) — Khuôn B 2 tab -----
+registerTestModule(aniseikoniaCyclotorsionModule); // id: 'binocular-aniseikonia-cyclotorsion'
 
 // ----- Schober Test (Heterophoria) -----
 registerTestModule(schoberTestModule);     // id: 'schober-heterophoria'
