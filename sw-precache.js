@@ -4,9 +4,10 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-d0b3d50a';
+self.APP_CACHE = 'vision-emr-app-c5ad2395';
 
 self.PRECACHE_APP_SHELL = [
+  '/css/aniseikonia_cyclotorsion.css',
   '/css/binocular_distance_a3.css',
   '/css/binocular_near_assessment.css',
   '/css/color_vision_d15.css',
@@ -70,6 +71,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/snellen_va.html',
   '/docs/worth4dot.html',
   '/index.html',
+  '/js/aniseikonia_cyclotorsion_model.js',
   '/js/binocular_distance_model.js',
   '/js/calibration.js',
   '/js/clinic_settings.js',
@@ -106,6 +108,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/ui_helpers.js',
   '/manifest.json',
   '/modules/accommodation_test.js',
+  '/modules/aniseikonia_cyclotorsion.js',
   '/modules/anti_crowding_game.js',
   '/modules/anti_suppression_catch.js',
   '/modules/astigmatism.js',
