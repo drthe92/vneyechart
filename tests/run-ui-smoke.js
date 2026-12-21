@@ -570,6 +570,227 @@ const REMOTE_MOCK_INIT = () => {
   });
   window.__remoteTransportFactory = () => transport;
 };
+
+/**
+ * In-Memory Firestore Stub cho G3 (Tập tại nhà có giám sát).
+ * - Dùng localStorage key riêng `__g3_mock_db_v1`; không bao giờ chạm Firebase thật.
+ * - Mô phỏng firestore.rules HomePlans: clinic/patient UID tách theo trang,
+ *   get access khi active & chưa thu hồi, logs append-only, clinic đọc được
+ *   cả access cũ sau khi xoay khóa.
+ * - Cờ `__g3_force_offline` mô phỏng mất mạng (navigator.onLine=false +
+ *   transport reject) mà vẫn reload được trang tĩnh từ server test.
+ */
+const G3_MOCK_INIT = () => {
+  if (window.__g3MockInstalled) return;
+  window.__g3MockInstalled = true;
+
+  const DB_KEY = '__g3_mock_db_v1';
+  const OFFLINE_KEY = '__g3_force_offline';
+  const CLINIC_UID = 'G3CLINICUID0000000000';
+  const PATIENT_UID = 'G3PATIENTUID0000000000';
+
+  try {
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get() {
+        try { if (localStorage.getItem(OFFLINE_KEY) === '1') return false; } catch (e) { /* ignore */ }
+        return true;
+      },
+    });
+  } catch (e) { /* ignore */ }
+
+  window.__homeBeforeFirebaseInit = () => {};
+  const pageUid = () => (String(location.pathname || '').endsWith('/home.html') ? PATIENT_UID : CLINIC_UID);
+  const ensureAuth = async () => pageUid();
+  // Ghim auth stub: js/firebase_config.js có thể gán đè __ensureFirebaseAuth
+  // trên trang phòng khám → tránh gọi Auth thật (route Firebase bị chặn).
+  try {
+    Object.defineProperty(window, '__ensureFirebaseAuth', {
+      configurable: true,
+      get: () => ensureAuth,
+      set: () => { /* giữ stub test */ },
+    });
+  } catch (e) { window.__ensureFirebaseAuth = ensureAuth; }
+
+  const emptyDb = () => ({ docs: {} });
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(DB_KEY);
+      const db = raw ? JSON.parse(raw) : emptyDb();
+      if (!db || typeof db !== 'object') return emptyDb();
+      if (!db.docs || typeof db.docs !== 'object') db.docs = {};
+      return db;
+    } catch (e) { return emptyDb(); }
+  };
+  const save = (db) => {
+    try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
+  };
+  const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const deny = (msg) => {
+    const err = new Error(msg || 'permission-denied');
+    err.code = 'permission-denied';
+    return err;
+  };
+  const offlineErr = () => {
+    const err = new Error('offline');
+    err.code = 'unavailable';
+    return err;
+  };
+  const isOffline = () => {
+    try { return localStorage.getItem(OFFLINE_KEY) === '1'; } catch (e) { return false; }
+  };
+  const PHI_KEYS = new Set([
+    'patientid', 'patientname', 'patientyob', 'phone', 'yob', 'dob', 'birthyear',
+    'address', 'email', 'cccd', 'cmnd', 'bhyt', 'mrn', 'hoten', 'sdt',
+    'dienthoai', 'ngaysinh', 'diachi',
+  ]);
+  const hasPhiKeys = (value) => {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some(hasPhiKeys);
+    for (const [k, v] of Object.entries(value)) {
+      if (PHI_KEYS.has(String(k).toLowerCase())) return true;
+      if (hasPhiKeys(v)) return true;
+    }
+    return false;
+  };
+  const tsMs = (v) => {
+    if (v == null) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return v.seconds * 1000;
+    return Number(v) || 0;
+  };
+  const expired = (v) => {
+    const ms = tsMs(v);
+    return !(ms > Date.now());
+  };
+  const rootId = (planId) => `HomePlans/${planId}`;
+  const accessIdPath = (planId, accessId) => `HomePlans/${planId}/access/${accessId}`;
+  const parsePath = (path) => {
+    let m = /^HomePlans\/([^/]+)\/access\/([^/]+)\/logs\/([^/]+)$/.exec(path);
+    if (m) return { kind: 'log', planId: m[1], accessId: m[2], logId: m[3] };
+    m = /^HomePlans\/([^/]+)\/access\/([^/]+)$/.exec(path);
+    if (m) return { kind: 'access', planId: m[1], accessId: m[2] };
+    m = /^HomePlans\/([^/]+)$/.exec(path);
+    if (m) return { kind: 'root', planId: m[1] };
+    return null;
+  };
+  const activeScope = (db, planId, accessId) => {
+    const root = db.docs[rootId(planId)];
+    const access = db.docs[accessIdPath(planId, accessId)];
+    return !!(root && access && root.revoked === false
+      && root.activeAccessId === accessId && !expired(root.expiresAt)
+      && access.status === 'active' && !expired(access.expiresAt));
+  };
+  const clinicOwns = (db, planId) => {
+    const root = db.docs[rootId(planId)];
+    return !!(root && root.clinicUid === pageUid());
+  };
+
+  const transport = {
+    kind: 'g3-mock',
+    async getDoc(path) {
+      if (isOffline()) throw offlineErr();
+      const p = parsePath(path);
+      const db = load();
+      const doc = db.docs[path];
+      if (!p) throw deny();
+      if (p.kind === 'root') {
+        if (!doc) return null;
+        if (doc.clinicUid !== pageUid()) throw deny();
+        return clone(doc);
+      }
+      if (p.kind === 'access') {
+        if (!doc) return null;
+        if (doc.clinicUid === pageUid()) return clone(doc);
+        if (doc.status === 'active' && !expired(doc.expiresAt)
+            && activeScope(db, p.planId, p.accessId)) return clone(doc);
+        throw deny();
+      }
+      if (!doc) return null;
+      if (clinicOwns(db, p.planId)) return clone(doc);
+      if (activeScope(db, p.planId, p.accessId)) return clone(doc);
+      throw deny();
+    },
+    async setDoc(path, data) {
+      if (isOffline()) throw offlineErr();
+      const p = parsePath(path);
+      if (!p || !data || typeof data !== 'object') throw deny('invalid-argument');
+      if (hasPhiKeys(data)) throw deny('PHI');
+      const db = load();
+      if (p.kind === 'root') {
+        if (data.clinicUid !== pageUid()) throw deny();
+        db.docs[path] = clone(data);
+        save(db);
+        return true;
+      }
+      if (p.kind === 'access') {
+        if (!clinicOwns(db, p.planId)) throw deny();
+        db.docs[path] = clone(data);
+        save(db);
+        return true;
+      }
+      // logs: append-only, bệnh nhân chỉ tạo khi còn active; clinic cũng không ghi đè.
+      if (db.docs[path]) throw deny('already-exists');
+      if (!clinicOwns(db, p.planId) && !activeScope(db, p.planId, p.accessId)) throw deny();
+      if (data.planId !== p.planId || data.logId !== p.logId) throw deny('invalid-log');
+      db.docs[path] = clone(data);
+      save(db);
+      return true;
+    },
+    async updateDoc(path, patch) {
+      if (isOffline()) throw offlineErr();
+      const p = parsePath(path);
+      if (!p || p.kind === 'log') throw deny();
+      if (patch && hasPhiKeys(patch)) throw deny('PHI');
+      const db = load();
+      if (!clinicOwns(db, p.planId)) throw deny();
+      const existing = db.docs[path];
+      if (!existing) { const err = deny('not-found'); err.code = 'not-found'; throw err; }
+      db.docs[path] = { ...existing, ...clone(patch || {}) };
+      save(db);
+      return true;
+    },
+    async listLogs(planId, accessId, limit = 60) {
+      if (isOffline()) throw offlineErr();
+      const db = load();
+      if (!clinicOwns(db, planId) && !activeScope(db, planId, accessId)) throw deny();
+      const prefix = `HomePlans/${planId}/access/${accessId}/logs/`;
+      const rows = Object.entries(db.docs)
+        .filter(([path]) => path.startsWith(prefix))
+        .map(([path, data]) => ({ id: path.slice(prefix.length), ...clone(data) }));
+      rows.sort((a, b) => (tsMs(b.clientTimestampMs) || tsMs(b.timestamp))
+        - (tsMs(a.clientTimestampMs) || tsMs(a.timestamp)));
+      return rows.slice(0, Math.max(1, Math.floor(Number(limit) || 60)));
+    },
+    toTimestamp(ms) { return Number(ms); },
+    serverTimestamp() { return Date.now(); },
+  };
+
+  window.__homeFirestoreTransport = transport;
+  window.__g3Mock = {
+    DB_KEY,
+    OFFLINE_KEY,
+    CLINIC_UID,
+    PATIENT_UID,
+    db: () => load(),
+    setForceOffline(v) {
+      try {
+        if (v) localStorage.setItem(OFFLINE_KEY, '1');
+        else localStorage.removeItem(OFFLINE_KEY);
+      } catch (e) { /* ignore */ }
+    },
+    seed(path, data) {
+      const db = load();
+      db.docs[path] = clone(data);
+      save(db);
+      return true;
+    },
+    reset() {
+      try { localStorage.removeItem(DB_KEY); } catch (e) { /* ignore */ }
+    },
+  };
+};
 function check(name, pass, extra = '') {
   results.push({ name, pass: !!pass, extra });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`);
@@ -17911,6 +18132,694 @@ function readSwExpectations() {
     await page.waitForTimeout(150);
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'ui-smoke.png') });
+
+    // ================================================================
+    // G3 — TẬP TẠI NHÀ CÓ GIÁM SÁT (E2E + In-Memory Firestore Stub)
+    // Context riêng, chặn tuyệt đối Firebase thật; stub chỉ nằm localStorage
+    // của context test. Kiểm tra: kê đơn + link fragment + Zero-PHI; hard
+    // gate động kinh nhạy sáng; cổng hiệu chuẩn cứng; chỉ bài trong đơn;
+    // chạy M1 không Remote → log Outbox → stub; triệu chứng stop khóa ngày
+    // & CRITICAL_SAFETY; offline reload "Chờ đồng bộ: 1" → xả không trùng;
+    // xoay khóa/thu hồi; cảnh báo bỏ tập 4/8 ngày; đồng bộ EMR + Phần II;
+    // responsive 390×844.
+    // ================================================================
+    const g3Ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      await g3Ctx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await g3Ctx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await g3Ctx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      await g3Ctx.addInitScript(G3_MOCK_INIT);
+      await g3Ctx.addInitScript(() => {
+        try {
+          if (String(location.pathname || '').endsWith('/home.html')) return;
+          localStorage.setItem('currentPatientId', 'G3_PATIENT_001');
+          localStorage.setItem('currentPatientName', 'Bé G3');
+          localStorage.setItem('currentPatientYob', '2019');
+        } catch (e) { /* ignore */ }
+      });
+
+      const g3Clinic = await g3Ctx.newPage();
+      const g3ClinicErrors = [];
+      g3Clinic.on('console', (m) => { if (m.type() === 'error') g3ClinicErrors.push(m.text().slice(0, 200)); });
+      g3Clinic.on('pageerror', (e) => g3ClinicErrors.push('PAGEERROR: ' + String(e && e.message || e).slice(0, 200)));
+      await g3Clinic.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await dismissCalibrationGate(g3Clinic);
+      await waitForUi(g3Clinic, 'G3 phòng khám boot: nút Tập tại nhà + API + EMR',
+        () => !!window.HomePrescribeUI && !!document.getElementById('home-therapy-btn') &&
+          !!window.examSessionManager && typeof window.generateTherapyReportHTML === 'function',
+        null, 15000);
+
+      const g3HomeErrors = [];
+      const attachG3PageErrors = (p) => {
+        p.on('console', (m) => { if (m.type() === 'error') g3HomeErrors.push(m.text().slice(0, 200)); });
+        p.on('pageerror', (e) => g3HomeErrors.push('PAGEERROR: ' + String(e && e.message || e).slice(0, 200)));
+        return p;
+      };
+      const g3OpenPrescribeFor = async (patientId, alias) => {
+        await g3Clinic.evaluate(({ pid, name }) => {
+          localStorage.setItem('currentPatientId', pid);
+          localStorage.setItem('currentPatientName', name);
+          localStorage.setItem('currentPatientYob', '2019');
+          if (window.HomePrescribeUI && typeof window.HomePrescribeUI.close === 'function') {
+            window.HomePrescribeUI.close();
+          }
+        }, { pid: patientId, name: alias });
+        await g3Clinic.click('#home-therapy-btn');
+        await waitForUi(g3Clinic, 'G3 mở modal kê đơn cho ' + alias,
+          (name) => {
+            const m = document.getElementById('home-prescribe-modal');
+            const ctx = document.getElementById('home-patient-context');
+            return !!m && m.classList.contains('is-open') &&
+              !!ctx && (ctx.innerText || '').includes(name);
+          }, alias, 5000);
+      };
+      const g3FillSingleM1 = async (alias) => {
+        await g3Clinic.evaluate(() => {
+          document.querySelectorAll('[data-home-item]').forEach((cb) => {
+            const want = cb.getAttribute('data-home-item') === 'M1';
+            if (cb.checked !== want) cb.click();
+          });
+        });
+        await g3Clinic.fill('#home-display-alias', alias);
+        await g3Clinic.fill('#home-doctor-label', 'BS. G3 Smoke');
+        await g3Clinic.fill('#home-review-date', '2099-12-31');
+        await g3Clinic.fill('#home-dur-M1', '1');
+        await waitForUi(g3Clinic, 'G3 nút Lưu đơn bật (' + alias + ')',
+          () => !document.getElementById('home-save-btn').disabled, null, 3000);
+      };
+      const g3ReadPlanRec = async (patientId) => g3Clinic.evaluate((pid) => {
+        try {
+          const plans = JSON.parse(localStorage.getItem('vt.home.clinic.plans.v1') || '[]');
+          const rec = plans.find((p) => p && p.patientId === pid);
+          if (!rec) return null;
+          return {
+            planId: rec.planId,
+            accessId: rec.activeAccessId,
+            patientSecret: rec.patientSecret,
+            keyVersion: rec.keyVersion,
+            clinicUid: rec.clinicUid || '',
+            link: document.getElementById('home-link-input') ? document.getElementById('home-link-input').value : '',
+          };
+        } catch (e) { return null; }
+      }, patientId);
+      const g3RunM1AndSymptom = async (target, symptom) => {
+        await target.click('[data-test="home-start-M1"]');
+        const started = await waitForUi(target, 'G3 M1 khởi động canvas (home)',
+          () => !!document.querySelector('#workspace-therapeutic canvas') &&
+            !!document.querySelector('button[aria-label="Thoát bài tập"]'), null, 12000);
+        if (!started) return { started: false };
+        await target.evaluate(() => {
+          const b = document.querySelector('button[aria-label="Thoát bài tập"]');
+          if (b) b.click();
+        });
+        const dialog = await waitForUi(target, 'G3 check-in triệu chứng sau phiên',
+          () => !!document.querySelector('[data-test="home-symptom-checkin"]'), null, 10000);
+        if (!dialog) return { started: true, dialog: false };
+        if (symptom === 'stop') {
+          await target.check('[data-symptom-flag="diplopia"]');
+          await target.click('[data-test="home-symptom-stop"]');
+        } else {
+          await target.click('[data-test="home-symptom-none"]');
+        }
+        return { started: true, dialog: true };
+      };
+
+      // ---------- 1. Kê đơn: hard gate M7/M10 + link fragment + Zero-PHI ----------
+      await g3Clinic.click('#home-therapy-btn');
+      await waitForUi(g3Clinic, 'G3 modal kê đơn mở mặc định',
+        () => {
+          const m = document.getElementById('home-prescribe-modal');
+          return !!m && m.classList.contains('is-open') &&
+            document.querySelectorAll('[data-home-module]').length === 13;
+        }, null, 5000);
+      const g3DefaultGate = await g3Clinic.evaluate(() => ({
+        m7Checked: !!document.querySelector('[data-home-item="M7"]')?.checked,
+        photoChecked: !!document.getElementById('home-safety-photo')?.checked,
+        saveDisabled: !!document.getElementById('home-save-btn')?.disabled,
+        banner: (document.getElementById('home-prescribe-banner')?.innerText || ''),
+      }));
+      const g3M10Gate = await g3Clinic.evaluate(() => {
+        const m10 = document.querySelector('[data-home-item="M10"]');
+        if (m10 && !m10.checked) m10.click();
+        return {
+          m10Checked: !!document.querySelector('[data-home-item="M10"]')?.checked,
+          photoChecked: !!document.getElementById('home-safety-photo')?.checked,
+          saveDisabled: !!document.getElementById('home-save-btn')?.disabled,
+          banner: (document.getElementById('home-prescribe-banner')?.innerText || ''),
+        };
+      });
+      await g3FillSingleM1('Bé G3 (HS-G3)');
+      await g3Clinic.click('#home-save-btn');
+      const g3Saved1 = await waitForUi(g3Clinic, 'G3 lưu đơn & đồng bộ Firestore stub',
+        () => {
+          const panel = document.getElementById('home-link-panel');
+          const input = document.getElementById('home-link-input');
+          const st = document.getElementById('home-save-status');
+          return !!panel && !panel.hidden && !!input &&
+            /\/home\.html#p=[A-Z2-9]{10}&k=[A-Z2-9]{24}$/.test(input.value) &&
+            /Đã lưu & đồng bộ Firestore/.test(st ? st.textContent : '');
+        }, null, 8000);
+      const g3Plan1 = await g3ReadPlanRec('G3_PATIENT_001');
+      const g3LinkCheck = await g3Clinic.evaluate(({ planId, accessId, link }) => {
+        let url = null;
+        try { url = new URL(link); } catch (e) { /* ignore */ }
+        const hash = url ? url.hash : '';
+        const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+        const db = window.__g3Mock.db();
+        const docs = Object.entries(db.docs).filter(([p]) => p.startsWith('HomePlans/'));
+        const phiKeys = ['patientId', 'patientName', 'patientYob', 'phone', 'yob', 'dob', 'birthYear',
+          'address', 'email', 'cccd', 'cmnd', 'bhyt', 'mrn', 'hoten', 'sdt', 'dienthoai', 'ngaysinh', 'diachi']
+          .map((k) => k.toLowerCase());
+        const phiFound = [];
+        const walk = (v, path) => {
+          if (!v || typeof v !== 'object') return;
+          if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${path}[${i}]`)); return; }
+          Object.entries(v).forEach(([k, val]) => {
+            if (phiKeys.includes(String(k).toLowerCase())) phiFound.push(`${path}.${k}`);
+            walk(val, `${path}.${k}`);
+          });
+        };
+        docs.forEach(([p, d]) => walk(d, p));
+        const raw = JSON.stringify(docs.map((x) => x[1]));
+        const root = db.docs[`HomePlans/${planId}`];
+        const access = db.docs[`HomePlans/${planId}/access/${accessId}`];
+        return {
+          pathname: url ? url.pathname : '',
+          search: url ? url.search : '',
+          querySecret: url ? (url.searchParams.get('k') || '') : '',
+          hashP: hashParams.get('p'),
+          hashKLen: (hashParams.get('k') || '').length,
+          secretInQuery: url ? url.search.includes(hashParams.get('k') || '___') : true,
+          phiFound,
+          containsPatientText: raw.includes('G3_PATIENT_001'),
+          docCount: docs.length,
+          rootOk: !!root && root.activeAccessId === accessId && root.revoked === false,
+          accessStatus: access ? access.status : '',
+          itemIds: access && Array.isArray(access.items) ? access.items.map((it) => it.moduleId) : [],
+          qrSvg: !!document.querySelector('#home-link-qr svg'),
+        };
+      }, { planId: g3Plan1.planId, accessId: g3Plan1.accessId, link: g3Plan1.link });
+      check('G3 kê đơn: chặn lưu đơn M7/M10 chưa sàng lọc động kinh nhạy sáng; lưu sinh link #p&k (không query) và payload HomePlans Zero-PHI',
+        g3DefaultGate.m7Checked && !g3DefaultGate.photoChecked && g3DefaultGate.saveDisabled &&
+        g3M10Gate.m10Checked && !g3M10Gate.photoChecked && g3M10Gate.saveDisabled &&
+        /sàng lọc động kinh nhạy sáng/i.test(g3M10Gate.banner) &&
+        g3Saved1 && !!g3Plan1 &&
+        g3LinkCheck.pathname.endsWith('/home.html') && g3LinkCheck.search === '' &&
+        !g3LinkCheck.secretInQuery && g3LinkCheck.hashP === g3Plan1.planId &&
+        g3LinkCheck.hashKLen === 24 &&
+        g3LinkCheck.phiFound.length === 0 && !g3LinkCheck.containsPatientText &&
+        g3LinkCheck.rootOk && g3LinkCheck.accessStatus === 'active' &&
+        JSON.stringify(g3LinkCheck.itemIds) === JSON.stringify(['M1']) &&
+        g3LinkCheck.qrSvg,
+        `default=${JSON.stringify(g3DefaultGate)}, m10=${JSON.stringify(g3M10Gate)}, saved=${g3Saved1}, ` +
+        `link=${JSON.stringify(g3LinkCheck)}`);
+
+      // ---------- 2. Cổng hiệu chuẩn cứng → chỉ thấy đúng bài trong đơn ----------
+      const g3Home = attachG3PageErrors(await g3Ctx.newPage());
+      await g3Home.goto(g3Plan1.link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3WizardShown = await waitForUi(g3Home, 'G3 home bắt buộc wizard hiệu chuẩn (chưa lộ bài)',
+        () => !!document.querySelector('[data-test="home-calibration-wizard"]') &&
+          !document.querySelector('[data-test="home-plan-items"]'), null, 12000);
+      const g3WizardNoSkip = await g3Home.evaluate(() => {
+        const wiz = document.querySelector('[data-test="home-calibration-wizard"]');
+        const labels = wiz ? Array.from(wiz.querySelectorAll('button')).map((b) => (b.textContent || '').trim()) : [];
+        return { labels, hasSkip: labels.some((t) => /bỏ qua|demo/i.test(t)) };
+      });
+      await g3Home.click('[data-test="home-calib-step1-btn"]');
+      await waitForUi(g3Home, 'G3 bước 1 mở CreditCardCalibrator', () => !!document.querySelector('.cc-modal-box'), null, 4000);
+      await g3Home.click('.cc-btn-confirm');
+      await waitForUi(g3Home, 'G3 bước 2 xác nhận khoảng cách', () => !!document.querySelector('[data-test="home-calib-distance-btn"]'), null, 4000);
+      await g3Home.click('[data-test="home-calib-distance-btn"]');
+      await waitForUi(g3Home, 'G3 bước 3 kính Đỏ–Xanh', () => !!document.querySelector('[data-test="home-calib-anaglyph-check"]'), null, 4000);
+      await g3Home.check('[data-test="home-calib-anaglyph-check"]');
+      await waitForUi(g3Home, 'G3 nút hoàn tất kính bật', () => {
+        const b = document.querySelector('[data-test="home-calib-anaglyph-btn"]');
+        return !!b && !b.disabled;
+      }, null, 3000);
+      await g3Home.click('[data-test="home-calib-anaglyph-btn"]');
+      const g3PortalReady = await waitForUi(g3Home, 'G3 cổng nhà sẵn sàng sau hiệu chuẩn',
+        () => !!document.querySelector('[data-test="home-plan-items"]') &&
+          !!document.querySelector('[data-test="home-start-M1"]') &&
+          !document.querySelector('[data-test="home-calibration-wizard"]'), null, 10000);
+      const g3PortalItems = await g3Home.evaluate(() => ({
+        cards: Array.from(document.querySelectorAll('#home-app .home-item-card')).map((c) => c.dataset.moduleId),
+        hasM8: !!document.querySelector('[data-test="home-start-M8"]'),
+        hasM7: !!document.querySelector('[data-test="home-start-M7"]'),
+        hasM10: !!document.querySelector('[data-test="home-start-M10"]'),
+        calibRecord: localStorage.getItem('vt.home.calib.v1') || '',
+      }));
+      check('G3 cổng nhà: bắt buộc hiệu chuẩn cứng 3 bước (không nút bỏ qua/demo); chỉ hiển thị đúng bài trong đơn (M1)',
+        g3WizardShown && !g3WizardNoSkip.hasSkip && g3PortalReady &&
+        JSON.stringify(g3PortalItems.cards) === JSON.stringify(['M1']) &&
+        !g3PortalItems.hasM8 && !g3PortalItems.hasM7 && !g3PortalItems.hasM10 &&
+        /"anaglyphDone":true/.test(g3PortalItems.calibRecord),
+        `wizard=${g3WizardShown}, btns=${JSON.stringify(g3WizardNoSkip.labels)}, ready=${g3PortalReady}, items=${JSON.stringify(g3PortalItems)}`);
+
+      // ---------- 3. Chạy M1 tại nhà (không Remote) → check-in none → log Outbox/stub ----------
+      const g3M1Run = await g3RunM1AndSymptom(g3Home, 'none');
+      const g3Log1Synced = await waitForUi(g3Home, 'G3 M1 log vào stub, hàng đợi 0',
+        () => {
+          const p = window.__homePortal;
+          const el = document.getElementById('home-sync-status');
+          return !!p && p.pendingCount === 0 && !!el &&
+            /Chờ đồng bộ: 0/.test(el.textContent || '') &&
+            Array.isArray(p.logs) && p.logs.some((l) => l && l.moduleId === 'M1');
+        }, null, 10000);
+      const g3LogsAfterNone = await g3Home.evaluate(({ planId, accessId }) => {
+        const db = window.__g3Mock.db();
+        const prefix = `HomePlans/${planId}/access/${accessId}/logs/`;
+        const logs = Object.entries(db.docs).filter(([p]) => p.startsWith(prefix)).map(([p, d]) => ({ path: p, ...d }));
+        const l = logs[0] || null;
+        return {
+          count: logs.length,
+          log: l,
+          remoteUsed: !!(window.__remoteHost || window.__remoteClient || window.RemoteClient),
+        };
+      }, { planId: g3Plan1.planId, accessId: g3Plan1.accessId });
+      const g3Log1Ok = !!g3LogsAfterNone.log &&
+        /^home-M1-\d{10,16}-[a-z0-9]{4,12}$/.test(g3LogsAfterNone.log.logId || '') &&
+        g3LogsAfterNone.log.moduleId === 'M1' &&
+        g3LogsAfterNone.log.symptom && g3LogsAfterNone.log.symptom.level === 'none' &&
+        g3LogsAfterNone.log.planId === g3Plan1.planId &&
+        !/patientId|patientName|G3_PATIENT_001|Bé G3/.test(JSON.stringify(g3LogsAfterNone.log || {}));
+      check('G3 chạy M1 tại nhà (không Remote): kết thúc phiên → check-in none → log vào Outbox rồi đồng bộ stub, Zero-PHI',
+        g3M1Run.started && g3M1Run.dialog && g3Log1Synced && g3LogsAfterNone.count === 1 && g3Log1Ok,
+        `run=${JSON.stringify(g3M1Run)}, synced=${g3Log1Synced}, count=${g3LogsAfterNone.count}, log=${JSON.stringify(g3LogsAfterNone.log || {}).slice(0, 260)}`);
+
+      // ---------- 4. Triệu chứng stop → khóa tập trong ngày + CRITICAL_SAFETY phía bác sĩ ----------
+      const g3StopRun = await g3RunM1AndSymptom(g3Home, 'stop');
+      const g3StopLocked = await waitForUi(g3Home, 'G3 stop khóa tập phần còn lại trong ngày',
+        () => {
+          const lock = document.querySelector('[data-test="home-symptom-lock"]');
+          const btn = document.querySelector('[data-test="home-start-M1"]');
+          return !!lock && !!btn && btn.disabled;
+        }, null, 10000);
+      const g3StopLogState = await g3Home.evaluate(({ planId, accessId }) => {
+        const db = window.__g3Mock.db();
+        const prefix = `HomePlans/${planId}/access/${accessId}/logs/`;
+        const logs = Object.entries(db.docs).filter(([p]) => p.startsWith(prefix)).map(([p, d]) => d);
+        const stop = logs.find((l) => l && l.symptom && l.symptom.level === 'stop') || null;
+        return {
+          count: logs.length,
+          stopLevel: stop ? stop.symptom.level : '',
+          stopFlags: stop && Array.isArray(stop.symptom.flags) ? stop.symptom.flags : [],
+          stopDay: localStorage.getItem(`vt.home.stopday.${planId}`) || '',
+        };
+      }, { planId: g3Plan1.planId, accessId: g3Plan1.accessId });
+      await g3Clinic.evaluate(async () => {
+        const mod = await import('./js/home_clinic_dashboard.js');
+        mod.resetHomeClinicDashboardCache();
+        const tab = document.querySelector('[data-home-tab="monitor"]');
+        if (tab) tab.click();
+      });
+      const g3CriticalRow = await waitForUi(g3Clinic, 'G3 dashboard bác sĩ hiện CRITICAL_SAFETY + badge',
+        (planId) => {
+          const row = document.querySelector(`[data-test="home-monitor-row"][data-plan-id="${planId}"]`);
+          const badge = document.getElementById('home-therapy-badge');
+          return !!row && row.getAttribute('data-alert-level') === 'CRITICAL_SAFETY' &&
+            /Khẩn an toàn/.test(row.innerText || '') &&
+            /triệu chứng cần dừng/i.test(row.innerText || '') &&
+            !!badge && !badge.hidden && Number(badge.getAttribute('data-count')) >= 1;
+        }, g3Plan1.planId, 10000);
+      check('G3 triệu chứng stop (nhìn đôi): ghi symptom.level=stop + khóa tập hôm nay; bác sĩ thấy CRITICAL_SAFETY + badge cảnh báo',
+        g3StopRun.started && g3StopRun.dialog && g3StopLocked &&
+        g3StopLogState.count === 2 && g3StopLogState.stopLevel === 'stop' &&
+        g3StopLogState.stopFlags.includes('diplopia') && !!g3StopLogState.stopDay &&
+        g3CriticalRow,
+        `run=${JSON.stringify(g3StopRun)}, locked=${g3StopLocked}, logs=${JSON.stringify(g3StopLogState)}, row=${g3CriticalRow}`);
+
+      // ---------- 5. Responsive 390×844: home.html + modal phòng khám ----------
+      await g3Home.setViewportSize({ width: 390, height: 844 });
+      await g3Home.waitForTimeout(650);
+      const g3HomeMobile = await g3Home.evaluate(() => {
+        const root = document.getElementById('home-app');
+        const btns = Array.from((root && root.querySelectorAll('button')) || [])
+          .filter((b) => b.offsetParent !== null);
+        const heights = btns.map((b) => b.getBoundingClientRect().height);
+        const widths = btns.map((b) => b.getBoundingClientRect().width);
+        return {
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          btnCount: btns.length,
+          minH: heights.length ? Math.min.apply(null, heights) : 0,
+          minW: widths.length ? Math.min.apply(null, widths) : 0,
+        };
+      });
+      await g3Home.screenshot({ path: path.join(ARTIFACTS, 'g3-home-390.png') });
+
+      await g3Clinic.setViewportSize({ width: 390, height: 844 });
+      await g3Clinic.waitForTimeout(650);
+      const g3ClinicMobile = await g3Clinic.evaluate(() => {
+        const modal = document.getElementById('home-prescribe-modal');
+        const content = modal ? modal.querySelector('.home-modal__content') : null;
+        const btns = Array.from((modal && modal.querySelectorAll('button')) || [])
+          .filter((b) => b.offsetParent !== null);
+        const heights = btns.map((b) => b.getBoundingClientRect().height);
+        const vw = document.documentElement.clientWidth;
+        const offenders = [];
+        document.querySelectorAll('body *').forEach((el) => {
+          const cs = getComputedStyle(el);
+          if (cs.position === 'fixed' && el.closest('.home-modal')) return;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.right > vw + 1) {
+            offenders.push({
+              tag: el.tagName.toLowerCase(),
+              id: el.id || '',
+              cls: String(el.className || '').slice(0, 60),
+              right: Math.round(r.right),
+              width: Math.round(r.width),
+              pos: cs.position,
+              overflowX: cs.overflowX,
+            });
+          }
+        });
+        return {
+          open: !!modal && modal.classList.contains('is-open'),
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          contentOverflowX: content ? content.scrollWidth - content.clientWidth : 0,
+          btnCount: btns.length,
+          minH: heights.length ? Math.min.apply(null, heights) : 0,
+          modalRect: modal ? modal.getBoundingClientRect().width : 0,
+          offenders: offenders.slice(0, 8),
+        };
+      });
+      await g3Clinic.screenshot({ path: path.join(ARTIFACTS, 'g3-clinic-390.png') });
+      await g3Clinic.setViewportSize({ width: 1280, height: 900 });
+      await g3Clinic.waitForTimeout(150);
+      check('G3 responsive 390×844: home.html và modal phòng khám không tràn ngang, mọi nút hiển thị ≥ 44px; artifact g3-home-390.png + g3-clinic-390.png',
+        g3HomeMobile.overflowX <= 2 && g3HomeMobile.btnCount > 0 &&
+        g3HomeMobile.minH >= 44 && g3HomeMobile.minW >= 44 &&
+        g3ClinicMobile.open && g3ClinicMobile.overflowX <= 2 &&
+        g3ClinicMobile.contentOverflowX <= 2 && g3ClinicMobile.btnCount > 0 &&
+        g3ClinicMobile.minH >= 44 &&
+        fs.existsSync(path.join(ARTIFACTS, 'g3-home-390.png')) &&
+        fs.existsSync(path.join(ARTIFACTS, 'g3-clinic-390.png')),
+        `home=${JSON.stringify(g3HomeMobile)}, clinic=${JSON.stringify(g3ClinicMobile)}`);
+
+      // ---------- 6. Offline: tập 1 phiên → reload "Chờ đồng bộ: 1" → online xả không trùng ----------
+      await g3OpenPrescribeFor('G3_PATIENT_OFF', 'Bé G3 Offline');
+      await g3FillSingleM1('Bé G3 Offline');
+      await g3Clinic.click('#home-save-btn');
+      const g3Saved2 = await waitForUi(g3Clinic, 'G3 lưu đơn offline plan',
+        () => {
+          const panel = document.getElementById('home-link-panel');
+          const st = document.getElementById('home-save-status');
+          return !!panel && !panel.hidden && /Đã lưu & đồng bộ Firestore/.test(st ? st.textContent : '');
+        }, null, 8000);
+      const g3Plan2 = await g3ReadPlanRec('G3_PATIENT_OFF');
+      const g3HomeOff = attachG3PageErrors(await g3Ctx.newPage());
+      await g3HomeOff.goto(g3Plan2.link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3OffPortalReady = await waitForUi(g3HomeOff, 'G3 cổng nhà plan offline sẵn sàng',
+        () => !!document.querySelector('[data-test="home-plan-items"]') &&
+          !!document.querySelector('[data-test="home-start-M1"]'), null, 10000);
+      await g3HomeOff.evaluate(() => {
+        window.__g3Mock.setForceOffline(true);
+        window.dispatchEvent(new Event('offline'));
+      });
+      await waitForUi(g3HomeOff, 'G3 mô phỏng offline navigator.onLine=false',
+        () => navigator.onLine === false, null, 3000);
+      const g3OffRun = await g3RunM1AndSymptom(g3HomeOff, 'none');
+      const g3OffQueued = await waitForUi(g3HomeOff, 'G3 offline: log vào Outbox, "Chờ đồng bộ: 1"',
+        () => {
+          const el = document.getElementById('home-sync-status');
+          return !!el && /Chờ đồng bộ: 1/.test(el.textContent || '') &&
+            !!window.__homePortal && window.__homePortal.pendingCount === 1;
+        }, null, 10000);
+      const g3OffRemoteBefore = await g3HomeOff.evaluate(({ planId, accessId }) => {
+        const db = window.__g3Mock.db();
+        const prefix = `HomePlans/${planId}/access/${accessId}/logs/`;
+        return Object.keys(db.docs).filter((p) => p.startsWith(prefix)).length;
+      }, { planId: g3Plan2.planId, accessId: g3Plan2.accessId });
+      await g3HomeOff.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3OffReloadPending = await waitForUi(g3HomeOff, 'G3 reload home.html offline vẫn "Chờ đồng bộ: 1"',
+        () => {
+          const el = document.getElementById('home-sync-status');
+          return !!document.querySelector('[data-test="home-plan-items"]') &&
+            !!el && /Chờ đồng bộ: 1/.test(el.textContent || '') &&
+            el.getAttribute('data-pending-count') === '1';
+        }, null, 12000);
+      await g3HomeOff.evaluate(() => {
+        window.__g3Mock.setForceOffline(false);
+        window.dispatchEvent(new Event('online'));
+      });
+      const g3OffFlushed = await waitForUi(g3HomeOff, 'G3 online lại xả Outbox, pending 0',
+        () => {
+          const p = window.__homePortal;
+          const el = document.getElementById('home-sync-status');
+          return !!p && p.pendingCount === 0 && !!el &&
+            /Chờ đồng bộ: 0/.test(el.textContent || '');
+        }, null, 12000);
+      const g3OffAfterFlush = await g3HomeOff.evaluate(async ({ planId, accessId }) => {
+        try { await window.__homePortal.syncQueue.flush(); } catch (e) { /* ignore */ }
+        const db = window.__g3Mock.db();
+        const prefix = `HomePlans/${planId}/access/${accessId}/logs/`;
+        const entries = Object.entries(db.docs).filter(([p]) => p.startsWith(prefix));
+        const ids = entries.map(([, d]) => d && d.logId).filter(Boolean);
+        const pending = await window.__homePortal.syncQueue.countPending();
+        return { count: entries.length, uniqueIds: new Set(ids).size, ids, pending };
+      }, { planId: g3Plan2.planId, accessId: g3Plan2.accessId });
+      check('G3 offline: ngắt mạng tập 1 phiên → reload home.html còn "Chờ đồng bộ: 1" → online xả thành công, không trùng bản ghi',
+        g3Saved2 && !!g3Plan2 && g3OffPortalReady &&
+        !!g3OffRun.started && !!g3OffRun.dialog && g3OffQueued &&
+        g3OffRemoteBefore === 0 && g3OffReloadPending && g3OffFlushed &&
+        g3OffAfterFlush.count === 1 && g3OffAfterFlush.uniqueIds === 1 &&
+        g3OffAfterFlush.pending === 0,
+        `run=${JSON.stringify(g3OffRun)}, queued=${g3OffQueued}, remoteBefore=${g3OffRemoteBefore}, ` +
+        `reload=${g3OffReloadPending}, flushed=${g3OffFlushed}, after=${JSON.stringify(g3OffAfterFlush)}`);
+
+      // ---------- 7. Xoay khóa & Thu hồi link ----------
+      await g3OpenPrescribeFor('G3_PATIENT_OFF', 'Bé G3 Offline');
+      const g3OldLink = await g3Clinic.evaluate(() => (document.getElementById('home-link-input') || {}).value || '');
+      await g3Clinic.click('[data-home-action="rotate"]');
+      await waitForUi(g3Clinic, 'G3 hộp thoại xác nhận xoay link',
+        () => {
+          const ok = document.querySelector('.global-dialog-confirm');
+          const overlay = ok ? ok.closest('.global-dialog-overlay') : null;
+          return !!ok && !!overlay && getComputedStyle(overlay).display !== 'none';
+        }, null, 4000);
+      await g3Clinic.click('.global-dialog-confirm');
+      const g3RotatedUi = await waitForUi(g3Clinic, 'G3 xoay link mới (khóa v2)',
+        (oldLink) => {
+          const input = document.getElementById('home-link-input');
+          const meta = document.getElementById('home-link-meta');
+          return !!input && input.value && input.value !== oldLink &&
+            /Khóa v2/.test(meta ? meta.innerText : '');
+        }, g3OldLink, 8000);
+      const g3Plan2Rotated = await g3ReadPlanRec('G3_PATIENT_OFF');
+      const g3RotateDb = await g3Clinic.evaluate(({ planId, oldAccessId, newAccessId, keyVersion }) => {
+        const db = window.__g3Mock.db();
+        const root = db.docs[`HomePlans/${planId}`];
+        const oldAccess = db.docs[`HomePlans/${planId}/access/${oldAccessId}`];
+        const newAccess = db.docs[`HomePlans/${planId}/access/${newAccessId}`];
+        return {
+          rootActive: root ? root.activeAccessId : '',
+          rootKeyVersion: root ? root.keyVersion : 0,
+          oldStatus: oldAccess ? oldAccess.status : '',
+          newStatus: newAccess ? newAccess.status : '',
+          keyVersion,
+        };
+      }, { planId: g3Plan2.planId, oldAccessId: g3Plan2.accessId, newAccessId: g3Plan2Rotated.accessId, keyVersion: g3Plan2Rotated.keyVersion });
+      const g3OldLinkPage = attachG3PageErrors(await g3Ctx.newPage());
+      await g3OldLinkPage.goto(g3OldLink, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3OldLinkLocked = await waitForUi(g3OldLinkPage, 'G3 link cũ bị khóa sau xoay khóa',
+        () => {
+          const locked = document.querySelector('[data-test="home-locked"]');
+          return !!locked && /Liên kết tập tại nhà đã hết hiệu lực/.test(locked.innerText || '');
+        }, null, 10000);
+      await g3OldLinkPage.close();
+      const g3NewLinkPage = attachG3PageErrors(await g3Ctx.newPage());
+      await g3NewLinkPage.goto(g3Plan2Rotated.link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3NewLinkReadable = await waitForUi(g3NewLinkPage, 'G3 link mới đọc được sau xoay khóa',
+        () => !!document.querySelector('[data-test="home-plan-items"]') &&
+          !!document.querySelector('[data-test="home-start-M1"]') &&
+          !document.querySelector('[data-test="home-locked"]'), null, 10000);
+
+      await g3Clinic.click('[data-home-action="revoke"]');
+      await waitForUi(g3Clinic, 'G3 hộp thoại xác nhận thu hồi link',
+        () => {
+          const ok = document.querySelector('.global-dialog-confirm');
+          const overlay = ok ? ok.closest('.global-dialog-overlay') : null;
+          return !!ok && !!overlay && getComputedStyle(overlay).display !== 'none';
+        }, null, 4000);
+      await g3Clinic.click('.global-dialog-confirm');
+      const g3RevokedUi = await waitForUi(g3Clinic, 'G3 thu hồi link thành công',
+        () => {
+          const meta = document.getElementById('home-link-meta');
+          const revokeBtn = document.querySelector('[data-home-action="revoke"]');
+          return !!meta && /Đã thu hồi/.test(meta.innerText || '') &&
+            !!revokeBtn && revokeBtn.disabled;
+        }, null, 8000);
+      const g3RevokeDb = await g3Clinic.evaluate(({ planId, accessId }) => {
+        const db = window.__g3Mock.db();
+        const root = db.docs[`HomePlans/${planId}`];
+        const access = db.docs[`HomePlans/${planId}/access/${accessId}`];
+        return { revoked: !!(root && root.revoked === true), accessStatus: access ? access.status : '' };
+      }, { planId: g3Plan2.planId, accessId: g3Plan2Rotated.accessId });
+      const g3RevokedPage = attachG3PageErrors(await g3Ctx.newPage());
+      await g3RevokedPage.goto(g3Plan2Rotated.link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const g3RevokedLinkLocked = await waitForUi(g3RevokedPage, 'G3 link bị khóa sau thu hồi',
+        () => {
+          const locked = document.querySelector('[data-test="home-locked"]');
+          return !!locked && /Liên kết tập tại nhà đã hết hiệu lực/.test(locked.innerText || '');
+        }, null, 10000);
+      await g3RevokedPage.close();
+      await g3NewLinkPage.close();
+      check('G3 xoay khóa & thu hồi: link cũ bị khóa, link mới (khóa v2) đọc được; thu hồi khóa ngay link mới trên cổng nhà',
+        g3RotatedUi && g3Plan2Rotated && g3Plan2Rotated.keyVersion === 2 &&
+        g3RotateDb.rootActive === g3Plan2Rotated.accessId && g3RotateDb.rootKeyVersion === 2 &&
+        g3RotateDb.oldStatus === 'revoked' && g3RotateDb.newStatus === 'active' &&
+        g3OldLinkLocked && g3NewLinkReadable && g3RevokedUi &&
+        g3RevokeDb.revoked && g3RevokeDb.accessStatus === 'revoked' && g3RevokedLinkLocked,
+        `rotated=${g3RotatedUi}/${g3RotateDb.rootActive === g3Plan2Rotated.accessId}/${g3RotateDb.rootKeyVersion}, ` +
+        `old=${g3RotateDb.oldStatus}/${g3OldLinkLocked}, new=${g3RotateDb.newStatus}/${g3NewLinkReadable}, ` +
+        `revoke=${g3RevokedUi}/${JSON.stringify(g3RevokeDb)}/${g3RevokedLinkLocked}`);
+
+      // ---------- 8. Cảnh báo bỏ tập 4/8 ngày + đồng bộ EMR + Báo cáo Phần II ----------
+      const g3GapSeed = await g3Clinic.evaluate(async () => {
+        const proto = await import('./js/home_therapy_protocol.js');
+        const storeMod = await import('./js/home_plan_store.js');
+        const store = storeMod.getHomePlanStore();
+        const now = Date.now();
+        const DAY = 24 * 60 * 60 * 1000;
+        const clinicUid = window.__g3Mock.CLINIC_UID;
+        const masterKey = store.ensureClinicKey();
+        const seed = (planId, alias, daysAgo, prevDays = []) => {
+          const secret = proto.generatePatientSecret();
+          const accessId = proto.deriveAccessId(planId, secret);
+          const createdAt = now - 30 * DAY;
+          const expiresAt = now + 90 * DAY;
+          const reviewDate = '2099-12-31';
+          const accessDoc = {
+            planId, keyVersion: 1, status: 'active', clinicUid,
+            clinicName: 'Phòng khám Mắt Cầu Vồng', doctorLabel: 'BS G3',
+            displayAlias: alias, protocolType: 'amblyopia',
+            createdAt, updatedAt: now, expiresAt, reviewDate,
+            schedule: { sessionsPerWeek: 5, targetSessionMinutes: 15, maxDailyMinutes: 30, warnGapDays: 3, alertGapDays: 7 },
+            optical: {
+              distanceNearCm: 40, weakEye: 'R',
+              eyeModeInstruction: 'Bài phân thị: đeo kính Phải Đỏ – Trái Xanh.',
+              anaglyphPreset: { red: '#FF4D4D', cyan: '#4DFFFF' },
+            },
+            safety: { photosensitiveCleared: false, requireParentConfirm: true, requireCalibration: true, postOpNoPatching: false },
+            items: [{ itemId: 'item-1', moduleId: 'M1', order: 1, targetDurationMin: 1, sessionsPerWeek: 5, params: { level: 1 }, note: '' }],
+          };
+          const rec = {
+            planId, patientSecret: secret, patientId: 'G3_' + planId, displayAlias: alias,
+            activeAccessId: accessId, accessIds: [accessId], keyVersion: 1, revoked: false,
+            createdAt, updatedAt: now, expiresAt, clinicUid, accessDoc,
+          };
+          store.upsertPlan(rec);
+          const root = {
+            clinicUid, clinicProof: proto.deriveClinicProof(planId, masterKey),
+            activeAccessId: accessId, keyVersion: 1, revoked: false,
+            expiresAt, createdAt, updatedAt: now,
+          };
+          window.__g3Mock.seed('HomePlans/' + planId, root);
+          window.__g3Mock.seed('HomePlans/' + planId + '/access/' + accessId, accessDoc);
+          const allDays = [daysAgo, ...prevDays];
+          let mainLogId = '';
+          allDays.forEach((d, idx) => {
+            const ts = now - d * DAY;
+            const logId = 'home-M1-' + ts + '-gap' + d + (idx ? 'p' : '');
+            const log = {
+              logId, planId, moduleId: 'M1', gameName: 'M1: Hứng hạt (Anti-suppression)',
+              durationSeconds: 60, level: 1, passed: true, interrupted: false,
+              metrics: { level: 1, passed: true }, calibration: {},
+              symptom: { level: 'none', flags: [] },
+              clientTimestampMs: ts, timestamp: ts, createdAt: ts,
+            };
+            window.__g3Mock.seed('HomePlans/' + planId + '/access/' + accessId + '/logs/' + logId, log);
+            if (!idx) mainLogId = logId;
+          });
+          return { planId, accessId, logId: mainLogId };
+        };
+        return {
+          // GAP4 có thêm 3 buổi tuần trước (8–10 ngày) để tuân thủ tuần trước ≥ 50%
+          // → chỉ còn cảnh báo Vàng do giãn cách 4 ngày (không rơi vào Bỏ tập 2 tuần < 50%).
+          p4: seed('GAP4AAAAAA', 'Bé G3 Trễ 4 ngày', 4, [8, 9, 10]),
+          p8: seed('GAP8BBBBBB', 'Bé G3 Bỏ 8 ngày', 8),
+        };
+      });
+      await g3Clinic.evaluate(async () => {
+        const mod = await import('./js/home_clinic_dashboard.js');
+        mod.resetHomeClinicDashboardCache();
+        const tab = document.querySelector('[data-home-tab="monitor"]');
+        if (tab) tab.click();
+      });
+      const g3GapRows = await waitForUi(g3Clinic, 'G3 bảng theo dõi: gap 4 ngày Vàng, gap 8 ngày Đỏ',
+        (ids) => {
+          const r4 = document.querySelector(`[data-test="home-monitor-row"][data-plan-id="${ids.p4}"]`);
+          const r8 = document.querySelector(`[data-test="home-monitor-row"][data-plan-id="${ids.p8}"]`);
+          return !!r4 && r4.getAttribute('data-alert-level') === 'MISSED_WARN' &&
+            /Có nguy cơ bỏ tập/.test(r4.innerText || '') &&
+            !!r8 && r8.getAttribute('data-alert-level') === 'DROPOUT_ALERT' &&
+            /Bỏ tập/.test(r8.innerText || '');
+        }, { p4: g3GapSeed.p4.planId, p8: g3GapSeed.p8.planId }, 10000);
+      const g3GapDump = await g3Clinic.evaluate(() => Array.from(document.querySelectorAll('[data-test="home-monitor-row"]'))
+        .map((r) => ({ planId: r.getAttribute('data-plan-id'), level: r.getAttribute('data-alert-level'), text: (r.innerText || '').replace(/\s+/g, ' ').slice(0, 140) })));
+
+      await g3Clinic.evaluate(() => {
+        localStorage.setItem('currentPatientId', 'G3_PATIENT_001');
+        localStorage.setItem('currentPatientName', 'Bé G3');
+        localStorage.setItem('currentPatientYob', '2019');
+        window.__currentExam = {
+          patientId: 'G3_PATIENT_001', patientName: 'Bé G3', patientYOB: '2019', patientAge: 7,
+          startTime: Date.now(), results: [], therapy_records: [],
+        };
+      });
+      const g3SyncBtnSel = `[data-test="home-monitor-sync-emr"][data-plan-id="${g3Plan1.planId}"]`;
+      await g3Clinic.click(g3SyncBtnSel);
+      const g3EmrFirst = await waitForUi(g3Clinic, 'G3 đồng bộ log plan1 vào EMR lần 1',
+        () => {
+          try {
+            const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+            const s = sessions.find((x) => x && x.patientId === 'G3_PATIENT_001');
+            const recs = s && Array.isArray(s.therapy_records) ? s.therapy_records : [];
+            return recs.length === 2 && recs.every((r) => r && r.source === 'home') &&
+              new Set(recs.map((r) => r.id)).size === 2;
+          } catch (e) { return false; }
+        }, null, 10000);
+      await g3Clinic.waitForTimeout(400);
+      await g3Clinic.click(g3SyncBtnSel);
+      await g3Clinic.waitForTimeout(800);
+      const g3EmrState = await g3Clinic.evaluate(() => {
+        let sessions = [];
+        try { sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]'); } catch (e) { /* ignore */ }
+        const s = sessions.find((x) => x && x.patientId === 'G3_PATIENT_001') || null;
+        const recs = s && Array.isArray(s.therapy_records) ? s.therapy_records : [];
+        const html = typeof window.generateTherapyReportHTML === 'function'
+          ? window.generateTherapyReportHTML('G3_PATIENT_001') : '';
+        return {
+          count: recs.length,
+          uniqueIds: new Set(recs.map((r) => r.id)).size,
+          ids: recs.map((r) => r.id),
+          allHome: recs.every((r) => r.source === 'home' && r.metrics && r.metrics.customData && r.metrics.customData.source === 'home'),
+          symptoms: recs.map((r) => r.metrics && r.metrics.customData ? r.metrics.customData.symptomLevel : ''),
+          reportBadges: (html.match(/data-test="therapy-home-badge"/g) || []).length,
+          reportSummary: (html.match(/data-test="therapy-report-home-summary"/g) || []).length,
+          reportHasStopWarn: /dấu hiệu cần dừng trong 14 ngày/.test(html),
+          reportRows: (html.match(/<tr>/g) || []).length,
+        };
+      });
+      check('G3 cảnh báo bỏ tập gapDays 4 → Vàng (MISSED_WARN), gapDays 8 → Đỏ (DROPOUT_ALERT); đồng bộ EMR idempotent + Báo cáo Phần II nhãn [Tại nhà] không trùng',
+        g3GapRows && g3EmrFirst &&
+        g3EmrState.count === 2 && g3EmrState.uniqueIds === 2 && g3EmrState.allHome &&
+        g3EmrState.symptoms.includes('stop') &&
+        g3EmrState.reportBadges === 2 && g3EmrState.reportSummary === 1 &&
+        g3EmrState.reportHasStopWarn && g3EmrState.reportRows >= 2,
+        `gapRows=${g3GapRows}, dump=${JSON.stringify(g3GapDump)}, emrFirst=${g3EmrFirst}, state=${JSON.stringify(g3EmrState)}`);
+
+      const g3SeriousClinic = g3ClinicErrors.filter((e) =>
+        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied/i.test(e));
+      const g3SeriousHome = g3HomeErrors.filter((e) =>
+        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|network-request-failed|ERR_FAILED|Failed to fetch|network|permission-denied/i.test(e));
+      check('G3 không có lỗi console nghiêm trọng trên trang phòng khám và cổng nhà',
+        g3SeriousClinic.length === 0 && g3SeriousHome.length === 0,
+        g3SeriousClinic.length || g3SeriousHome.length
+          ? [...g3SeriousClinic.slice(0, 2), ...g3SeriousHome.slice(0, 2)].join(' | ')
+          : 'sạch');
+    } finally {
+      await g3Ctx.close();
+    }
 
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
     // auth/network do chặn là dự kiến, không phải lỗi ứng dụng.

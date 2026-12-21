@@ -15,7 +15,7 @@ const fs = require('fs');
 
 const ROOT = path.resolve(__dirname, '..');
 const ARTIFACTS = path.join(__dirname, 'artifacts');
-const report = { startedAt: new Date().toISOString(), diagnostics: [], therapy: [], assets: [], responsive: [], console: [] };
+const report = { startedAt: new Date().toISOString(), diagnostics: [], therapy: [], assets: [], responsive: [], home: null, console: [] };
 let server = null;
 
 function freePort() {
@@ -77,8 +77,10 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
     const cssDir = path.join(ROOT, 'css');
     const counts = {};
     const lines = {};
+    const scannedFiles = [];
     for (const f of fs.readdirSync(cssDir).filter(f => f.endsWith('.css')).sort()) {
       const label = `css/${f}`;
+      scannedFiles.push(label);
       // Bỏ comment nhưng giữ nguyên số dòng để báo đúng vị trí.
       const code = fs.readFileSync(path.join(cssDir, f), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ''));
@@ -109,11 +111,13 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
         removed += Math.max(0, allowed - ((counts[file] && counts[file][value]) || 0));
       }
     }
-    return { baselineTotal, currentTotal, added, removed, pass: added.length === 0 };
+    const homeTherapyScanned = scannedFiles.includes('css/home_therapy.css');
+    return { baselineTotal, currentTotal, added, removed, scannedFiles, homeTherapyScanned, pass: added.length === 0 };
   })();
   console.log('\n== Z-INDEX CỨNG (css/*.css) ==');
-  console.log(`${zindexCheck.pass ? 'PASS' : 'FAIL'}  baseline ${zindexCheck.baselineTotal} / hiện tại ${zindexCheck.currentTotal}` +
-    `${zindexCheck.removed ? ` (giảm ${zindexCheck.removed})` : ''}`);
+  console.log(`${zindexCheck.pass && zindexCheck.homeTherapyScanned ? 'PASS' : 'FAIL'}  baseline ${zindexCheck.baselineTotal} / hiện tại ${zindexCheck.currentTotal}` +
+    `${zindexCheck.removed ? ` (giảm ${zindexCheck.removed})` : ''}` +
+    `${zindexCheck.homeTherapyScanned ? ' · đã quét css/home_therapy.css' : ' · THIẾU css/home_therapy.css'}`);
   for (const a of zindexCheck.added) {
     console.log(`  NEW  ${a.file}:${a.lines.join(',')}  z-index: ${a.value}  (${a.count} lần, baseline ${a.baseline})`);
   }
@@ -376,6 +380,64 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
       console.log(`${ok ? 'PASS' : 'FAIL'}  viewport ${vp.width}x${vp.height} overflowX=${m.overflowX}`);
     }
 
+    // ---------- CỔNG TẬP TẠI NHÀ (/home.html) — G3 ----------
+    // Kiểm tra: không lỗi console nghiêm trọng, không tải CDN/asset ngoài origin,
+    // và z-index cứng đã quét css/home_therapy.css (không có giá trị cứng mới).
+    const homeAudit = { url: 'home.html', externalRequests: [], seriousErrors: [], noLinkRendered: false, pass: false };
+    {
+      const homePage = await context.newPage();
+      const homeOrigin = new URL(baseUrl).origin;
+      const homeConsole = [];
+      homePage.on('request', (req) => {
+        try {
+          const u = new URL(req.url());
+          if (/^https?:$/.test(u.protocol) && u.origin !== homeOrigin) {
+            homeAudit.externalRequests.push(req.url().slice(0, 180));
+          }
+        } catch (_) { /* ignore */ }
+      });
+      homePage.on('console', (m) => { if (m.type() === 'error') homeConsole.push(m.text().slice(0, 300)); });
+      homePage.on('pageerror', (e) => homeConsole.push('PAGEERROR: ' + String(e && e.message || e).slice(0, 300)));
+      homePage.on('requestfailed', (r) => {
+        const u = r.url();
+        if (!/firestore|identitytoolkit|securetoken|googleapis|gstatic|recaptcha|favicon/.test(u)) {
+          homeConsole.push(`REQFAIL ${u.slice(0, 120)} ${r.failure() && r.failure().errorText}`);
+        }
+      });
+      await homePage.goto(new URL('/home.html', baseUrl).toString(), { waitUntil: 'domcontentloaded', timeout: 30000 });
+      try {
+        await homePage.waitForSelector('[data-test="home-no-link"], [data-test="home-locked"], [data-test="home-error"]', { timeout: 12000 });
+      } catch (_) { /* assert bên dưới báo đúng trạng thái */ }
+      await homePage.waitForTimeout(400);
+      const homeState = await homePage.evaluate(() => {
+        const noLink = document.querySelector('[data-test="home-no-link"]');
+        const externalTags = Array.from(document.querySelectorAll('script[src], link[href]'))
+          .map((el) => el.getAttribute('src') || el.getAttribute('href') || '')
+          .filter((u) => /^https?:\/\//i.test(u));
+        return {
+          noLinkRendered: !!noLink,
+          title: document.title,
+          externalTags,
+          bodyLen: (document.body.innerText || '').trim().length,
+        };
+      });
+      homeAudit.noLinkRendered = homeState.noLinkRendered;
+      homeAudit.externalTags = homeState.externalTags;
+      homeAudit.bodyLen = homeState.bodyLen;
+      homeAudit.seriousErrors = homeConsole.filter((e) =>
+        !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|ERR_FAILED|Failed to fetch|network/i.test(e));
+      homeAudit.pass = homeAudit.noLinkRendered && homeAudit.bodyLen > 40 &&
+        homeAudit.externalRequests.length === 0 && homeState.externalTags.length === 0 &&
+        homeAudit.seriousErrors.length === 0;
+      console.log('\n== CỔNG TẬP TẠI NHÀ (/home.html) ==');
+      console.log(`${homeAudit.pass ? 'PASS' : 'FAIL'}  no-link=${homeAudit.noLinkRendered} ` +
+        `external=${homeAudit.externalRequests.length + homeState.externalTags.length} ` +
+        `console=${homeAudit.seriousErrors.length}`);
+      if (homeAudit.seriousErrors.length) console.log(homeAudit.seriousErrors.slice(0, 5).join('\n'));
+      await homePage.close();
+    }
+    report.home = homeAudit;
+
     // ---------- CONSOLE ----------
     const serious = consoleErrors.filter(e =>
       !/enableIndexedDbPersistence|App Check|recaptcha|favicon|Deprecation|Firebase|Firestore|auth\/|ERR_FAILED|Failed to fetch|network/i.test(e));
@@ -388,13 +450,15 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
       therapy: { total: report.therapy.length, pass: report.therapy.filter(d => d.pass).length },
       assets: { total: report.assets.length, pass: report.assets.filter(a => a.ok).length },
       responsive: { total: report.responsive.length, pass: report.responsive.filter(a => a.ok).length },
+      home: { pass: homeAudit.pass },
       regressions: report.regressions ? { total: report.regressions.length, pass: report.regressions.filter(r => r.pass).length } : { total: 0, pass: 0 },
       zindex: {
         baseline: zindexCheck.baselineTotal,
         current: zindexCheck.currentTotal,
         added: zindexCheck.added.length,
         removed: zindexCheck.removed,
-        pass: zindexCheck.pass,
+        homeTherapyScanned: zindexCheck.homeTherapyScanned,
+        pass: zindexCheck.pass && zindexCheck.homeTherapyScanned,
       },
       seriousConsoleErrors: serious.length,
     };
@@ -407,7 +471,8 @@ const errSlice = (all, from) => all.slice(from).map(e => e.slice(0, 180));
     if (report.summary.diagnostics.pass < report.summary.diagnostics.total ||
         report.summary.therapy.pass < report.summary.therapy.total ||
         report.summary.assets.pass < report.summary.assets.total ||
-        !zindexCheck.pass ||
+        !homeAudit.pass ||
+        !zindexCheck.pass || !zindexCheck.homeTherapyScanned ||
         (report.summary.regressions && report.summary.regressions.pass < report.summary.regressions.total) ||
         serious.length > 0) process.exitCode = 1;
   } finally {

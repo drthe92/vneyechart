@@ -83,7 +83,8 @@
 
     var protocolItems = [
         ["amblyopia_protocol.html", "Phác đồ Nhược thị"],
-        ["post_op_strabismus_protocol.html", "Phác đồ Hậu phẫu Lác"]
+        ["post_op_strabismus_protocol.html", "Phác đồ Hậu phẫu Lác"],
+        ["home_therapy_guide.html", "Tập tại nhà có giám sát (G3)"]
     ];
 
     var therapyItems = [

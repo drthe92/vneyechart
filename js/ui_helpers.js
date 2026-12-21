@@ -198,7 +198,7 @@ export function applyDialogStacking(overlay, doc, win) {
   if (!Number.isFinite(topZ) || topZ <= 0) return overlay;
 
   const nodes = typeof d.querySelectorAll === 'function'
-    ? Array.from(d.querySelectorAll('.exam-modal, .vt-dialog-overlay, .cc-modal-overlay'))
+    ? Array.from(d.querySelectorAll('.exam-modal, .home-modal, .vt-dialog-overlay, .cc-modal-overlay'))
     : [];
   const openZ = [];
   for (const el of nodes) {

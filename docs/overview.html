@@ -42,6 +42,17 @@
                 </ul>
             </section>
 
+            <section class="doc-section" id="home-therapy">
+                <h2>2b. Tập tại nhà có giám sát (G3) &amp; lưu EMR</h2>
+                <p>Luồng <a href="home_therapy_guide.html"><strong>Tập tại nhà có giám sát</strong></a> tách hoàn toàn khỏi cổng khám phòng khám: bác sĩ kê đơn các bài <code>M1</code>–<code>M13</code> trong modal <em>Tập tại nhà</em>, sinh link riêng <code>/home.html#p=&lt;planId&gt;&amp;k=&lt;patientSecret&gt;</code> (bí mật chỉ nằm sau dấu <code>#</code>, dữ liệu <code>HomePlans</code> không chứa PHI). Phụ huynh mở <a href="../home.html">cổng bệnh nhi</a>, bắt buộc hoàn tất hiệu chuẩn thẻ 85,6 mm – khoảng cách ngồi – kính Đỏ–Xanh trước khi thấy danh mục bài trong đơn.</p>
+                <ul>
+                    <li><strong>Offline-first &amp; an toàn:</strong> log lưu hàng đợi riêng trên thiết bị (<code>Chờ đồng bộ: N</code>), tự xả khi có mạng, <code>logId</code> tất định chống trùng; trần thời lượng mỗi ngày, nhắc nghỉ 20-20-20 và check-in triệu chứng sau phiên (triệu chứng nặng khóa tập phần còn lại trong ngày).</li>
+                    <li><strong>Bác sĩ theo dõi:</strong> tab Theo dõi tập tại nhà tính tuân thủ 7 ngày, số ngày giãn cách và 5 mức cảnh báo (Khẩn an toàn / Bỏ tập / Trễ / Tái khám / Đạt tiến độ); hỗ trợ thu hồi link, xoay khóa và sao lưu khóa phòng khám.</li>
+                    <li><strong>Lưu EMR &amp; báo cáo:</strong> log tại nhà được đồng bộ idempotent vào <code>emr_patient_sessions</code>/<code>Patients/{id}/Sessions</code> (giữ nguyên schema Outbox hiện có); Báo cáo Phần II gắn nhãn <code>[Tại nhà]</code> và dòng tóm tắt tuân thủ, Dashboard có bộ lọc nguồn <em>Tất cả | Phòng khám | Tại nhà</em> cùng dải KPI tuân thủ.</li>
+                </ul>
+                <p>Chi tiết thao tác cho bác sĩ và phụ huynh: <a href="home_therapy_guide.html">Hướng dẫn Tập tại nhà có giám sát (G3)</a>.</p>
+            </section>
+
             <section class="doc-section">
                 <h2>3. Quản lý Hồ sơ & Thống kê Lâm sàng</h2>
                 <p>Phần mềm tích hợp hệ thống Dashboard theo dõi tiến trình (EMR). Để đảm bảo biểu đồ điều trị được vẽ chính xác theo thời gian, người bệnh cần tuân thủ quy tắc định danh:</p>

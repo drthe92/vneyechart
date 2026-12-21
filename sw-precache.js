@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-b4d052dc';
+self.APP_CACHE = 'vision-emr-app-cd3ac5fe';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -41,6 +41,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/etdrs_va.html',
   '/docs/far_va_unified.html',
   '/docs/hiding_heidi.html',
+  '/docs/home_therapy_guide.html',
   '/docs/hrr_color_vision.html',
   '/docs/index.html',
   '/docs/ishihara_clinical_guide.html',
