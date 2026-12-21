@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-cd3ac5fe';
+self.APP_CACHE = 'vision-emr-app-a0768420';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -18,6 +18,7 @@ self.PRECACHE_APP_SHELL = [
   '/css/remote.css',
   '/css/style.css',
   '/css/style_new.css',
+  '/css/tenant.css',
   '/css/ui_kit.css',
   '/docs/accommodation_test.html',
   '/docs/amblyopia_protocol.html',
@@ -123,6 +124,9 @@ self.PRECACHE_APP_SHELL = [
   '/js/settings.js',
   '/js/settings_store.js',
   '/js/sidebar_nav.js',
+  '/js/tenant_auth.js',
+  '/js/tenant_auth_ui.js',
+  '/js/tenant_storage.js',
   '/js/therapy_report.js',
   '/js/ui_helpers.js',
   '/manifest.json',

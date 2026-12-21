@@ -19,12 +19,12 @@ if (!firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
 }
 
-// Đăng nhập ẩn danh ngầm: ứng dụng tự xin định danh ẩn danh từ máy chủ
-// Firebase để mọi phiên đọc/ghi Firestore (EMR, level luyện tập...) hoạt
-// động với quyền mặc định an toàn, không cần bệnh nhân thao tác trước.
-firebase.auth().signInAnonymously().catch((error) => {
-    console.error("Lỗi đăng nhập ẩn danh:", error);
-});
+// [MULTI-TENANT Đợt 1] KHÔNG tự đăng nhập ẩn danh ngay khi tải trang:
+//  - Nếu tài khoản phòng khám đã đăng nhập (Email/Password) thì giữ nguyên.
+//  - Khách chưa đăng nhập: chỉ xin anonymous auth theo nhu cầu khi dùng
+//    Remote/Home qua window.__ensureFirebaseAuth() (lazy, không gọi ở đây).
+// Nhờ vậy không đè phiên phòng khám và không cấp anonymous UID mặc định
+// cho các luồng EMR (Outbox dùng __ensureClinicAuth riêng).
 
 // [APP CHECK — TẠM KHÓA LẠI 2026-10-04] Lần mở trước (key đúng console
 // '...411c...') vẫn bị Google trả 400 Bad Request trên /recaptcha/enterprise/clr
@@ -127,5 +127,52 @@ window.__ensureFirebaseAuth = function __ensureFirebaseAuth(timeoutMs) {
                 clearTimeout(timer);
                 reject(err);
             });
+    });
+};
+
+/**
+ * [MULTI-TENANT Đợt 1] Đảm bảo phiên phòng khám hợp lệ trước khi ghi/đọc
+ * EMR cloud hoặc xả Outbox EMR. TUYỆT ĐỐI KHÔNG fallback signInAnonymously():
+ * - Phải có user đã đăng nhập (không anonymous).
+ * - ID token phải có custom claim clinicId khớp ^[a-z0-9][a-z0-9_-]{3,31}$.
+ * - Thiếu/sai claim → reject, khóa EMR cloud (mode unclaimed ở TenantAuth).
+ *
+ * @param {number} [timeoutMs=8000]
+ * @returns {Promise<{uid: string, clinicId: string, betaCohort: string|null, email: string|null}>}
+ */
+window.__ensureClinicAuth = function __ensureClinicAuth(timeoutMs) {
+    const ms = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 8000;
+    if (window.TenantAuth && typeof window.TenantAuth.ensureClinicAuth === 'function') {
+        return window.TenantAuth.ensureClinicAuth(ms);
+    }
+    const auth = firebase.auth();
+    const current = auth.currentUser;
+    const fail = (code, message) => {
+        const err = new Error(message || code);
+        err.code = code;
+        return err;
+    };
+    if (!current || current.isAnonymous) {
+        return Promise.reject(fail('clinic_auth_required', 'Cần đăng nhập phòng khám có claim clinicId.'));
+    }
+    let timer = null;
+    const work = Promise.resolve(current.getIdTokenResult(true)).then((tokenResult) => {
+        const claims = (tokenResult && tokenResult.claims) || {};
+        const cid = claims.clinicId;
+        if (typeof cid !== 'string' || !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(cid)) {
+            throw fail('missing_clinic_claim', 'Tài khoản chưa được cấp clinicId hợp lệ.');
+        }
+        return {
+            uid: current.uid,
+            clinicId: cid,
+            betaCohort: typeof claims.betaCohort === 'string' ? claims.betaCohort : null,
+            email: current.email || null,
+        };
+    });
+    const timeout = new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(fail('timeout', 'AUTH_TIMEOUT')), ms);
+    });
+    return Promise.race([work, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
     });
 };
