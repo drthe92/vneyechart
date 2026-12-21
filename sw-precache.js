@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-54cf04f1';
+self.APP_CACHE = 'vision-emr-app-e0dbd77a';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -13,6 +13,7 @@ self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
   '/css/credit_card_calibration.css',
   '/css/exam_session.css',
+  '/css/home_therapy.css',
   '/css/oculomotor_dem.css',
   '/css/remote.css',
   '/css/style.css',
@@ -92,7 +93,10 @@ self.PRECACHE_APP_SHELL = [
   '/js/exam_session_manager.js',
   '/js/firebase_config.js',
   '/js/home_adherence.js',
+  '/js/home_firestore_client.js',
   '/js/home_plan_store.js',
+  '/js/home_prescribe_ui.js',
+  '/js/home_prescription_catalog.js',
   '/js/home_therapy_protocol.js',
   '/js/main.js',
   '/js/network_monitor.js',

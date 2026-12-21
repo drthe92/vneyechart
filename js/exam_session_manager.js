@@ -331,6 +331,9 @@
         // Neo vào #sidebar-title để giữ đúng thứ tự: khám → cài đặt → lịch sử → biểu đồ.
         navbarHeader.insertBefore(examContainer, navbarHeader.querySelector('#sidebar-title'));
 
+        // G3 Đợt 1: nút Tập tại nhà (trước #sidebar-title, tham gia điều hướng 2D).
+        createHomeTherapyButton();
+
         // Create Start Exam Modal
         createStartExamModal();
 
@@ -400,6 +403,59 @@
         }
     }
 
+
+    // G3 Đợt 1: nút "Tập tại nhà" trên header phòng khám + hook mở modal kê đơn.
+    function createHomeTherapyButton() {
+        const navbarHeader = document.getElementById('sidebar-header');
+        if (!navbarHeader || document.getElementById('home-therapy-btn')) return;
+        const btn = document.createElement('button');
+        btn.id = 'home-therapy-btn';
+        btn.type = 'button';
+        btn.className = 'nav-btn vt-btn';
+        btn.setAttribute('aria-label', 'Tập tại nhà');
+        btn.setAttribute('title', 'Tập tại nhà có giám sát (kê đơn / theo dõi)');
+        btn.dataset.nav = 'home-therapy';
+        btn.dataset.test = 'home-therapy-btn';
+        btn.innerHTML = `
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M3 10.5L12 3l9 7.5"></path>
+                <path d="M5 9.5V21h14V9.5"></path>
+                <path d="M9.5 21v-6h5v6"></path>
+            </svg>
+            <span class="home-badge" id="home-therapy-badge" hidden aria-live="polite"></span>`;
+        btn.addEventListener('click', openHomeTherapyPrescribe);
+        const titleEl = navbarHeader.querySelector('#sidebar-title');
+        navbarHeader.insertBefore(btn, titleEl);
+    }
+
+    function openHomeTherapyPrescribe() {
+        const patientId = localStorage.getItem('currentPatientId') || '';
+        const launch = (api) => {
+            const fn = api && (api.openHomePrescribeModal || api.open);
+            if (typeof fn === 'function') {
+                fn({ patientId });
+            } else {
+                console.warn('[Home] Không tìm thấy API modal kê đơn Tập tại nhà.');
+            }
+        };
+        if (window.HomePrescribeUI) {
+            launch(window.HomePrescribeUI);
+            return;
+        }
+        // Nạp động để không ảnh hưởng boot phòng khám.
+        try {
+            const url = new URL('js/home_prescribe_ui.js', document.baseURI).href;
+            import(url)
+                .then((mod) => launch(mod))
+                .catch((err) => {
+                    console.error('[Home] Không tải được home_prescribe_ui.js:', err);
+                    showToast('Không tải được giao diện Tập tại nhà.');
+                });
+        } catch (err) {
+            console.error('[Home] Lỗi nạp động home_prescribe_ui.js:', err);
+        }
+    }
+    window.openHomeTherapyPrescribe = openHomeTherapyPrescribe;
 
     // Create Start Exam Modal
     function createStartExamModal() {
