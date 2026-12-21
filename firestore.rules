@@ -272,6 +272,189 @@ service cloud.firestore {
       }
     }
 
+    // ---- G3: Tập tại nhà có giám sát (HomePlans) ----
+    // Collection độc lập, KHÔNG chứa PHI (SPEC G3 §3.1).
+    //  - HomePlans/{planId}: quản trị — chỉ phòng khám đọc/ghi.
+    //  - access/{accessId}: đơn tập — bệnh nhân get khi còn active/hạn, chỉ phòng khám ghi.
+    //  - logs/{logId}: append-only — bệnh nhân ghi khi còn hạn & chưa thu hồi.
+    match /HomePlans/{planId} {
+      function phiKeys() {
+        return [
+          'patientId', 'patientName', 'patientYob', 'phone', 'yob', 'dob', 'birthYear',
+          'address', 'email', 'cccd', 'cmnd', 'bhyt', 'mrn', 'hoten', 'sdt',
+          'dienthoai', 'ngaysinh', 'diachi'
+        ];
+      }
+
+      function phiFree(data) {
+        return !data.keys().hasAny(phiKeys())
+          && (!('schedule' in data) || !(data.schedule is map)
+            || !data.schedule.keys().hasAny(phiKeys()))
+          && (!('optical' in data) || !(data.optical is map)
+            || !data.optical.keys().hasAny(phiKeys()))
+          && (!('safety' in data) || !(data.safety is map)
+            || !data.safety.keys().hasAny(phiKeys()))
+          && (!('metrics' in data) || !(data.metrics is map)
+            || !data.metrics.keys().hasAny(phiKeys()))
+          && (!('symptom' in data) || !(data.symptom is map)
+            || !data.symptom.keys().hasAny(phiKeys()))
+          && (!('calibration' in data) || !(data.calibration is map)
+            || !data.calibration.keys().hasAny(phiKeys()));
+      }
+
+      function validRoot(data) {
+        return data.clinicUid == request.auth.uid
+          && data.clinicProof is string
+          && data.clinicProof.size() == 32
+          && data.clinicProof.matches('^[0-9a-f]{32}$')
+          && data.activeAccessId is string
+          && data.activeAccessId.size() == 32
+          && data.activeAccessId.matches('^[0-9a-f]{32}$')
+          && data.keyVersion is int
+          && data.keyVersion >= 1
+          && data.revoked is bool
+          && data.expiresAt is timestamp
+          && data.expiresAt <= request.time + duration.value(180, 'd')
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && phiFree(data);
+      }
+
+      function validAccessBody(data) {
+        return data.planId == planId
+          && data.clinicUid == request.auth.uid
+          && data.keyVersion is int
+          && data.keyVersion >= 1
+          && data.status in ['active', 'revoked']
+          && data.clinicName is string
+          && data.clinicName.size() <= 120
+          && data.displayAlias is string
+          && data.displayAlias.size() <= 80
+          && data.protocolType is string
+          && data.protocolType.size() > 0
+          && data.protocolType.size() <= 60
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.expiresAt is timestamp
+          && data.expiresAt <= request.time + duration.value(180, 'd')
+          && data.schedule is map
+          && data.schedule.sessionsPerWeek is int
+          && data.schedule.sessionsPerWeek >= 1
+          && data.schedule.sessionsPerWeek <= 7
+          && data.schedule.maxDailyMinutes is number
+          && data.schedule.maxDailyMinutes >= 5
+          && data.schedule.maxDailyMinutes <= 45
+          && data.schedule.targetSessionMinutes is number
+          && data.schedule.targetSessionMinutes > 0
+          && data.schedule.targetSessionMinutes <= 45
+          && data.items is list
+          && data.items.size() >= 1
+          && data.items.size() <= 13
+          && data.optical is map
+          && data.safety is map
+          && phiFree(data);
+      }
+
+      function validLog(data, expectedLogId) {
+        return data.logId == expectedLogId
+          && data.planId == planId
+          && data.moduleId is string
+          && data.moduleId.matches('^M([1-9]|1[0-3])$')
+          && data.gameName is string
+          && data.gameName.size() > 0
+          && data.gameName.size() <= 200
+          && data.durationSeconds is number
+          && data.durationSeconds >= 0
+          && data.durationSeconds <= 14400
+          && data.passed is bool
+          && data.interrupted is bool
+          && data.metrics is map
+          && data.symptom is map
+          && data.symptom.level in ['none', 'mild', 'stop']
+          && data.clientTimestampMs is number
+          && data.clientTimestampMs > 0
+          && data.timestamp is timestamp
+          && phiFree(data);
+      }
+
+      allow list: if false;
+
+      allow get: if request.auth != null
+        && resource.data.clinicUid == request.auth.uid;
+
+      allow create: if request.auth != null
+        && validRoot(request.resource.data)
+        && request.resource.data.expiresAt > request.time;
+
+      allow update: if request.auth != null
+        && (
+          resource.data.clinicUid == request.auth.uid
+          || (
+            request.resource.data.clinicProof is string
+            && request.resource.data.clinicProof == resource.data.clinicProof
+            && request.resource.data.clinicUid == request.auth.uid
+          )
+        )
+        && validRoot(request.resource.data);
+
+      allow delete: if false;
+
+      match /access/{accessId} {
+        function clinicOwnsRoot() {
+          return request.auth != null
+            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid;
+        }
+
+        function patientCanReadAccess() {
+          return request.auth != null
+            && resource.data.status == 'active'
+            && request.time < resource.data.expiresAt
+            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.revoked == false
+            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.activeAccessId == accessId
+            && request.time < get(/databases/$(database)/documents/HomePlans/$(planId)).data.expiresAt;
+        }
+
+        allow list: if false;
+
+        allow get: if clinicOwnsRoot() || patientCanReadAccess();
+
+        allow create: if request.auth != null
+          && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid
+          && validAccessBody(request.resource.data)
+          && request.resource.data.expiresAt > request.time;
+
+        allow update: if request.auth != null
+          && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid
+          && validAccessBody(request.resource.data);
+
+        allow delete: if false;
+
+        match /logs/{logId} {
+          function clinicOwnsRoot() {
+            return request.auth != null
+              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid;
+          }
+
+          function activeScope() {
+            return request.auth != null
+              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.revoked == false
+              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.activeAccessId == accessId
+              && request.time < get(/databases/$(database)/documents/HomePlans/$(planId)).data.expiresAt
+              && get(/databases/$(database)/documents/HomePlans/$(planId)/access/$(accessId)).data.status == 'active'
+              && request.time < get(/databases/$(database)/documents/HomePlans/$(planId)/access/$(accessId)).data.expiresAt;
+          }
+
+          allow list, get: if clinicOwnsRoot() || activeScope();
+
+          // Append-only: bệnh nhân chỉ tạo log khi đơn còn active & chưa thu hồi/hết hạn.
+          allow create: if (clinicOwnsRoot() || activeScope())
+            && validLog(request.resource.data, logId);
+
+          allow update, delete: if false;
+        }
+      }
+    }
+
     // ---- Tất cả collection khác: cấm tuyệt đối ----
     match /{document=**} {
       allow read, write: if false;
