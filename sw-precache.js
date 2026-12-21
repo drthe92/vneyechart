@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-5dc2b35d';
+self.APP_CACHE = 'vision-emr-app-b4d052dc';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -95,6 +95,8 @@ self.PRECACHE_APP_SHELL = [
   '/js/firebase_config.js',
   '/js/home_adherence.js',
   '/js/home_calibration_wizard.js',
+  '/js/home_clinic_dashboard.js',
+  '/js/home_emr_bridge.js',
   '/js/home_firestore_client.js',
   '/js/home_game_runner.js',
   '/js/home_plan_store.js',

@@ -544,6 +544,9 @@
 
                     // Combo Banner: kích hoạt sau khi khôi phục session thành công
                     updateComboBanner();
+
+                    // G3 Đợt 3: đồng bộ log Tập tại nhà vào EMR ở nền (không chặn khôi phục).
+                    triggerHomeEmrSync(exam.patientId || localStorage.getItem('currentPatientId'));
                 }
             }
 
@@ -569,6 +572,36 @@
             console.error('[ExamSessionManager] Failed to restore session:', e);
             localStorage.removeItem(SESSION_STORAGE_KEY);
         }
+    }
+
+    // ================================================================
+    //  G3 Đợt 3 — Đồng bộ log Tập tại nhà vào EMR ở nền khi mở phiên khám
+    //  (không chặn mở phiên; im lặng nếu chưa có đơn/đang offline).
+    // ================================================================
+    function triggerHomeEmrSync(patientId) {
+        try {
+            if (!patientId || !isWanOnline()) return;
+            if (window.__homeEmrSyncInFlight && window.__homeEmrSyncInFlight[patientId]) return;
+            window.__homeEmrSyncInFlight = window.__homeEmrSyncInFlight || {};
+            window.__homeEmrSyncInFlight[patientId] = true;
+            const url = new URL('js/home_emr_bridge.js', document.baseURI).href;
+            Promise.resolve()
+                .then(() => import(url))
+                .then((mod) => {
+                    if (mod && typeof mod.syncIfLinked === 'function') {
+                        return mod.syncIfLinked(patientId);
+                    }
+                    return null;
+                })
+                .catch((err) => {
+                    console.warn('[HomeEMR] Không đồng bộ được log tại nhà:', err);
+                })
+                .finally(() => {
+                    if (window.__homeEmrSyncInFlight) {
+                        delete window.__homeEmrSyncInFlight[patientId];
+                    }
+                });
+        } catch (e) { /* không bao giờ chặn mở phiên khám */ }
     }
 
     // Start exam
@@ -639,6 +672,9 @@
 
         // Enter fullscreen
         enterFullscreen();
+
+        // G3 Đợt 3: tự động kéo log Tập tại nhà vào EMR (chạy nền, không chặn).
+        triggerHomeEmrSync(canonicalPatientId);
     }
 
     // Update exam UI

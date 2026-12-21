@@ -9,6 +9,72 @@
  * trạng thái/closure của main.js. exam_session_manager.js (script cổ điển) gọi
  * qua window.generateTherapyReportHTML nên module tự gắn lại global ở cuối file.
  */
+import {
+    computeAdherenceStats,
+    classifyAlert,
+    ALERT_LABELS,
+    DEFAULT_SCHEDULE,
+} from './home_adherence.js';
+
+function _isHomeTherapyRecord(record) {
+    if (!record || typeof record !== 'object') return false;
+    if (record.source === 'home') return true;
+    const cd = record.metrics && record.metrics.customData;
+    return !!(cd && cd.source === 'home');
+}
+
+function _findClinicHomePlan(patientId) {
+    try {
+        const raw = localStorage.getItem('vt.home.clinic.plans.v1');
+        if (!raw) return null;
+        const plans = JSON.parse(raw);
+        if (!Array.isArray(plans)) return null;
+        return plans.find((p) => p && p.patientId === patientId) || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function _buildHomeAdherenceSummaryHTML(patientId, records) {
+    const homeRecords = (Array.isArray(records) ? records : []).filter(_isHomeTherapyRecord);
+    if (!homeRecords.length) return '';
+    const plan = _findClinicHomePlan(patientId);
+    const accessDoc = (plan && plan.accessDoc) || {};
+    const firstTs = homeRecords.reduce((min, r) => {
+        const ms = (typeof r.timestamp === 'number') ? r.timestamp : new Date(r.timestamp).getTime();
+        return Number.isFinite(ms) && ms > 0 && (min === 0 || ms < min) ? ms : min;
+    }, 0);
+    const doc = {
+        schedule: accessDoc.schedule || { ...DEFAULT_SCHEDULE },
+        createdAt: accessDoc.createdAt || firstTs || Date.now(),
+        reviewDate: accessDoc.reviewDate || '',
+    };
+    const logs = homeRecords.map((r) => {
+        const cd = (r.metrics && r.metrics.customData) || {};
+        const ts = (typeof r.timestamp === 'number') ? r.timestamp : new Date(r.timestamp).getTime();
+        return {
+            logId: r.id || '',
+            clientTimestampMs: Number.isFinite(ts) ? ts : 0,
+            durationSeconds: Number(r.durationSeconds) || 0,
+            interrupted: r.interrupted === true || cd.interrupted === true,
+            symptom: { level: cd.symptomLevel || 'none' },
+        };
+    });
+    const stats = computeAdherenceStats(doc, logs, Date.now());
+    const alert = classifyAlert(stats, doc, Date.now());
+    const warnings = [];
+    if (stats.hasRecentStop) warnings.push('⚠️ Có dấu hiệu cần dừng trong 14 ngày');
+    else if (stats.consecutiveMild >= 2) warnings.push('⚠️ Nhiều phiên mỏi mắt liên tiếp');
+    const warnText = warnings.length ? ` · ${warnings.join(' · ')}` : '';
+    return `<div data-test="therapy-report-home-summary"
+        style="margin-top:10px;padding:10px 12px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;color:#1e3a8a;font-size:13px;line-height:1.5;">
+        🏠 <strong>Tập tại nhà trong kỳ:</strong> ${homeRecords.length} phiên
+        (${stats.validSessionCount} phiên hợp lệ) ·
+        ${stats.activeDays7}/${stats.schedule.sessionsPerWeek} ngày tập trong 7 ngày qua ·
+        Tuân thủ <strong>${stats.adherence7dPct}%</strong> ·
+        Mức: <strong>${ALERT_LABELS[alert.level] || alert.level}</strong>${warnText}
+    </div>`;
+}
 function formatTherapyClinicalResult(input) {
     // Hỗ trợ truyền cả record (có .metrics) hoặc metrics trực tiếp
     const metrics = (input && input.metrics) ? input.metrics : input;
@@ -243,6 +309,9 @@ function generateTherapyReportHTML(patientId, recordsOverride = null) {
         
         // Game name
         const gameName = record.gameName || '-';
+        const homeBadge = _isHomeTherapyRecord(record)
+            ? ' <span data-test="therapy-home-badge" style="display:inline-block;padding:1px 6px;margin-left:4px;border-radius:999px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700;vertical-align:middle;">[Tại nhà]</span>'
+            : '';
         
         // Duration in seconds
         const durationSec = record.durationSeconds != null ? record.durationSeconds : '-';
@@ -342,7 +411,7 @@ function generateTherapyReportHTML(patientId, recordsOverride = null) {
             <tr>
                 <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">${ index + 1 }</td>
                 <td style="border: 1px solid #cbd5e1; padding: 8px;">${ timeStr }</td>
-                <td style="border: 1px solid #cbd5e1; padding: 8px;">${ gameName }</td>
+                <td style="border: 1px solid #cbd5e1; padding: 8px;">${ gameName }${ homeBadge }</td>
                 <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">${ durationSec }</td>
                 <td style="border: 1px solid #cbd5e1; padding: 8px;">${ resultHTML }</td>
             </tr>`;
@@ -362,7 +431,7 @@ function generateTherapyReportHTML(patientId, recordsOverride = null) {
             <tbody>
                 ${ rowsHTML }
             </tbody>
-        </table>`;
+        </table>${ _buildHomeAdherenceSummaryHTML(patientId, records) }`;
 }
 
 export { formatTherapyClinicalResult, generateTherapyReportHTML };

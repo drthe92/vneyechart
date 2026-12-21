@@ -84,7 +84,184 @@ const MODULE_GROUPS = {
 
 const CHART_COLORS = ['#00e676', '#ff7043', '#4da6ff', '#fbbf24', '#c084fc', '#22d3ee'];
 
+// G3 Đợt 3: bộ lọc nguồn dữ liệu (Tất cả / Phòng khám / Tại nhà)
+let dashboardSourceFilter = 'all';
+
+function _isHomeRecord(rec) {
+    if (!rec || typeof rec !== 'object') return false;
+    if (rec.source === 'home') return true;
+    const cd = rec.metrics && rec.metrics.customData;
+    return !!(cd && cd.source === 'home');
+}
+
+function _getSourceFilter() {
+    const sel = document.getElementById('dashboard-source-filter');
+    const v = sel ? sel.value : dashboardSourceFilter;
+    return (v === 'clinic' || v === 'home') ? v : 'all';
+}
+
+function _ensureDashboardControls() {
+    if (typeof document === 'undefined') return;
+    const moduleSelect = document.getElementById('dashboard-module-select');
+    if (moduleSelect && !document.getElementById('dashboard-source-filter')) {
+        const label = document.createElement('label');
+        label.textContent = 'Nguồn: ';
+        const sel = document.createElement('select');
+        sel.id = 'dashboard-source-filter';
+        sel.dataset.test = 'dashboard-source-filter';
+        sel.style.cssText = 'padding:5px;border-radius:4px;';
+        sel.innerHTML = '<option value="all">Tất cả</option>'
+            + '<option value="clinic">Phòng khám</option>'
+            + '<option value="home">Tại nhà</option>';
+        sel.value = dashboardSourceFilter;
+        sel.onchange = () => {
+            dashboardSourceFilter = sel.value || 'all';
+            buildModuleDropdown();
+            window.renderDashboard();
+        };
+        label.appendChild(sel);
+        const wrap = moduleSelect.closest('label') || moduleSelect;
+        if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(label, wrap.nextSibling);
+    }
+    const charts = document.getElementById('dashboard-charts');
+    if (charts && !document.getElementById('dashboard-kpi-strip')) {
+        const strip = document.createElement('div');
+        strip.id = 'dashboard-kpi-strip';
+        strip.dataset.test = 'dashboard-kpi-strip';
+        strip.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0 0 16px;';
+        charts.parentNode.insertBefore(strip, charts);
+    }
+}
+
+function _fmtSymptomLevel(level) {
+    if (level === 'stop') return '⚠️ Cần dừng (nhìn đôi/đau đầu/chóng mặt)';
+    if (level === 'mild') return '😐 Hơi mỏi mắt';
+    if (level === 'none') return '😊 Thoải mái';
+    return '';
+}
+
+function _sourceLabel(source) {
+    return source === 'home' ? '🏠 Tại nhà' : '🏥 Phòng khám';
+}
+
+function _collectLocalHomeRecords(patientId) {
+    const out = [];
+    const seen = new Set();
+    const collectFrom = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach((rec) => {
+            if (!_isHomeRecord(rec)) return;
+            const key = rec.id || ((rec.gameName || '') + '|' + rec.timestamp);
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push(rec);
+        });
+    };
+    try {
+        const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+        if (Array.isArray(sessions)) {
+            sessions.forEach((entry) => {
+                if (entry && entry.patientId === patientId) collectFrom(entry.therapy_records);
+            });
+        }
+    } catch (e) { /* ignore */ }
+    try {
+        const history = JSON.parse(localStorage.getItem('vision_emr_history_v1') || '[]');
+        if (Array.isArray(history)) {
+            history.forEach((entry) => {
+                if (entry && entry.patientId === patientId) collectFrom(entry.therapy_records);
+            });
+        }
+    } catch (e) { /* ignore */ }
+    return out;
+}
+
+function _computeTrainingStreak(activeDayKeys, now) {
+    const set = new Set(Array.isArray(activeDayKeys) ? activeDayKeys : []);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const keyOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const cursor = new Date(now);
+    cursor.setHours(12, 0, 0, 0);
+    if (!set.has(keyOf(cursor))) cursor.setDate(cursor.getDate() - 1);
+    let streak = 0;
+    while (set.has(keyOf(cursor))) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+    }
+    return streak;
+}
+
+let _kpiRenderSeq = 0;
+async function _renderAdherenceKpi() {
+    const strip = document.getElementById('dashboard-kpi-strip');
+    if (!strip) return;
+    const patientId = localStorage.getItem('currentPatientId');
+    if (!patientId) { strip.innerHTML = ''; return; }
+    const seq = ++_kpiRenderSeq;
+    let mod = null;
+    try {
+        const url = new URL('js/home_adherence.js', document.baseURI).href;
+        mod = await import(url);
+    } catch (e) { mod = null; }
+    if (seq !== _kpiRenderSeq) return;
+    if (!mod) { strip.innerHTML = ''; return; }
+
+    const records = _collectLocalHomeRecords(patientId);
+    let plan = null;
+    try {
+        const plans = JSON.parse(localStorage.getItem('vt.home.clinic.plans.v1') || '[]');
+        if (Array.isArray(plans)) plan = plans.find((p) => p && p.patientId === patientId) || null;
+    } catch (e) { /* ignore */ }
+    if (!plan && !records.length) {
+        strip.innerHTML = `<div style="grid-column:1/-1;padding:10px 12px;border-radius:8px;background:rgba(148,163,184,0.12);border:1px solid #334155;color:#cbd5e1;font-size:0.9em;">🏠 Chưa có dữ liệu tập tại nhà cho bệnh nhân này.</div>`;
+        return;
+    }
+    const accessDoc = (plan && plan.accessDoc) || {};
+    const firstTs = records.reduce((min, r) => {
+        const ms = (typeof r.timestamp === 'number') ? r.timestamp : new Date(r.timestamp).getTime();
+        return Number.isFinite(ms) && ms > 0 && (min === 0 || ms < min) ? ms : min;
+    }, 0);
+    const doc = {
+        schedule: accessDoc.schedule || { ...mod.DEFAULT_SCHEDULE },
+        createdAt: accessDoc.createdAt || firstTs || Date.now(),
+        reviewDate: accessDoc.reviewDate || ''
+    };
+    const logs = records.map((r) => {
+        const cd = (r.metrics && r.metrics.customData) || {};
+        const ts = (typeof r.timestamp === 'number') ? r.timestamp : new Date(r.timestamp).getTime();
+        return {
+            logId: r.id || '',
+            clientTimestampMs: Number.isFinite(ts) ? ts : 0,
+            durationSeconds: Number(r.durationSeconds) || 0,
+            interrupted: r.interrupted === true || cd.interrupted === true,
+            symptom: { level: cd.symptomLevel || 'none' }
+        };
+    });
+    const now = Date.now();
+    const stats = mod.computeAdherenceStats(doc, logs, now);
+    const alert = mod.classifyAlert(stats, doc, now);
+    const streak = _computeTrainingStreak(stats.activeDayKeys, now);
+    const symText = stats.hasRecentStop ? 'Cần dừng tập'
+        : (stats.consecutiveMild >= 2 ? 'Mỏi mắt liên tiếp' : 'Không có');
+    const alertTone = stats.hasRecentStop ? '#f87171'
+        : (alert.level === 'ON_TRACK' ? '#34d399'
+        : (alert.level === 'CRITICAL_SAFETY' || alert.level === 'DROPOUT_ALERT') ? '#f87171'
+        : (alert.level === 'MISSED_WARN' ? '#fbbf24' : '#60a5fa'));
+    const card = (label, value, sub, tone) => `<div style="padding:10px 12px;border-radius:8px;background:#111827;border:1px solid #334155;">
+        <div style="font-size:0.75em;color:#94a3b8;text-transform:uppercase;letter-spacing:0.02em;">${label}</div>
+        <div style="font-size:1.15em;font-weight:700;color:${tone || '#f1f5f9'};margin-top:2px;">${value}</div>
+        ${sub ? `<div style="font-size:0.78em;color:#94a3b8;margin-top:2px;">${sub}</div>` : ''}
+    </div>`;
+    strip.innerHTML = [
+        card('Buổi/tuần (7 ngày)', `${stats.activeDays7}/${stats.schedule.sessionsPerWeek}`, `${records.length} phiên tại nhà`),
+        card('Đạt mục tiêu tuân thủ', `${stats.adherence7dPct}%`, stats.gapDays ? `Cách ${stats.gapDays} ngày` : 'Có tập hôm nay'),
+        card('Chuỗi ngày tập', `${streak} ngày`, `Mục tiêu ${stats.schedule.targetSessionMinutes} phút/buổi`),
+        card('Cảnh báo triệu chứng', symText, (mod.ALERT_LABELS && mod.ALERT_LABELS[alert.level]) || alert.level, alertTone)
+    ].join('');
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+    _ensureDashboardControls();
     // 1. Định vị các nút chuẩn sẵn có trên giao diện
     const ccBtn = document.getElementById('cc-calib-btn');
     const fullscreenBtn = document.getElementById('fullscreen-btn');
@@ -154,9 +331,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
 window.openDashboard = async function() {
     document.getElementById('progress-dashboard-modal').style.display = 'block';
+    _ensureDashboardControls();
     await fetchFirebaseData();
     buildModuleDropdown();
     window.renderDashboard();
+    _renderAdherenceKpi();
 };
 
 window.closeDashboard = function() {
@@ -236,7 +415,7 @@ function _coerceNumeric(val) {
  * @param {number} durationSec - thời lượng phiên (giây)
  * @param {Object} fullSessionMetrics - toàn bộ chỉ số của phiên (cho tooltip)
  */
-function _appendPoint(gName, metricKey, num, dateMs, durationSec, fullSessionMetrics) {
+function _appendPoint(gName, metricKey, num, dateMs, durationSec, fullSessionMetrics, meta) {
     const seriesKey = `${gName}_${metricKey}`;
     if (!dynamicSeries[seriesKey]) {
         const mNo = _moduleNumberFromGameName(gName);
@@ -250,15 +429,21 @@ function _appendPoint(gName, metricKey, num, dateMs, durationSec, fullSessionMet
             timestamps: [],
             durations: [],
             sessionMetrics: [],
+            sources: [],
+            symptomLevels: [],
             rawSessions: []
         };
     }
     const s = dynamicSeries[seriesKey];
+    if (!Array.isArray(s.sources)) s.sources = [];
+    if (!Array.isArray(s.symptomLevels)) s.symptomLevels = [];
     s.labels.push(new Date(dateMs).toLocaleDateString('vi-VN'));
     s.dataPoints.push(num);
     s.timestamps.push(dateMs);
     s.durations.push(durationSec);
     s.sessionMetrics.push({ ...fullSessionMetrics });
+    s.sources.push(meta && meta.source === 'home' ? 'home' : 'clinic');
+    s.symptomLevels.push(meta && meta.symptomLevel ? meta.symptomLevel : '');
 }
 
 /**
@@ -299,6 +484,8 @@ function _aggregateByDay() {
         if (!s || !Array.isArray(s.dataPoints) || s.dataPoints.length === 0) continue;
 
         const buckets = new Map(); // dayKey -> { sum, count, ts, sm, durSum, raw: [] }
+        const pointSources = Array.isArray(s.sources) ? s.sources.slice() : [];
+        const pointSymptoms = Array.isArray(s.symptomLevels) ? s.symptomLevels.slice() : [];
         for (let i = 0; i < s.dataPoints.length; i++) {
             const dk = _dayKeyOf(s.timestamps[i]);
             if (!buckets.has(dk)) {
@@ -320,7 +507,9 @@ function _aggregateByDay() {
                 ts: s.timestamps[i],
                 value: s.dataPoints[i],
                 duration: s.durations[i] || 0,
-                metrics: s.sessionMetrics[i] || {}
+                metrics: s.sessionMetrics[i] || {},
+                source: pointSources[i] === 'home' ? 'home' : 'clinic',
+                symptomLevel: pointSymptoms[i] || ''
             });
         }
 
@@ -345,7 +534,41 @@ function _aggregateByDay() {
         s.durations = durations;
         s.sessionMetrics = sessionMetrics;
         s.rawSessions = rawSessions;
+        delete s.sources;
+        delete s.symptomLevels;
     }
+}
+
+/** Lọc series theo nguồn (Tất cả / Phòng khám / Tại nhà) từ rawSessions. */
+function _filterSeriesBySource(series, sourceFilter) {
+    if (!sourceFilter || sourceFilter === 'all') return series;
+    if (!series || !Array.isArray(series.rawSessions)) return series;
+    const out = {
+        gameName: series.gameName,
+        metricKey: series.metricKey,
+        groupKey: series.groupKey,
+        groupLabel: series.groupLabel,
+        labels: [],
+        dataPoints: [],
+        timestamps: [],
+        durations: [],
+        sessionMetrics: [],
+        rawSessions: []
+    };
+    for (let i = 0; i < series.rawSessions.length; i++) {
+        const dayRaw = series.rawSessions[i] || [];
+        const kept = dayRaw.filter((r) => (r.source || 'clinic') === sourceFilter);
+        if (!kept.length) continue;
+        const avg = kept.reduce((acc, r) => acc + r.value, 0) / kept.length;
+        const durSum = kept.reduce((acc, r) => acc + (r.duration || 0), 0);
+        out.labels.push(series.labels[i]);
+        out.dataPoints.push(avg);
+        out.timestamps.push(series.timestamps[i]);
+        out.durations.push(durSum / kept.length);
+        out.sessionMetrics.push(series.sessionMetrics[i] || {});
+        out.rawSessions.push(kept.slice().sort((x, y) => x.ts - y.ts));
+    }
+    return out;
 }
 
 /**
@@ -372,7 +595,7 @@ const VISION_TEST_ID_TO_METRIC = {
  * @param {number} durationSec
  * @param {Object} sessionMetrics - chỉ số đã ép kiểu của phiên (cho tooltip)
  */
-function _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics) {
+function _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics, meta) {
     if (!rec) return;
     const tid = rec.test_id;
     const map = tid && VISION_TEST_GROUPS_VISION(tid);
@@ -395,8 +618,8 @@ function _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics)
         os = toDecimal(os);
     }
     const groupName = 'Combo Đánh Giá Nhược Thị';
-    if (od !== null) _appendPoint(groupName, map.od, od, dateMs, durationSec, sessionMetrics);
-    if (os !== null) _appendPoint(groupName, map.os, os, dateMs, durationSec, sessionMetrics);
+    if (od !== null) _appendPoint(groupName, map.od, od, dateMs, durationSec, sessionMetrics, meta);
+    if (os !== null) _appendPoint(groupName, map.os, os, dateMs, durationSec, sessionMetrics, meta);
     // Xoá key thô (OD/OS) khỏi sessionMetrics để vòng lặp chung không tạo series thừa
     ['OD (Mắt phải)', 'OS (Mắt trái)', 'OD (Thị lực nhìn gần mắt phải)', 'OS (Thị lực nhìn gần mắt trái)', 'OD', 'OS']
         .forEach(k => { delete sessionMetrics[k]; });
@@ -454,7 +677,7 @@ function _ingestHistoryResult(r, seenVisionKeys) {
     }
     if (Object.keys(sessionMetrics).length === 0) return;
 
-    _captureVisionMetricsByTestId(rec, dateMs, 0, sessionMetrics);
+    _captureVisionMetricsByTestId(rec, dateMs, 0, sessionMetrics, { source: 'clinic', symptomLevel: '' });
 }
 
 /**
@@ -508,8 +731,15 @@ function _ingestLocalTherapyRecord(rec, localTimestampsBySeries, localIds, seenR
         if (num !== null) sessionMetrics[key] = num;
     }
 
+    // G3: nguồn dữ liệu + triệu chứng của phiên tại nhà (nếu có)
+    const localCd = (metricSource && typeof metricSource === 'object' && typeof metricSource.symptomLevel === 'string')
+        ? metricSource.symptomLevel
+        : ((rec.metrics && rec.metrics.customData && typeof rec.metrics.customData.symptomLevel === 'string')
+            ? rec.metrics.customData.symptomLevel : '');
+    const pointMeta = { source: _isHomeRecord(rec) ? 'home' : 'clinic', symptomLevel: localCd };
+
     // Capture chỉ số thị lực Xa/Gần theo test_id → trục Y Decimal (y-va)
-    _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics);
+    _captureVisionMetricsByTestId(rec, dateMs, durationSec, sessionMetrics, pointMeta);
 
     for (const [key, num] of Object.entries(sessionMetrics)) {
         const seriesKey = `${gName}_${key}`;
@@ -517,7 +747,7 @@ function _ingestLocalTherapyRecord(rec, localTimestampsBySeries, localIds, seenR
             localTimestampsBySeries.set(seriesKey, []);
         }
         localTimestampsBySeries.get(seriesKey).push(dateMs);
-        _appendPoint(gName, key, num, dateMs, durationSec, sessionMetrics);
+        _appendPoint(gName, key, num, dateMs, durationSec, sessionMetrics, pointMeta);
     }
 }
 
@@ -685,6 +915,9 @@ async function fetchFirebaseData() {
             const gName = data.gameName || "Bài tập";
             const durationSec = Number(data.durationSeconds) || 0;
             const metricSource = (data.metrics && typeof data.metrics === 'object') ? data.metrics : {};
+            const fbSource = (data.source === 'home' || metricSource.source === 'home') ? 'home' : 'clinic';
+            const fbSymptom = typeof metricSource.symptomLevel === 'string' ? metricSource.symptomLevel : '';
+            const fbMeta = { source: fbSource, symptomLevel: fbSymptom };
 
             const sessionMetrics = {};
             for (const [key, val] of Object.entries(metricSource)) {
@@ -700,10 +933,10 @@ async function fetchFirebaseData() {
             }
 
             // Capture chỉ số thị lực Xa/Gần theo test_id → trục Y Decimal (y-va)
-            _captureVisionMetricsByTestId(data, dateMs, durationSec, sessionMetrics);
+            _captureVisionMetricsByTestId(data, dateMs, durationSec, sessionMetrics, fbMeta);
 
             for (const [key, num] of Object.entries(sessionMetrics)) {
-                _appendPoint(gName, key, num, dateMs, durationSec, sessionMetrics);
+                _appendPoint(gName, key, num, dateMs, durationSec, sessionMetrics, fbMeta);
             }
         });
     } catch (error) {
@@ -735,7 +968,10 @@ function buildModuleDropdown() {
     select.innerHTML = '';
 
     const modules = {};
-    Object.values(dynamicSeries).forEach(s => {
+    const srcFilter = _getSourceFilter();
+    Object.values(dynamicSeries).forEach(rawSeries => {
+        const s = _filterSeriesBySource(rawSeries, srcFilter);
+        if (!s || !s.timestamps || s.timestamps.length === 0) return;
         if (!modules[s.groupKey]) {
             modules[s.groupKey] = { label: s.groupLabel, sessions: 0, days: 0 };
         }
@@ -800,6 +1036,7 @@ function _pickModuleWithMostData() {
 }
 
 window.renderDashboard = function(moduleKey) {
+    _ensureDashboardControls();
     const container = document.getElementById('dashboard-charts');
     if (!container) return;
 
@@ -824,10 +1061,11 @@ window.renderDashboard = function(moduleKey) {
 
     const { fromMs, toMs } = _getDateRange();
     const cfg = MODULE_GROUPS[moduleId] || { type: 'score', primary: null };
+    const srcFilter = _getSourceFilter();
 
     const seriesList = Object.values(dynamicSeries)
         .filter(s => s.groupKey === moduleId)
-        .map(s => _filterSeriesByRange(s, fromMs, toMs))
+        .map(s => _filterSeriesByRange(_filterSeriesBySource(s, srcFilter), fromMs, toMs))
         .filter(s => s.dataPoints.length > 0);
 
     if (seriesList.length === 0) {
@@ -1441,6 +1679,8 @@ function _openDayDetailModal(series, rawSessions, metricLabel) {
         const extra = [];
         if (r.duration > 0) extra.push(`Thời lượng: ${_fmtDuration(r.duration)}`);
         if (typeof m.totalStrikes === 'number') extra.push(`Số lần vỡ hình: ${m.totalStrikes}`);
+        const symText = _fmtSymptomLevel(r.symptomLevel);
+        if (symText) extra.push(`Triệu chứng: ${symText}`);
         const others = [];
         for (const [k, v] of Object.entries(m)) {
             if (k === series.metricKey || typeof v !== 'number') continue;
@@ -1450,6 +1690,7 @@ function _openDayDetailModal(series, rawSessions, metricLabel) {
         html += `<div class="day-detail-row">`;
         html += `<div class="day-detail-row-head">`;
         html += `<span class="day-detail-idx">Phiên ${i + 1}</span>`;
+        html += `<span class="day-detail-source" data-test="day-detail-source">${_sourceLabel(r.source)}</span>`;
         html += `<span class="day-detail-time">${_fmtTime(r.ts)}</span>`;
         html += `<span class="day-detail-value"><b>${_fmtNum(r.value)}</b></span>`;
         html += `</div>`;
