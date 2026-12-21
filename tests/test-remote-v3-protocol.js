@@ -4,7 +4,7 @@
  *  - SHA-256 thuần JS khớp FIPS 180-4 + deriveChannelId / deriveHostProof.
  *  - URL fragment #kiosk=...&k=... (không query) + parseRemoteHash (ưu tiên kiosk, alias r).
  *  - 17 lệnh whitelist, MIRROR_MAX_BYTES 4096, sanitizeMirror lọc PHI lồng nhau.
- *  - remote_catalog khớp 100% 32 data-test của #menu-diagnostic trong index.html.
+ *  - remote_catalog khớp 100% 33 data-test của #menu-diagnostic trong index.html.
  *  - KioskStore (localStorage thuần, không cookie) sinh 1 lần / revoke / rotate / enabled.
  *  - firestore.rules có RemoteKiosks v3 + giữ RemoteRooms cũ 1 bản.
  *  - LAN relay v3 thật (spawn python3): chờ Host trước, subscribe không duyệt tay,
@@ -339,12 +339,13 @@ test('sanitizeMirror lọc sạch PHI lồng nhau, giữ generic/ETDRS/VA/M1, �
 });
 
 // ============================================================================
-// 3. Catalog 32 bài khớp index.html
+// 3. Catalog 33 bài khớp index.html
 //    (A6 Đợt 3 bổ sung bài thứ 30: emr-refraction-summary — Tóm tắt Khúc xạ & Hai mắt)
 //    (A2 Đợt 4 bổ sung bài thứ 31: binocular-near-assessment — CISS · NPC · NRA/PRA)
 //    (A4 Đợt 3 bổ sung bài thứ 32: binocular-aniseikonia-cyclotorsion — Aniseikonia · Xoay trục)
+//    (A5 Đợt 2 bổ sung bài thứ 33: binocular-oculomotor-dem — Vận nhãn đọc số (DEM))
 // ============================================================================
-test('remote_catalog đủ 32/32 data-test của #menu-diagnostic (không thiếu/dư/trùng)', async () => {
+test('remote_catalog đủ 33/33 data-test của #menu-diagnostic (không thiếu/dư/trùng)', async () => {
   const cat = await import('../js/remote_catalog.js');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const start = html.indexOf('<nav id="menu-diagnostic">');
@@ -358,15 +359,15 @@ test('remote_catalog đủ 32/32 data-test của #menu-diagnostic (không thiế
     const dt = tag.match(/data-test="([^"]+)"/);
     if (dt) htmlIds.push(dt[1]);
   }
-  assert.strictEqual(htmlIds.length, 32, `index.html có ${htmlIds.length} bài Khám`);
-  assert.strictEqual(cat.REMOTE_TEST_CATALOG.length, 32);
-  assert.strictEqual(cat.REMOTE_TEST_IDS.length, 32);
-  assert.strictEqual(new Set(cat.REMOTE_TEST_IDS).size, 32, 'Catalog bị trùng testId');
-  assert.strictEqual(new Set(htmlIds).size, 32, 'index.html bị trùng data-test');
+  assert.strictEqual(htmlIds.length, 33, `index.html có ${htmlIds.length} bài Khám`);
+  assert.strictEqual(cat.REMOTE_TEST_CATALOG.length, 33);
+  assert.strictEqual(cat.REMOTE_TEST_IDS.length, 33);
+  assert.strictEqual(new Set(cat.REMOTE_TEST_IDS).size, 33, 'Catalog bị trùng testId');
+  assert.strictEqual(new Set(htmlIds).size, 33, 'index.html bị trùng data-test');
   assert.deepStrictEqual([...cat.REMOTE_TEST_IDS].sort(), [...htmlIds].sort());
 
   const counts = Object.fromEntries(cat.REMOTE_TEST_GROUPS.map((g) => [g.id, g.tests.length]));
-  assert.deepStrictEqual(counts, { far: 3, near: 3, binocular: 9, neuro: 10, pediatric: 2, auto: 5 });
+  assert.deepStrictEqual(counts, { far: 3, near: 3, binocular: 10, neuro: 10, pediatric: 2, auto: 5 });
   assert.strictEqual(cat.isValidRemoteTestId('maddox-grid'), true);
   assert.strictEqual(cat.isValidRemoteTestId('catch'), false);
   assert.strictEqual(cat.getRemoteTest('neuro-okn').group, 'neuro');

@@ -14,6 +14,7 @@
 import '../js/emr_refraction_model.js';
 import '../js/binocular_distance_model.js';
 import '../js/aniseikonia_cyclotorsion_model.js';
+import '../js/oculomotor_dem_model.js';
 import { buildDynamicVergenceMirrorState } from '../modules/dynamic_vergence.js';
 import { buildSchoberMirrorState } from '../modules/schober_test.js';
 import { buildWorth4DotMirrorState } from '../modules/worth4dot.js';
@@ -3868,6 +3869,211 @@ const aniseikoniaCyclotorsionAdapter = {
 };
 
 // ================================================================
+//  A5) binocular-oculomotor-dem — Vận nhãn đọc số kiểu DEM (Zero-PHI)
+// ================================================================
+function demModel() {
+  if (typeof globalThis !== 'undefined' && globalThis.OculomotorDemModel) {
+    return globalThis.OculomotorDemModel;
+  }
+  if (typeof window !== 'undefined' && window.OculomotorDemModel) {
+    return window.OculomotorDemModel;
+  }
+  return null;
+}
+
+function demState(mod, m) {
+  const raw = (mod && typeof mod._getState === 'function') ? mod._getState() : (mod && mod._state);
+  return m ? m.normalizeDemState(raw || {}) : (raw || {});
+}
+
+function demPublish() {
+  try {
+    if (typeof window !== 'undefined' && typeof window.__remotePublishMirror === 'function') {
+      window.__remotePublishMirror();
+    }
+  } catch (e) { /* Remote tuỳ chọn */ }
+}
+
+const oculomotorDemAdapter = {
+  getMirrorState(mod) {
+    const m = demModel();
+    if (!m || !mod) {
+      return {
+        view: 'generic', testId: 'binocular-oculomotor-dem',
+        label: 'Vận nhãn đọc số (DEM)', phase: 'Chưa sẵn sàng',
+        summary: 'Module Vận nhãn đọc số kiểu DEM chưa sẵn sàng.',
+        metrics: [], choices: [], nav: nav('Thẻ trước', 'Thẻ sau', false, false),
+        actions: [], save: saveInfo(false, false, false, 'Lưu kết quả (S)'),
+        note: 'Chưa sẵn sàng.',
+      };
+    }
+    const s = demState(mod, m);
+    const computed = m.computeDemScores(s);
+    const cls = m.classifyFromComputed(s, computed);
+    const cardId = m.normalizeCardId(mod._card || 'pretest');
+    const cardLabel = m.getCardLabel(cardId);
+    const card = cardId === 'pretest' ? null : (s.cards[cardId] || null);
+    const timerRunning = !!(mod._timer && mod._timer.running);
+    const cardRecorded = !!(card && card.recorded);
+    const timerState = cardId === 'pretest'
+      ? 'Mẫu thử'
+      : (timerRunning ? 'Đang chạy' : (cardRecorded ? 'Đã chốt' : 'Sẵn sàng'));
+    const errors = card ? card.errors : m.emptyErrors();
+    const timerSec = timerRunning
+      ? (Number(mod._timer.displaySec) || 0)
+      : (card ? (Number(card.rawSec) || 0) : 0);
+    const hasData = m.hasAnyData(s);
+    const summary = computed.vAdj != null || computed.hAdj != null
+      ? `V_adj: ${computed.vAdj != null ? computed.vAdj.toFixed(1) : '—'} s · ` +
+        `H_adj: ${computed.hAdj != null ? computed.hAdj.toFixed(1) : '—'} s · ` +
+        `Tỷ lệ: ${computed.ratio != null ? computed.ratio.toFixed(2) : '—'} · Lỗi: ${computed.errorsTotal}`
+      : `${cardLabel} · ${timerState}`;
+    const metrics = [
+      metric('Cự ly', '0.4 m'),
+      metric('Thẻ hiện tại', cardLabel),
+      metric('Thời gian thẻ (giây)', Number(timerSec || 0).toFixed(1)),
+      metric('Lỗi thẻ (S/O/A/T)', `S${errors.s} O${errors.o} A${errors.a} T${errors.t}`),
+      metric('V_adj', computed.vAdj != null ? `${computed.vAdj.toFixed(1)} s` : '—'),
+      metric('H_adj', computed.hAdj != null ? `${computed.hAdj.toFixed(1)} s` : '—'),
+      metric('Tỷ lệ H/V', computed.ratio != null ? computed.ratio.toFixed(2) : '—'),
+      metric('Phân loại tham chiếu', cls.label),
+      metric('Mã bộ số', `#${s.seed}`),
+    ];
+    const choices = ['pretest', 'a', 'b', 'c'].map((id) => ({
+      id: `card_${id}`,
+      label: m.getCardLabel(id),
+      active: cardId === id,
+      action: 'set_card',
+      value: id,
+      tone: cardId === id ? 'success' : 'default',
+    }));
+    const hidden = !!mod._panelHidden;
+    const actions = [
+      action('toggle_timer', timerRunning ? '⏹ Dừng & Chốt' : '▶ Bắt đầu', {
+        tone: timerRunning ? 'danger' : 'primary',
+      }),
+      action('err_s', '+Sai (S)', { tone: 'secondary' }),
+      action('err_o', '+Sót (O)', { tone: 'secondary' }),
+      action('err_a', '+Thêm (A)', { tone: 'secondary' }),
+      action('err_t', '+Đảo (T)', { tone: 'secondary' }),
+      action('undo_err', '↩ Hoàn tác lỗi', { tone: 'secondary' }),
+      action('toggle_hide_panel', hidden ? 'Hiện bảng' : 'Ẩn bảng', { tone: 'secondary' }),
+      action('toggle_font_scale', `Cỡ chữ: ${m.getFontScaleLabel(s.fontScale)}`, { tone: 'secondary' }),
+      action('reset_card', '↺ Đo lại thẻ này', { tone: 'secondary' }),
+    ];
+    return {
+      view: 'generic',
+      testId: mod.id || 'binocular-oculomotor-dem',
+      label: mod.label || 'Vận nhãn đọc số (DEM)',
+      phase: `${cardLabel} · ${timerState}`,
+      summary,
+      metrics,
+      choices,
+      nav: nav('Thẻ trước', 'Thẻ sau', !timerRunning, !timerRunning),
+      shuffle: { label: 'Đổi bộ số' },
+      actions,
+      save: saveInfo(true, !mod._saved && hasData, !!mod._saved, 'Lưu kết quả (S)'),
+      note: 'Cự ly 40 cm · DEM-Style sinh thuật toán · Zero-PHI.',
+    };
+  },
+
+  handleCommand(mod, cmd) {
+    const type = cmd && cmd.type;
+    const payload = (cmd && cmd.payload) || {};
+    if (!mod) return fail('Module Vận nhãn đọc số kiểu DEM chưa sẵn sàng');
+    const m = demModel();
+
+    if (type === T.SAVE) {
+      const noSession = requireSaveSession();
+      if (noSession) return noSession;
+      if (mod._saved) return ok('Đã lưu Vận nhãn đọc số (DEM)');
+      const saved = typeof mod._saveResult === 'function' ? mod._saveResult() : false;
+      demPublish();
+      return saved && mod._saved
+        ? ok('Đã lưu Vận nhãn đọc số kiểu DEM (DEM-Style)')
+        : fail('Chưa lưu được Vận nhãn đọc số kiểu DEM');
+    }
+
+    if (type === T.PREV || type === T.NEXT) {
+      if (mod._timer && mod._timer.running) return fail('Đang chạy giờ — dừng đồng hồ trước khi chuyển thẻ');
+      const dir = type === T.NEXT ? 1 : -1;
+      if (typeof mod._stepCard !== 'function') return fail('Chưa hỗ trợ chuyển thẻ');
+      mod._stepCard(dir);
+      demPublish();
+      return ok(`Thẻ ${m ? m.getCardLabel(mod._card) : mod._card}`);
+    }
+
+    if (type === T.SHUFFLE) {
+      if (typeof mod._shuffleSeed !== 'function') return fail('Chưa hỗ trợ đổi bộ số');
+      const res = mod._shuffleSeed({});
+      if (mod._confirmOpen) return ok('Đang chờ xác nhận đổi bộ số trên màn chính');
+      demPublish();
+      return ok(`Đã đổi bộ số mới #${Number.isFinite(res) ? res : (mod._state && mod._state.seed)}`);
+    }
+
+    if (type === T.ACTION) {
+      const name = actionName(payload);
+      if (name === 'toggle_timer') {
+        if (typeof mod._toggleTimer !== 'function') return fail('Chưa hỗ trợ đồng hồ');
+        mod._toggleTimer();
+        demPublish();
+        const running = !!(mod._timer && mod._timer.running);
+        if (!running && mod._card === 'pretest') return ok('Mẫu thử — chuyển sang Thẻ Dọc A');
+        return ok(running ? 'Đã bắt đầu bấm giờ' : 'Đã dừng & chốt thời gian');
+      }
+      if (name === 'err_s' || name === 'err_o' || name === 'err_a' || name === 'err_t') {
+        if (typeof mod._addError !== 'function') return fail('Chưa hỗ trợ ghi lỗi');
+        const code = name.slice(-1);
+        const added = mod._addError(code);
+        demPublish();
+        if (!added) return fail('Không ghi được lỗi trên thẻ hiện tại');
+        return ok(`+1 ${m ? m.getErrorLabelKey(code) : code}`);
+      }
+      if (name === 'undo_err') {
+        if (typeof mod._undoError !== 'function') return fail('Chưa hỗ trợ hoàn tác lỗi');
+        const done = mod._undoError();
+        demPublish();
+        return done ? ok('Đã hoàn tác lỗi vừa ghi') : fail('Không có lỗi để hoàn tác');
+      }
+      if (name === 'set_card' || name.startsWith('set_card_')) {
+        if (mod._timer && mod._timer.running) return fail('Đang chạy giờ — dừng đồng hồ trước khi đổi thẻ');
+        const raw = name === 'set_card'
+          ? String(payloadValue(payload) || payload.card || '').trim()
+          : name.slice('set_card_'.length);
+        if (typeof mod._setCard !== 'function') return fail('Chưa hỗ trợ chọn thẻ');
+        const changed = mod._setCard(raw);
+        demPublish();
+        if (!changed) return fail('Không chọn được thẻ');
+        return ok(`Thẻ ${m ? m.getCardLabel(mod._card) : raw}`);
+      }
+      if (name === 'toggle_hide_panel') {
+        if (typeof mod._togglePanelHidden !== 'function') return fail('Chưa hỗ trợ ẩn/hiện bảng');
+        mod._togglePanelHidden();
+        demPublish();
+        return ok(mod._panelHidden ? 'Đã ẩn bảng điều khiển' : 'Đã hiện bảng điều khiển');
+      }
+      if (name === 'toggle_font_scale') {
+        if (typeof mod._toggleFontScale !== 'function') return fail('Chưa hỗ trợ đổi cỡ chữ');
+        mod._toggleFontScale();
+        demPublish();
+        const st = typeof mod._getState === 'function' ? (mod._getState() || {}) : (mod._state || {});
+        return ok(`Cỡ chữ: ${m ? m.getFontScaleLabel(st.fontScale) : ''}`);
+      }
+      if (name === 'reset_card') {
+        if (typeof mod._resetCard !== 'function') return fail('Chưa hỗ trợ đo lại thẻ');
+        mod._resetCard(false);
+        if (mod._confirmOpen) return ok('Đang chờ xác nhận đo lại thẻ trên màn chính');
+        demPublish();
+        return ok(`Đã đo lại ${m ? m.getCardLabel(mod._card) : 'thẻ'}`);
+      }
+      return fail('Hành động không hỗ trợ');
+    }
+
+    return fail('Lệnh không hỗ trợ');
+  },
+};
+
+// ================================================================
 //  Registry
 // ================================================================
 const ADAPTERS = new Map([
@@ -3881,6 +4087,7 @@ const ADAPTERS = new Map([
   ['emr-refraction-summary', refractionSummaryAdapter],
   ['binocular-near-assessment', binocularNearAdapter],
   ['binocular-aniseikonia-cyclotorsion', aniseikoniaCyclotorsionAdapter],
+  ['binocular-oculomotor-dem', oculomotorDemAdapter],
   ['dynamic-vergence', dynamicVergenceAdapter],
   ['retina-amsler', amslerAdapter],
   ['retina-ishihara', ishiharaAdapter],

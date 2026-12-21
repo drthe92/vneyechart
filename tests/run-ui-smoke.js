@@ -3689,11 +3689,11 @@ function readSwExpectations() {
       phoneAfterReload.hash === `#kiosk=${kioskId}`,
       `status="${phoneAfterReload.status}", locked=${phoneAfterReload.locked}, hash=${phoneAfterReload.hash}, channelOk=${phoneAfterReload.channelId === initialChannelId}`);
 
-    // Picker 32 bài (6 nhóm + Tất cả) trên 390×844.
+    // Picker 33 bài (6 nhóm + Tất cả) trên 390×844.
     await remote.click('#remote-picker-btn');
-    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 32 bài',
+    await waitForUi(remote, 'Remote v3 picker: sheet mở đủ 33 bài',
       () => document.getElementById('remote-picker-overlay')?.hidden === false &&
-        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 32, null, 5000);
+        document.querySelectorAll('#remote-picker-list [data-test-id]').length === 33, null, 5000);
     const pickerInfo = await remote.evaluate(async () => {
       const ids = Array.from(document.querySelectorAll('#remote-picker-list [data-test-id]'))
         .map((b) => b.dataset.testId);
@@ -3712,8 +3712,8 @@ function readSwExpectations() {
       };
     });
     await remote.screenshot({ path: path.join(ARTIFACTS, 'remote-picker-390.png') });
-    check('Remote v3 Picker 390×844: đủ 32/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
-      pickerInfo.ids.length === 32 &&
+    check('Remote v3 Picker 390×844: đủ 33/XA/Gần/2 mắt/Võng mạc/Nhi/Auto, highlight bài đang mở, không tràn ngang, nút ≥ 44px, artifact remote-picker-390.png',
+      pickerInfo.ids.length === 33 &&
       JSON.stringify(pickerInfo.ids) === JSON.stringify(pickerInfo.catalog) &&
       ['all', 'far', 'near', 'binocular', 'neuro', 'pediatric', 'auto'].every((g) => pickerInfo.tabs.includes(g)) &&
       pickerInfo.activeId === 'far-vision-etdrs' &&
@@ -3743,7 +3743,7 @@ function readSwExpectations() {
       selectHostDialog === 0,
       `auto=${autoTabCount}, isVa=${pickerSelect.isVa}, label="${pickerSelect.label}", testId=${pickerSelect.testId}, dialog=${selectHostDialog}`);
 
-    // Vòng lặp đủ 32/32 bài Khám trên Host + Remote 390×844.
+    // Vòng lặp đủ 33/33 bài Khám trên Host + Remote 390×844.
     const catalogIds = await page.evaluate(async () => (await import('/js/remote_catalog.js')).REMOTE_TEST_IDS.slice());
     const loopFailures = [];
     const loopResults = [];
@@ -3752,7 +3752,7 @@ function readSwExpectations() {
       const hostOk = await waitForUi(page, `SELECT_TEST ${id}: Host mở bài + mirror`,
         (tid) => window.__state.currentTest === tid &&
           window.__remoteHost?.getDebugInfo?.()?.lastMirror?.testId === tid, id, 12000);
-      const phoneOk = await waitPhoneMirror(remote, `Remote 32/32: ${id} nhận mirror + view hợp lệ`,
+      const phoneOk = await waitPhoneMirror(remote, `Remote 33/33: ${id} nhận mirror + view hợp lệ`,
         (tid) => {
           const c = window.__remoteClient;
           const m = c && c.mirror;
@@ -3808,13 +3808,13 @@ function readSwExpectations() {
           `over=${info.overflowX} minBtn=${info.minButton?.toFixed(1)} bytes=${info.bytes} phi=${info.phi}`);
       }
     }
-    check('Remote v3 32/32 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
-      loopFailures.length === 0 && loopResults.length === 32 &&
-      new Set(loopResults.map((r) => r.id)).size === 32,
-      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `32/32 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
+    check('Remote v3 33/33 bài Khám trên Host + Remote 390×844: mọi bài có mirror hợp lệ (≤4KB, không PHI), không trắng/unsupported, overflowX ≤ 2, nút ≥ 44px, SELECT_TEST chạy thật',
+      loopFailures.length === 0 && loopResults.length === 33 &&
+      new Set(loopResults.map((r) => r.id)).size === 33,
+      loopFailures.length ? loopFailures.slice(0, 4).join(' | ') : `33/33 OK: ${loopResults.map((r) => `${r.id}:${r.info.view}`).join(', ')}`);
     const loopViews = loopResults.reduce((acc, r) => { acc[r.info.view] = (acc[r.info.view] || 0) + 1; return acc; }, {});
-    check('Remote v3 32/32 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
-      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 28,
+    check('Remote v3 33/33 phân bổ view: ETDRS + VA + Generic View Engine (không view nào trắng)',
+      loopViews.etdrs === 1 && loopViews.va === 3 && loopViews.generic === 29,
       JSON.stringify(loopViews));
 
     // Thực thi ít nhất 1 lệnh thật cho mỗi nhóm bài (6 nhóm).
@@ -5180,10 +5180,10 @@ function readSwExpectations() {
       };
     });
     // Mục 5 (bác sĩ chốt 10/12): 5 bài Auto rời khỏi nhóm Xa/Gần → gom vào
-    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 32 sau khi thêm FCC gần
-    // 40 cm + Cân bằng cầu hai mắt (A1.6) + Tóm tắt Khúc xạ (A6) + A2 Đợt 3 + A4; nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
-    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 32 menu, alias cũ hoạt động',
-      vaMenu.count === 32 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
+    // nhóm data-group="auto" ở CUỐI menu. Tổng menu 33 sau khi thêm FCC gần
+    // 40 cm + Cân bằng cầu hai mắt (A1.6) + Tóm tắt Khúc xạ (A6) + A2 Đợt 3 + A4 + A5; nhóm thủ công Xa/Gần còn 3 + 3 = 6 mục.
+    check('Menu: Snellen riêng + Bảng thị lực xa 6 bộ, 6 mục Xa/Gần thủ công, 33 menu, alias cũ hoạt động',
+      vaMenu.count === 33 && vaMenu.vaItems.length === 6 && vaMenu.aliasesOk &&
       vaMenu.vaItems.includes('far-vision-snellen') && vaMenu.vaItems.includes('far-vision-unified') &&
       vaMenu.snellenLabel === 'Snellen' &&
       vaMenu.farLabel === 'Bảng thị lực xa' && vaMenu.nearLabel === 'Bảng thị lực gần',
@@ -11820,8 +11820,8 @@ function readSwExpectations() {
         overrides: window.__TEST_DISTANCE_M || {},
       };
     });
-    check('Wave 4.5 distance: đủ 32/32 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara/A2',
-      w45Dist.menuCount === 32 && w45Dist.missing.length === 0 &&
+    check('Wave 4.5 distance: đủ 33/33 test menu trong TEST_DISTANCE_GROUPS + override khóa cứng Pelli/Amsler/Điều tiết/Ishihara/A2',
+      w45Dist.menuCount === 33 && w45Dist.missing.length === 0 &&
       w45Dist.overrides['near-fcc-grid'] === 0.4 &&
       w45Dist.overrides['binocular-near-assessment'] === 0.4 &&
       w45Dist.overrides['retina-pelli-robson'] === 1 &&
@@ -14199,8 +14199,8 @@ function readSwExpectations() {
       const b7RegSet = new Set(Object.keys(b7Registry.routes));
       const b7SameMenu = b7MenuSet.size === b7RegSet.size &&
         Array.from(b7MenuSet).every((id) => b7RegSet.has(id));
-      check('B7 registry: đủ 32 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
-        b7Registry.menuCount === 32 && b7Registry.registered === 32 &&
+      check('B7 registry: đủ 33 testId menu (khớp DOM) đều có đường đồng bộ therapy/diagnostic/manual, không testId rơi ngoài',
+        b7Registry.menuCount === 33 && b7Registry.registered === 33 &&
         b7SameMenu === true && b7Registry.missing.length === 0 && b7Registry.outside.length === 0 &&
         b7Registry.therapy >= 8 && b7Registry.diagnostic >= 16 && b7Registry.manual >= 4,
         `menu=${b7Registry.menuCount}, registered=${b7Registry.registered}, ` +

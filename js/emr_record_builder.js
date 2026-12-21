@@ -225,7 +225,8 @@
         'binocular-auto-stereo-random-dot',
         'emr-refraction-summary',
         'binocular-near-assessment',
-        'binocular-aniseikonia-cyclotorsion'
+        'binocular-aniseikonia-cyclotorsion',
+        'binocular-oculomotor-dem'
     ]);
 
     /** test_type của module → testId menu (16 bài chưa từng lên Firestore). */
@@ -252,7 +253,8 @@
         'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' },
         'Tóm tắt Khúc xạ & Hai mắt': { test_id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ & Hai mắt' },
         'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)': { test_id: 'binocular-near-assessment', label: 'CISS · NPC · NRA/PRA' },
-        'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)': { test_id: 'binocular-aniseikonia-cyclotorsion', label: 'Aniseikonia · Xoay trục' }
+        'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)': { test_id: 'binocular-aniseikonia-cyclotorsion', label: 'Aniseikonia · Xoay trục' },
+        'Vận nhãn đọc số kiểu DEM (DEM-Style)': { test_id: 'binocular-oculomotor-dem', label: 'Vận nhãn đọc số (DEM)' }
     };
 
     /** Module chỉ gửi `testId` (không có test_type) → vẫn phải đồng bộ. */
@@ -360,6 +362,10 @@
         const acPayload = (r && r.aniseikonia_cyclotorsion_payload && typeof r.aniseikonia_cyclotorsion_payload === 'object')
             ? r.aniseikonia_cyclotorsion_payload
             : null;
+        // A5: bảo toàn nguyên payload cấu trúc Vận nhãn đọc số DEM (schemaVersion 1).
+        const demPayload = (r && r.dem_oculomotor_payload && typeof r.dem_oculomotor_payload === 'object')
+            ? r.dem_oculomotor_payload
+            : null;
         const sanitized = _sanitizeNumericMetrics(out);
         if (rsumPayload) {
             try {
@@ -380,6 +386,13 @@
                 sanitized.aniseikonia_cyclotorsion_payload = JSON.parse(JSON.stringify(acPayload));
             } catch (e) {
                 sanitized.aniseikonia_cyclotorsion_payload = acPayload;
+            }
+        }
+        if (demPayload) {
+            try {
+                sanitized.dem_oculomotor_payload = JSON.parse(JSON.stringify(demPayload));
+            } catch (e) {
+                sanitized.dem_oculomotor_payload = demPayload;
             }
         }
         return sanitized;

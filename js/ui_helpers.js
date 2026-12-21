@@ -397,6 +397,7 @@ export const VT_DOCS_HREF = {
   accommodation: '/docs/accommodation_test.html',
   worth4dot: '/docs/worth4dot.html',
   aniseikoniaCyclotorsion: '/docs/aniseikonia_cyclotorsion.html',
+  oculomotorDem: '/docs/oculomotor_dem.html',
   dynamicVergence: '/docs/dynamic_vergence.html',
   // Nhóm 4 — Võng mạc, sắc giác & thần kinh
   amsler: '/docs/amsler_grid.html',
@@ -441,6 +442,7 @@ const VT_TEST_DOCS_MAP = {
   'accommodation': VT_DOCS_HREF.accommodation,
   'binocular': VT_DOCS_HREF.worth4dot,
   'binocular-aniseikonia-cyclotorsion': VT_DOCS_HREF.aniseikoniaCyclotorsion,
+  'binocular-oculomotor-dem': VT_DOCS_HREF.oculomotorDem,
   'dynamic-vergence': VT_DOCS_HREF.dynamicVergence,
   'retina-amsler': VT_DOCS_HREF.amsler,
   'retina-pelli-robson': VT_DOCS_HREF.pelliRobson,

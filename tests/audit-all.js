@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Audit toàn cục UI — Vision Therapy WebApp
- * Quét lần lượt 32 bài test chẩn đoán + 13 game trị liệu, kiểm tra render,
+ * Quét lần lượt 33 bài test chẩn đoán + 13 game trị liệu, kiểm tra render,
  * phím remote, lobby, asset tĩnh và lỗi console. Kết quả: JSON + tóm tắt.
  *
  * Chạy: npm run audit:ui

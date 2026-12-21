@@ -1,5 +1,5 @@
 /**
- * remote_catalog.js — Single Source of Truth cho 32 bài Khám (khớp 100%
+ * remote_catalog.js — Single Source of Truth cho 33 bài Khám (khớp 100%
  * data-test của #menu-diagnostic trong index.html), chia 6 nhóm.
  * Không chứa logic đo, chỉ dữ liệu danh mục dùng chung Host/Remote.
  */
@@ -39,6 +39,7 @@ const RAW_GROUPS = [
       { id: 'dynamic-vergence', label: 'Hợp thị Động', title: 'Biên độ Hợp thị Động' },
       { id: 'binocular-near-assessment', label: 'CISS · NPC · NRA/PRA', title: 'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)' },
       { id: 'binocular-aniseikonia-cyclotorsion', label: 'Aniseikonia · Xoay trục', title: 'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)' },
+      { id: 'binocular-oculomotor-dem', label: 'Vận nhãn đọc số (DEM)', title: 'Vận nhãn đọc số kiểu DEM (DEM-Style)' },
     ],
   },
   {

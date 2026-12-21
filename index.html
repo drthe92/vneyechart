@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/color_vision_d15.css">
   <link rel="stylesheet" href="css/binocular_near_assessment.css">
   <link rel="stylesheet" href="css/aniseikonia_cyclotorsion.css">
+  <link rel="stylesheet" href="css/oculomotor_dem.css">
   <link rel="stylesheet" href="css/ui_kit.css">
   <link rel="stylesheet" href="css/binocular_distance_a3.css">
   <!-- Firebase SDK 9.23.0 (compat, vendored — không phụ thuộc CDN) -->
@@ -213,6 +214,14 @@
               <line x1="12" y1="2" x2="12" y2="22"></line>
             </svg>
             <span class="menu-item-label">Aniseikonia · Xoay trục</span>
+          </a>
+
+          <a href="#" class="menu-item" data-test="binocular-oculomotor-dem" data-group="binocular" title="Vận nhãn đọc số kiểu DEM (DEM-Style)">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <path d="M7 8h2M12 8h2M17 8h.5M7 12h2M12 12h2M17 12h.5M7 16h2M12 16h2M17 16h.5"></path>
+            </svg>
+            <span class="menu-item-label">Vận nhãn đọc số (DEM)</span>
           </a>
 
           <!-- Group: Neuro-Ophthalmology (neuro) -->
@@ -428,6 +437,8 @@
   <script src="js/binocular_distance_model.js"></script>
   <!-- A4: Lõi dữ liệu Aniseikonia & Cyclotorsion (UMD classic) -->
   <script src="js/aniseikonia_cyclotorsion_model.js"></script>
+  <!-- A5: Lõi dữ liệu Vận nhãn đọc số kiểu DEM (UMD classic) -->
+  <script src="js/oculomotor_dem_model.js"></script>
   <!-- B8 phần 6: Chỉ số lâm sàng + nhận định tham chiếu (tách từ exam_session_manager.js) -->
   <script src="js/clinical_interpretation.js"></script>
   <!-- B8 phần 5: Báo cáo EMR Phần I + In/PDF (tách từ exam_session_manager.js) -->

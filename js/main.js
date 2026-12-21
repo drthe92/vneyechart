@@ -47,6 +47,7 @@ import dynamicVergence from '../modules/dynamic_vergence.js';
 import accommodationModule from '../modules/accommodation_test.js';
 import binocularNearAssessmentModule from '../modules/binocular_near_assessment.js';
 import aniseikoniaCyclotorsionModule from '../modules/aniseikonia_cyclotorsion.js';
+import oculomotorDemModule from '../modules/oculomotor_dem.js';
 
 // ----- Maddox Grid (Heterophoria) -----
 import { MaddoxGridModule } from '../modules/maddox_grid_module.js';
@@ -333,6 +334,8 @@ const TEST_DISTANCE_GROUPS = Object.freeze({
   'binocular-near-assessment': 'NEAR',
   // A4: Aniseikonia & Cyclotorsion — mặc định Gần (Awaya / Double Maddox gần).
   'binocular-aniseikonia-cyclotorsion': 'NEAR',
+  // A5: Vận nhãn đọc số kiểu DEM — chuẩn đọc gần 40 cm.
+  'binocular-oculomotor-dem': 'NEAR',
   // Võng mạc: Amsler/Pelli-Robson/Ishihara có override cự ly khóa bên dưới.
   'retina-amsler': 'NEAR',
   'retina-ishihara': 'NEAR',
@@ -357,6 +360,7 @@ const TEST_DISTANCE_M = Object.freeze({
   'accommodation': 0.4,
   'near-fcc-grid': 0.4,
   'binocular-near-assessment': 0.4,
+  'binocular-oculomotor-dem': 0.4,
   'retina-ishihara': 0.75,
 });
 
@@ -419,6 +423,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'accommodation',
   'binocular-near-assessment',
   'binocular-aniseikonia-cyclotorsion',
+  'binocular-oculomotor-dem',
   'dynamic-fixation',
   'hiding-heidi',
 ]);
@@ -935,6 +940,9 @@ registerTestModule(binocularNearAssessmentModule); // id: 'binocular-near-assess
 
 // ----- A4: Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh) — Khuôn B 2 tab -----
 registerTestModule(aniseikoniaCyclotorsionModule); // id: 'binocular-aniseikonia-cyclotorsion'
+
+// ----- A5: Vận nhãn đọc số kiểu DEM (DEM-Style) — Khuôn B bảng số -----
+registerTestModule(oculomotorDemModule); // id: 'binocular-oculomotor-dem'
 
 // ----- Schober Test (Heterophoria) -----
 registerTestModule(schoberTestModule);     // id: 'schober-heterophoria'

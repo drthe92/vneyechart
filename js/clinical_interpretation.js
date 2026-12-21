@@ -98,6 +98,16 @@
             return '—';
         }
 
+        // A5 — Vận nhãn đọc số kiểu DEM (DEM-Style): ủy quyền cho lõi dùng chung.
+        if (/binocular-oculomotor-dem/.test(moduleId) ||
+            /vận nhãn đọc số|dem-style|\bdem\b/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.OculomotorDemModel : null;
+            if (model && typeof model.interpretDemResult === 'function') {
+                return model.interpretDemResult(result);
+            }
+            return '—';
+        }
+
         // Nhi khoa — Định thị động (CSM): module gửi testId + clinical_metrics.
         if (/dynamic[\s_-]?fixation|định thị nhi/.test(type) || /dynamic-fixation/.test(moduleId)) {
             const readGrade = (needle) => {
