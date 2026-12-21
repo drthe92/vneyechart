@@ -4,9 +4,10 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-bc6c7b0d';
+self.APP_CACHE = 'vision-emr-app-0e794da3';
 
 self.PRECACHE_APP_SHELL = [
+  '/css/binocular_distance_a3.css',
   '/css/binocular_near_assessment.css',
   '/css/color_vision_d15.css',
   '/css/credit_card_calibration.css',
@@ -69,6 +70,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/snellen_va.html',
   '/docs/worth4dot.html',
   '/index.html',
+  '/js/binocular_distance_model.js',
   '/js/calibration.js',
   '/js/clinic_settings.js',
   '/js/clinical_interpretation.js',

@@ -305,8 +305,12 @@
             return 'Chưa đủ dữ liệu để nhận định';
         }
 
-        // Worth 4 Dot
+        // Worth 4 Dot — A3 ủy quyền cho lõi dùng chung (Xa/Gần + chéo Monofixation).
         if (/worth/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.BinocularDistanceModel : null;
+            if (model && typeof model.interpretWorth4Dot === 'function') {
+                return model.interpretWorth4Dot(result);
+            }
             const v = String(find(['kết quả', 'result']) || '').toLowerCase();
             if (v.includes('hợp thị')) return 'Hợp thị bình thường (4 hình)';
             if (v.includes('song thị')) return '⚠️ Song thị — cần đánh giá hợp thị';
@@ -380,6 +384,10 @@
         // Tham chiếu Morgan (1944) / Scheiman & Wick: BI 13/21/13, BO 17/21/11;
         // ngưỡng CITT cho PFV: BO Blur/Break < 15Δ; Sheard: dự trữ ≥ 2 × phoria.
         if (/dynamic_fusional_vergence|dynamic fusional|hợp thị động/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.BinocularDistanceModel : null;
+            if (model && typeof model.interpretDynamicVergence === 'function') {
+                return model.interpretDynamicVergence(result);
+            }
             const numLoose = (v) => {
                 if (v === null || v === undefined) return null;
                 const match = String(v).match(/-?\d+(?:[.,]\d+)?/);
@@ -473,8 +481,12 @@
             return `${abnormal ? '⚠️ ' : '✅ '}${head}${notes.length ? ' — ' + notes.join('; ') : ''}`;
         }
 
-        // Schober heterophoria
+        // Schober heterophoria — A3 ủy quyền cho lõi dùng chung (ngưỡng Xa/Gần).
         if (/schober/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.BinocularDistanceModel : null;
+            if (model && typeof model.interpretSchober === 'function') {
+                return model.interpretSchober(result);
+            }
             const vals = Object.entries(metrics)
                 .filter(([k]) => /prism|horizontal|vertical|lệch/.test(String(k).toLowerCase()))
                 .map(([, v]) => num(v))

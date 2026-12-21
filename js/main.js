@@ -399,6 +399,7 @@ const DISTANCE_INDICATOR_IDS = new Set([
   'jcc-simulation',
   'binocular-balance',
   'schober-heterophoria',
+  'binocular',
   // Bài nhìn gần có đọc window.__calibrator.distanceM (prism→mm, disparity)
   // hoặc cần ghi nhận đúng cự ly đã đo → hiện chip "Đo tại: X m".
   'dynamic-vergence',
@@ -419,6 +420,25 @@ const DISTANCE_INDICATOR_IDS = new Set([
 ]);
 
 /**
+ * Nhóm khoảng cách động của bài test: module có `getDistanceGroup()` trả
+ * 'FAR' | 'NEAR' theo chế độ Xa/Gần đang chọn thì ưu tiên dùng; ngược lại
+ * giữ nhóm tĩnh trong TEST_DISTANCE_GROUPS. Vẫn từ chối testId chưa đăng ký.
+ * @param {string} testId
+ * @returns {'FAR'|'NEAR'|null}
+ */
+function resolveDistanceGroup(testId) {
+  if (!Object.prototype.hasOwnProperty.call(TEST_DISTANCE_GROUPS, testId)) return null;
+  const mod = getTestModule(testId);
+  if (mod && typeof mod.getDistanceGroup === 'function') {
+    try {
+      const dynamicGroup = mod.getDistanceGroup();
+      if (dynamicGroup === 'FAR' || dynamicGroup === 'NEAR') return dynamicGroup;
+    } catch (e) { /* fallback nhóm tĩnh */ }
+  }
+  return TEST_DISTANCE_GROUPS[testId];
+}
+
+/**
  * Cự ly mục tiêu của bài test: override khóa cứng nếu có, ngược lại theo
  * preset nhóm FAR/NEAR. Trả null nếu testId chưa đăng ký.
  * @param {string} testId
@@ -431,7 +451,7 @@ function getExpectedDistanceForTest(testId) {
   }
   const cal = window.__calibrator;
   if (!cal) return null;
-  const group = TEST_DISTANCE_GROUPS[testId];
+  const group = resolveDistanceGroup(testId);
   if (group === 'NEAR') return parseFloat(cal.distanceNearM) || 0.4;
   return parseFloat(cal.distanceFarM) || 4;
 }
@@ -453,7 +473,7 @@ function applyDistanceGroup(testId) {
     console.error(`[Main] Test "${testId}" chưa đăng ký trong TEST_DISTANCE_GROUPS — từ chối fallback FAR.`);
     return false;
   }
-  const group = TEST_DISTANCE_GROUPS[testId];
+  const group = resolveDistanceGroup(testId);
 
   let changed = false;
 

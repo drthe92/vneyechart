@@ -274,6 +274,7 @@
             'Auto Near VA': 2, 'Near LogMAR': 2, 'Near Lea Symbols': 2,
             'Auto Contrast E': 3, 'Retina Pelli-Robson': 3, 'Retina Contrast': 3,
             'Auto Stereo Random Dot': 4, 'Worth 4 Dot': 4,
+            'Worth 4 Dot (Xa)': 4, 'Worth 4 Dot (Gần)': 4.1,
             'HRR Color Vision (Screening)': 5,
         };
         const _clinicalRank = (r) => (r && CLINICAL_ORDER[r.test_type] != null) ? CLINICAL_ORDER[r.test_type] : 5;
@@ -308,7 +309,11 @@
                     second: '2-digit'
                 });
                 const metricsStr = formatClinicalMetrics(result.clinical_metrics);
-                const safeTestType = escapeHtml(result.test_type);
+                const reportTestType = (window.BinocularDistanceModel &&
+                    typeof window.BinocularDistanceModel.getReportTestTypeLabel === 'function')
+                    ? window.BinocularDistanceModel.getReportTestTypeLabel(result)
+                    : result.test_type;
+                const safeTestType = escapeHtml(reportTestType);
                 const interpretation = escapeHtml(getClinicalInterpretation(result));
 
                 if (isPrintMode) {

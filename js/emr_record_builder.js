@@ -237,6 +237,8 @@
         'FCC Near Cross Cylinder (40cm)': { test_id: 'near-fcc-grid', label: 'FCC gần 40cm' },
         'Binocular Spherical Balance': { test_id: 'binocular-balance', label: 'Cân bằng cầu hai mắt' },
         'Worth 4 Dot': { test_id: 'binocular', label: 'Worth 4 Dot' },
+        'Worth 4 Dot (Xa)': { test_id: 'binocular', label: 'Worth 4 Dot (Xa)' },
+        'Worth 4 Dot (Gần)': { test_id: 'binocular', label: 'Worth 4 Dot (Gần)' },
         'Stereo Anaglyph': { test_id: 'binocular-stereo', label: 'Stereo Anaglyph' },
         'Accommodation & Flipper ±2.00D': { test_id: 'accommodation', label: 'Điều tiết' },
         'Dynamic_Fusional_Vergence': { test_id: 'dynamic-vergence', label: 'Biên độ hợp thị động' },

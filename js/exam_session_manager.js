@@ -48,6 +48,8 @@
         'JCC (Jackson Cross Cylinder)',
         'Astigmatism (JCC Simulation)',
         'Worth 4 Dot',
+        'Worth 4 Dot (Xa)',
+        'Worth 4 Dot (Gần)',
         'Accommodation & Flipper ±2.00D',
         'Duochrome (Red-Green)',
         'Ishihara Color Test',
