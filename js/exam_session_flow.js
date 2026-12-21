@@ -22,6 +22,236 @@
     // Khóa hàng đợi hồ sơ tạo khi offline, chờ có mạng đẩy lên Firestore.
     const PENDING_PATIENT_SYNC_KEY = 'vision_pending_patient_sync';
 
+    const CLINIC_ID_RE = /^[a-z0-9][a-z0-9_-]{3,31}$/;
+    const GUEST_TRIAL_PREFIX = 'vt.guest.trial.v1.';
+    const CONSENT_VERSION = '1.0';
+
+    // ================================================================
+    //  Multi-Tenant (Đợt 2): phòng khám / khách / 2 đồng ý
+    // ================================================================
+    function isValidClinicId(value) {
+        return typeof value === 'string' && CLINIC_ID_RE.test(value);
+    }
+
+    function hasTenantLayer() {
+        return !!(window.TenantAuth && (
+            typeof window.TenantAuth.getActiveClinicId === 'function' ||
+            typeof window.TenantAuth.isClinicMode === 'function'
+        ));
+    }
+
+    function getActiveClinicId() {
+        if (!hasTenantLayer()) return null;
+        try {
+            const ta = window.TenantAuth;
+            if (typeof ta.getActiveClinicId === 'function') {
+                const cid = ta.getActiveClinicId();
+                return isValidClinicId(cid) ? cid : null;
+            }
+            if (typeof ta.isClinicMode === 'function' && ta.isClinicMode() && ta.getState) {
+                const st = ta.getState();
+                return st && isValidClinicId(st.clinicId) ? st.clinicId : null;
+            }
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function isClinicModeNow() {
+        if (!hasTenantLayer()) return false;
+        try {
+            const ta = window.TenantAuth;
+            if (typeof ta.isClinicMode === 'function') return !!ta.isClinicMode();
+        } catch (e) { /* ignore */ }
+        return !!getActiveClinicId();
+    }
+
+    function isGuestMode() {
+        return hasTenantLayer() && !isClinicModeNow();
+    }
+
+    function isLegacyStandalone() {
+        return !hasTenantLayer();
+    }
+
+    function getConsentManager() {
+        return window.ConsentManager || null;
+    }
+
+    function defaultConsentsObject() {
+        return {
+            cloudEmr: false,
+            cloudEmrAt: null,
+            researchDeid: false,
+            researchDeidAt: null,
+            version: CONSENT_VERSION,
+        };
+    }
+
+    function getClinicConsentDefaults() {
+        const cm = getConsentManager();
+        if (cm && typeof cm.getClinicDefaults === 'function') {
+            try {
+                const d = cm.getClinicDefaults(getActiveClinicId()) || defaultConsentsObject();
+                return { cloudEmr: d.cloudEmr === true, researchDeid: d.researchDeid === true };
+            } catch (e) { /* ignore */ }
+        }
+        return { cloudEmr: false, researchDeid: false };
+    }
+
+    /**
+     * Đọc 2 checkbox đồng ý trong modal Bắt đầu khám (mặc định TẮT).
+     * Phòng khám có mặc định ban đầu (ConsentManager) → checkbox chưa bị
+     * người dùng đổi dùng mặc định đó; người dùng tick/bỏ tick tường minh
+     * (dataset.touched='1') luôn thắng mặc định.
+     */
+    function readConsentInputs() {
+        if (isGuestMode()) {
+            return { cloudEmr: false, researchDeid: false, source: 'guest' };
+        }
+        const cloudEl = document.getElementById('consent-cloud-emr');
+        const researchEl = document.getElementById('consent-research-deid');
+        if (cloudEl || researchEl) {
+            const cloudChecked = !!(cloudEl && cloudEl.checked);
+            const researchChecked = !!(researchEl && researchEl.checked);
+            if (isClinicModeNow()) {
+                const defaults = getClinicConsentDefaults();
+                const cloudTouched = !!(cloudEl && cloudEl.dataset && cloudEl.dataset.touched === '1');
+                const researchTouched = !!(researchEl && researchEl.dataset && researchEl.dataset.touched === '1');
+                return {
+                    cloudEmr: cloudTouched ? cloudChecked : (cloudChecked || defaults.cloudEmr === true),
+                    researchDeid: researchTouched ? researchChecked : (researchChecked || defaults.researchDeid === true),
+                    source: 'patient',
+                };
+            }
+            return {
+                cloudEmr: cloudChecked,
+                researchDeid: researchChecked,
+                source: 'patient',
+            };
+        }
+        if (isClinicModeNow()) {
+            const d = getClinicConsentDefaults();
+            return {
+                cloudEmr: d.cloudEmr === true,
+                researchDeid: d.researchDeid === true,
+                source: 'clinic-default',
+            };
+        }
+        // Legacy standalone (không có TenantAuth, dùng cho unit test cũ).
+        if (isLegacyStandalone()) {
+            return { cloudEmr: true, researchDeid: false, source: 'legacy' };
+        }
+        return { cloudEmr: false, researchDeid: false, source: 'default-off' };
+    }
+
+    function buildConsentsForPatient(flags) {
+        const f = flags || readConsentInputs();
+        const cm = getConsentManager();
+        const cid = getActiveClinicId();
+        if (cm && typeof cm.resolveForPatient === 'function' && cid) {
+            return cm.resolveForPatient(cid, {
+                cloudEmr: f.cloudEmr === true,
+                researchDeid: f.researchDeid === true,
+            });
+        }
+        const now = Date.now();
+        return {
+            cloudEmr: f.cloudEmr === true,
+            cloudEmrAt: f.cloudEmr === true ? now : null,
+            researchDeid: f.researchDeid === true,
+            researchDeidAt: f.researchDeid === true ? now : null,
+            version: CONSENT_VERSION,
+        };
+    }
+
+    function isCloudEmrAllowed(consents) {
+        if (isGuestMode()) return false;
+        if (isLegacyStandalone()) return true;
+        return isClinicModeNow() && !!(consents && consents.cloudEmr === true);
+    }
+
+    function resolveExamConsents(exam) {
+        if (exam && exam.consents && typeof exam.consents === 'object') {
+            return exam.consents;
+        }
+        if (isClinicModeNow()) {
+            const cm = getConsentManager();
+            if (cm && typeof cm.getClinicDefaults === 'function') {
+                return cm.getClinicDefaults(getActiveClinicId());
+            }
+            return defaultConsentsObject();
+        }
+        return defaultConsentsObject();
+    }
+
+    // ---------- Lưu trữ tenant-aware (clinic namespace / guest session / legacy) ----------
+    function getSessionStorageSafe() {
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+            if (window.sessionStorage) return window.sessionStorage;
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function getGuestTrialRaw(key) {
+        const ts = window.TenantStorage;
+        if (ts && typeof ts.getGuestTrial === 'function') {
+            try { return ts.getGuestTrial(key); } catch (e) { /* fallback */ }
+        }
+        const ss = getSessionStorageSafe();
+        if (!ss) return null;
+        try { return ss.getItem(GUEST_TRIAL_PREFIX + key); } catch (e) { return null; }
+    }
+
+    function setGuestTrialRaw(key, value) {
+        const ts = window.TenantStorage;
+        if (ts && typeof ts.setGuestTrial === 'function') {
+            try { return ts.setGuestTrial(key, value); } catch (e) { /* fallback */ }
+        }
+        const ss = getSessionStorageSafe();
+        if (!ss) return false;
+        try { ss.setItem(GUEST_TRIAL_PREFIX + key, String(value)); return true; } catch (e) { return false; }
+    }
+
+    function removeGuestTrialRaw(key) {
+        const ss = getSessionStorageSafe();
+        if (!ss) return false;
+        try { ss.removeItem(GUEST_TRIAL_PREFIX + key); return true; } catch (e) { return false; }
+    }
+
+    function getStoredField(key) {
+        if (isGuestMode()) return getGuestTrialRaw(key);
+        if (hasTenantLayer() && window.TenantStorage && typeof window.TenantStorage.getItem === 'function') {
+            return window.TenantStorage.getItem(key);
+        }
+        if (typeof window.SettingsStore !== 'undefined') return window.SettingsStore.get(key);
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+
+    function setStoredField(key, value) {
+        if (isGuestMode()) return setGuestTrialRaw(key, value);
+        if (hasTenantLayer() && window.TenantStorage && typeof window.TenantStorage.setItem === 'function') {
+            return window.TenantStorage.setItem(key, value);
+        }
+        if (typeof window.SettingsStore !== 'undefined') {
+            const ok = window.SettingsStore.set(key, value);
+            return ok !== false;
+        }
+        try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
+    }
+
+    function removeStoredField(key) {
+        if (isGuestMode()) return removeGuestTrialRaw(key);
+        if (hasTenantLayer() && window.TenantStorage && typeof window.TenantStorage.removeItem === 'function') {
+            return window.TenantStorage.removeItem(key);
+        }
+        if (typeof window.SettingsStore !== 'undefined') {
+            window.SettingsStore.remove(key);
+            return true;
+        }
+        try { localStorage.removeItem(key); return true; } catch (e) { return false; }
+    }
+
     // Helper + DOM của module chủ (exam_session_manager.js). Giá trị dự phòng
     // chỉ chạy khi create() chưa được gọi (trước DOMContentLoaded).
     let showModal = function (modal) {
@@ -85,11 +315,18 @@
      * @param {string} yob - Năm sinh
      * @returns {string} patientId dạng phone_name_yob
      */
-    function buildPatientId(phone, name, yob) {
+    function buildPatientId(phone, name, yob, clinicId) {
         const phonePart = (phone || 'UNKNOWN').trim();
         const namePart = normalizeString(name || '');
         const yobPart = (yob || 'NOYOB').trim();
-        return `${phonePart}_${namePart}_${yobPart}`;
+        const base = `${phonePart}_${namePart}_${yobPart}`;
+        const cid = clinicId !== undefined ? clinicId : getActiveClinicId();
+        if (isValidClinicId(cid)) return `${cid}__${base}`;
+        return base;
+    }
+
+    function buildGuestTrialPatientId() {
+        return 'guest_trial_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     }
 
     // ================================================================
@@ -141,50 +378,61 @@
 
     /** Đưa hồ sơ vào Outbox (fallback: hàng đợi localStorage cũ nếu thiếu module). */
     function enqueuePatientForSync(patientId, profile) {
+        if (isGuestMode()) return false;
+        if (hasTenantLayer()) {
+            if (!isClinicModeNow()) return false;
+            const cid = getActiveClinicId();
+            if (!isValidClinicId(cid)) return false;
+            if (!profile || profile.clinicId !== cid) return false;
+            if (!isCloudEmrAllowed(profile.consents)) return false;
+        }
         try {
             const queue = window.OfflineSyncQueue;
             if (queue && typeof queue.enqueuePatient === 'function') {
                 queue.enqueuePatient(patientId, profile);
-                return;
+                return true;
             }
         } catch (e) { /* ignore */ }
-        queuePendingPatientSync(patientId, profile);
+        if (isLegacyStandalone()) {
+            queuePendingPatientSync(patientId, profile);
+            return true;
+        }
+        return false;
     }
 
     /**
      * Ghi nhận bệnh nhân đang khám + đồng bộ level rồi mở phiên khám.
      * Tách ra để nhánh online/offline/cache dùng chung một hành vi.
      */
-    function startExamForPatient(patientId, nameInput, yearInput, protocolInput) {
-        if (typeof window.SettingsStore !== 'undefined') {
-            window.SettingsStore.set("currentPatientId", patientId);
-            window.SettingsStore.set("currentPatientName", nameInput);
-            window.SettingsStore.set("currentPatientYob", yearInput);
-            window.SettingsStore.set("currentProtocol", protocolInput);
-        } else {
-            localStorage.setItem("currentPatientId", patientId);
-            localStorage.setItem("currentPatientName", nameInput);
-            localStorage.setItem("currentPatientYob", yearInput);
-            localStorage.setItem("currentProtocol", protocolInput);
-        }
-        if (typeof window.migrateTherapyLevelsToPatient === 'function') {
+    function startExamForPatient(patientId, nameInput, yearInput, protocolInput, options) {
+        const opts = options || {};
+        const consents = opts.consents || buildConsentsForPatient(readConsentInputs());
+        const guestTrial = !!opts.guestTrial || isGuestMode();
+        setStoredField("currentPatientId", patientId);
+        setStoredField("currentPatientName", nameInput);
+        setStoredField("currentPatientYob", yearInput);
+        setStoredField("currentProtocol", protocolInput);
+        if (!guestTrial && typeof window.migrateTherapyLevelsToPatient === 'function') {
             // [FIX LEVEL] Chuyển khóa level toàn cục cũ → khóa riêng theo bệnh nhân
             window.migrateTherapyLevelsToPatient(patientId);
         }
-        // [CẢI THIỆN SPLASH + HIỆU NĂNG] Đồng bộ level M1..M12 bằng 1 lần chạy
-        if (typeof window.syncAllTherapyLevels === 'function') {
-            window.syncAllTherapyLevels(patientId);
-        } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
-            window.syncM12ProgressFromFirebase(patientId, 'M12');
-            window.syncM12ProgressFromFirebase(patientId, 'M1');
-            window.syncM12ProgressFromFirebase(patientId, 'M2');
-            window.syncM12ProgressFromFirebase(patientId, 'M5');
-            window.syncM12ProgressFromFirebase(patientId, 'M7');
-            window.syncM12ProgressFromFirebase(patientId, 'M8');
-            window.syncM12ProgressFromFirebase(patientId, 'M9');
-            window.syncM12ProgressFromFirebase(patientId, 'M10');
-            window.syncM12ProgressFromFirebase(patientId, 'M11');
-            window.syncM12ProgressFromFirebase(patientId, 'M4');
+        // [CẢI THIỆN SPLASH + HIỆU NĂNG] Chỉ đồng bộ level từ Firestore khi
+        // phiên phòng khám đã bật cloudEmr (hoặc legacy standalone).
+        if (!guestTrial && isCloudEmrAllowed(consents)) {
+            if (typeof window.syncAllTherapyLevels === 'function') {
+                window.syncAllTherapyLevels(patientId);
+            } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
+                window.syncM12ProgressFromFirebase(patientId, 'M12');
+                window.syncM12ProgressFromFirebase(patientId, 'M1');
+                window.syncM12ProgressFromFirebase(patientId, 'M2');
+                window.syncM12ProgressFromFirebase(patientId, 'M5');
+                window.syncM12ProgressFromFirebase(patientId, 'M7');
+                window.syncM12ProgressFromFirebase(patientId, 'M8');
+                window.syncM12ProgressFromFirebase(patientId, 'M9');
+                window.syncM12ProgressFromFirebase(patientId, 'M10');
+                window.syncM12ProgressFromFirebase(patientId, 'M11');
+                window.syncM12ProgressFromFirebase(patientId, 'M4');
+            }
         }
         hideModal(getStartExamModal());
         const formEl = document.getElementById("start-exam-form");
@@ -193,23 +441,50 @@
         const ybEl = document.getElementById("patient-yob");
         if (nmEl) nmEl.disabled = false;
         if (ybEl) ybEl.disabled = false;
-        startExam(nameInput, yearInput, patientId);
+        startExam(nameInput, yearInput, patientId, {
+            consents: consents,
+            clinicId: getActiveClinicId(),
+            guestTrial: guestTrial,
+        });
     }
 
     /** Mở phiên khám offline: hồ sơ vào Outbox, phiên chạy ngay trên máy. */
-    function startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput) {
-        enqueuePatientForSync(patientId, {
+    function startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput, options) {
+        const opts = options || {};
+        const consents = opts.consents || buildConsentsForPatient(readConsentInputs());
+        const profile = {
             phone: phoneInput,
             patientName: nameInput,
             yob: yearInput,
             examTimestamp: Date.now(),
             status: "Active",
-            protocol: protocolInput
+            protocol: protocolInput,
+        };
+        if (hasTenantLayer()) {
+            profile.clinicId = getActiveClinicId();
+            profile.consents = consents;
+        }
+        enqueuePatientForSync(patientId, profile);
+        startExamForPatient(patientId, nameInput, yearInput, protocolInput, {
+            consents: consents,
+            clinicId: getActiveClinicId(),
         });
-        startExamForPatient(patientId, nameInput, yearInput, protocolInput);
         try {
-            showToast('📴 Đang offline — phiên khám lưu trên máy, hồ sơ sẽ tự đồng bộ khi có mạng.');
+            if (hasTenantLayer() && isClinicModeNow() && !isCloudEmrAllowed(consents)) {
+                showToast('Chỉ lưu trên máy (chưa bật đồng bộ online)');
+            } else {
+                showToast('📴 Đang offline — phiên khám lưu trên máy, hồ sơ sẽ tự đồng bộ khi có mạng.');
+            }
         } catch (x) { /* ignore */ }
+    }
+
+    /** Mở phiên lưu cục bộ trong namespace phòng khám (cloudEmr tắt). */
+    function startLocalOnlyExamSession(patientId, nameInput, yearInput, protocolInput, consents) {
+        startExamForPatient(patientId, nameInput, yearInput, protocolInput, {
+            consents: consents,
+            clinicId: getActiveClinicId(),
+        });
+        try { showToast('Chỉ lưu trên máy (chưa bật đồng bộ online)'); } catch (x) { /* ignore */ }
     }
 
     async function handleSessionStart(event) {
@@ -219,6 +494,20 @@
         let name = document.getElementById("patient-name") ? document.getElementById("patient-name").value.trim() : "";
         let yob = document.getElementById("patient-yob") ? document.getElementById("patient-yob").value.trim() : "";
         const protocolInput = document.getElementById("input_protocol") ? document.getElementById("input_protocol").value : "exam";
+
+        // [MULTI-TENANT] Chế độ Khách: chỉ mở phiên thử tạm ẩn danh (RAM /
+        // sessionStorage), tuyệt đối không chạm Firestore / Outbox / EMR thật.
+        if (isGuestMode()) {
+            const trialId = buildGuestTrialPatientId();
+            const trialName = name || 'Khách';
+            const trialYob = yob || 'N/A';
+            startExamForPatient(trialId, trialName, trialYob, protocolInput, {
+                guestTrial: true,
+                consents: defaultConsentsObject(),
+            });
+            try { showToast('Chế độ Khách — phiên thử tạm, không lưu EMR. Đăng nhập phòng khám để lưu hồ sơ.'); } catch (x) { /* ignore */ }
+            return;
+        }
 
         // Kiểm tra trạng thái nút Khám ẩn danh
         const isAnonymous = document.getElementById("anonymous-check") ? document.getElementById("anonymous-check").checked : false;
@@ -243,9 +532,20 @@
         const nameInput = name;
         const yearInput = yob;
 
-        const patientId = buildPatientId(phoneInput, nameInput, yearInput);
+        const consentFlags = readConsentInputs();
+        const consents = buildConsentsForPatient(consentFlags);
+        const clinicId = getActiveClinicId();
+        const patientId = buildPatientId(phoneInput, nameInput, yearInput, clinicId);
+
+        // [MULTI-TENANT] Phòng khám đã đăng nhập nhưng TẮT cloudEmr:
+        // chỉ lưu cục bộ trong namespace clinicId, 0 request Firestore.
+        if (hasTenantLayer() && isClinicModeNow() && !isCloudEmrAllowed(consents)) {
+            startLocalOnlyExamSession(patientId, nameInput, yearInput, protocolInput, consents);
+            return;
+        }
 
         const patientRef = db.collection("Patients").doc(patientId);
+        const examOpts = { consents: consents, clinicId: clinicId };
 
         // [B4] Offline-first: khi đã biết mất WAN thì KHÔNG chờ get() mạng
         // (Firestore persistence treo vô hạn). Đọc cache 1.5s → có hồ sơ thì
@@ -253,9 +553,9 @@
         if (!isWanOnline()) {
             const cachedDoc = await readPatientDocFromCache(patientRef, 1500);
             if (cachedDoc && cachedDoc.exists) {
-                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput, examOpts);
             } else {
-                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput);
+                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput, examOpts);
             }
             return;
         }
@@ -270,14 +570,14 @@
                 doc = cachedDoc;
             } else {
                 // Không tới được máy chủ → khám offline ngay (đã có cảnh báo toast).
-                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput);
+                startOfflineExamSession(patientId, phoneInput, nameInput, yearInput, protocolInput, examOpts);
                 return;
             }
         }
 
         try {
             if (doc.exists) {
-                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput, examOpts);
             } else {
                 const confirmMsg = "Hệ thống không tìm thấy hồ sơ cũ.\n\n- Nếu đây là người bệnh mới, bấm 'OK' để tạo hồ sơ.\n- Nếu gõ sai thông tin, bấm 'Hủy' để sửa lại.";
                 if (typeof window.showGlobalConfirm === 'function') {
@@ -306,6 +606,17 @@
         let nameInput = document.getElementById("patient-name") ? document.getElementById("patient-name").value.trim() : "";
         let yearInput = document.getElementById("patient-yob") ? document.getElementById("patient-yob").value.trim() : "";
         const protocolInput = document.getElementById("input_protocol") ? document.getElementById("input_protocol").value : "exam";
+
+        if (isGuestMode()) {
+            const trialId = buildGuestTrialPatientId();
+            startExamForPatient(trialId, nameInput || 'Khách', yearInput || 'N/A', protocolInput, {
+                guestTrial: true,
+                consents: defaultConsentsObject(),
+            });
+            try { showToast('Chế độ Khách — phiên thử tạm, không lưu EMR.'); } catch (x) { /* ignore */ }
+            return;
+        }
+
         // [FIX ẨN DANH] handleSessionStart đặt giá trị mặc định vào biến cục bộ
         // nhưng hàm này đọc lại DOM (ô phone/yob trống, name="Ẩn danh") nên từng
         // sinh ID rác UNKNOWN_andanh_NOYOB + payload phone rỗng → rules từ chối.
@@ -322,7 +633,19 @@
             showGlobalDialogSafe("Vui lòng nhập đầy đủ Số điện thoại, Họ và Tên, Năm sinh.", { title: 'Thiếu thông tin', type: 'warning' });
             return;
         }
-        const patientId = buildPatientId(phoneInput, nameInput, yearInput);
+        const consentFlags = readConsentInputs();
+        const consents = buildConsentsForPatient(consentFlags);
+        const clinicId = getActiveClinicId();
+        const patientId = buildPatientId(phoneInput, nameInput, yearInput, clinicId);
+        const examOpts = { consents: consents, clinicId: clinicId };
+
+        // [MULTI-TENANT] Tắt cloudEmr → chỉ lưu cục bộ, không gọi Firestore.
+        if (hasTenantLayer() && isClinicModeNow() && !isCloudEmrAllowed(consents)) {
+            hideModal(getStartExamModal());
+            startLocalOnlyExamSession(patientId, nameInput, yearInput, protocolInput, consents);
+            return;
+        }
+
         const patientRef = db.collection("Patients").doc(patientId);
         const dataToSave = {
             phone: phoneInput,
@@ -332,6 +655,10 @@
             status: "Active",
             protocol: protocolInput
         };
+        if (hasTenantLayer()) {
+            dataToSave.clinicId = clinicId;
+            dataToSave.consents = consents;
+        }
 
         // Đã xác nhận tạo hồ sơ: đóng modal Bắt đầu khám ngay để không nằm đè
         // dialog lỗi/tiến trình và tránh bấm submit lặp trong lúc chờ mạng.
@@ -340,7 +667,7 @@
         // [B4] Offline: không chờ mạng, đưa hồ sơ vào Outbox rồi mở phiên ngay.
         if (!isWanOnline()) {
             enqueuePatientForSync(patientId, dataToSave);
-            startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+            startExamForPatient(patientId, nameInput, yearInput, protocolInput, examOpts);
             try { showToast('📴 Đang offline — hồ sơ xếp hàng, tự đồng bộ khi có mạng.'); } catch (x) { /* ignore */ }
             return;
         }
@@ -348,12 +675,12 @@
         try {
             // [B4] set() timeout 4s: mạng chập chờn → chuyển sang Outbox thay vì treo.
             await withPromiseTimeout(patientRef.set(dataToSave), 4000, 'timeout');
-            startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+            startExamForPatient(patientId, nameInput, yearInput, protocolInput, examOpts);
         } catch (error) {
             // Mất mạng/timeout: KHÔNG chặn bác sĩ — xếp Outbox + mở phiên ngay.
             if (!isAuthOrPermissionError(error)) {
                 enqueuePatientForSync(patientId, dataToSave);
-                startExamForPatient(patientId, nameInput, yearInput, protocolInput);
+                startExamForPatient(patientId, nameInput, yearInput, protocolInput, examOpts);
                 try { showToast('📴 Chưa gửi được hồ sơ lên máy chủ — đã xếp hàng đồng bộ.'); } catch (x) { /* ignore */ }
                 return;
             }
@@ -433,6 +760,15 @@
     function persistEmrPayload(key, payload, loud) {
         const attemptWrite = () => {
             try {
+                // Khách: chỉ ghi tạm vào sessionStorage ẩn danh, không chạm localStorage EMR.
+                if (isGuestMode()) {
+                    return setGuestTrialRaw(key, payload) ? true : false;
+                }
+                // Phòng khám: bắt buộc ghi vào namespace theo clinicId.
+                if (hasTenantLayer() && window.TenantStorage &&
+                    typeof window.TenantStorage.setItem === 'function') {
+                    return window.TenantStorage.setItem(key, payload) === true;
+                }
                 let ok;
                 if (typeof window.SettingsStore !== 'undefined') {
                     ok = window.SettingsStore.set(key, payload);
@@ -468,6 +804,9 @@
 
     /** Xếp hồ sơ vào hàng chờ (dedupe theo patientId, best-effort). */
     function queuePendingPatientSync(patientId, profile) {
+        // [MULTI-TENANT] Hàng đợi legacy không có clinicId/consents → chỉ dùng
+        // cho chế độ standalone cũ; phòng khám/khách hiện đại đi qua Outbox.
+        if (hasTenantLayer()) return;
         try {
             const raw = localStorage.getItem(PENDING_PATIENT_SYNC_KEY);
             const list = raw ? JSON.parse(raw) : [];
@@ -484,6 +823,8 @@
      * phone/patientName/yob string); đã có → thôi. Rớt mạng/quyền → giữ lại.
      */
     async function flushPendingPatientSync() {
+        // [MULTI-TENANT] Không tự đẩy hàng đợi legacy (thiếu clinicId/consents).
+        if (hasTenantLayer()) return;
         let list;
         try {
             list = JSON.parse(localStorage.getItem(PENDING_PATIENT_SYNC_KEY) || '[]');
@@ -530,7 +871,7 @@
      */
     function restoreSession() {
         try {
-            const savedData = localStorage.getItem(SESSION_STORAGE_KEY);
+            const savedData = getStoredField(SESSION_STORAGE_KEY);
             if (savedData) {
                 const exam = JSON.parse(savedData);
                 if (exam && exam.patientName && exam.startTime) {
@@ -546,31 +887,36 @@
                     updateComboBanner();
 
                     // G3 Đợt 3: đồng bộ log Tập tại nhà vào EMR ở nền (không chặn khôi phục).
-                    triggerHomeEmrSync(exam.patientId || localStorage.getItem('currentPatientId'));
+                    triggerHomeEmrSync(exam.patientId || getStoredField('currentPatientId'));
                 }
             }
 
             // [CẢI THIỆN SPLASH + HIỆU NĂNG] Đồng bộ level M1..M12 bằng 1 lần chạy
             // (1 truy vấn Firebase; __levelSyncPending cho Lobby hiện "đang đồng bộ")
-            if (typeof window.syncAllTherapyLevels === 'function') {
-                window.syncAllTherapyLevels(localStorage.getItem('currentPatientId'));
-            } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
-                if (localStorage.getItem('currentPatientId')) {
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M12');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M1');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M2');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M5');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M7');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M8');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M9');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M10');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M11');
-                    window.syncM12ProgressFromFirebase(localStorage.getItem('currentPatientId'), 'M4');
+            const pid = getStoredField('currentPatientId');
+            const examConsents = resolveExamConsents(window.__currentExam);
+            const canSyncLevels = !isGuestMode() && isCloudEmrAllowed(examConsents);
+            if (canSyncLevels) {
+                if (typeof window.syncAllTherapyLevels === 'function') {
+                    window.syncAllTherapyLevels(pid);
+                } else if (typeof window.syncM12ProgressFromFirebase === 'function') {
+                    if (pid) {
+                        window.syncM12ProgressFromFirebase(pid, 'M12');
+                        window.syncM12ProgressFromFirebase(pid, 'M1');
+                        window.syncM12ProgressFromFirebase(pid, 'M2');
+                        window.syncM12ProgressFromFirebase(pid, 'M5');
+                        window.syncM12ProgressFromFirebase(pid, 'M7');
+                        window.syncM12ProgressFromFirebase(pid, 'M8');
+                        window.syncM12ProgressFromFirebase(pid, 'M9');
+                        window.syncM12ProgressFromFirebase(pid, 'M10');
+                        window.syncM12ProgressFromFirebase(pid, 'M11');
+                        window.syncM12ProgressFromFirebase(pid, 'M4');
+                    }
                 }
             }
         } catch (e) {
             console.error('[ExamSessionManager] Failed to restore session:', e);
-            localStorage.removeItem(SESSION_STORAGE_KEY);
+            removeStoredField(SESSION_STORAGE_KEY);
         }
     }
 
@@ -581,6 +927,11 @@
     function triggerHomeEmrSync(patientId) {
         try {
             if (!patientId || !isWanOnline()) return;
+            if (isGuestMode()) return;
+            if (hasTenantLayer() && isClinicModeNow()) {
+                const consents = resolveExamConsents(window.__currentExam);
+                if (!isCloudEmrAllowed(consents)) return;
+            }
             if (window.__homeEmrSyncInFlight && window.__homeEmrSyncInFlight[patientId]) return;
             window.__homeEmrSyncInFlight = window.__homeEmrSyncInFlight || {};
             window.__homeEmrSyncInFlight[patientId] = true;
@@ -605,7 +956,8 @@
     }
 
     // Start exam
-    function startExam(patientName, patientYOB, patientId) {
+    function startExam(patientName, patientYOB, patientId, options) {
+        const opts = options || {};
         // Calculate age from Year of Birth
         const age = patientYOB && !isNaN(parseInt(patientYOB))
             ? (new Date().getFullYear() - parseInt(patientYOB))
@@ -615,7 +967,7 @@
         // cùng một bệnh nhân nhập trùng SĐT + Tên + Năm sinh luôn quy về cùng một ID,
         // tránh phân mảnh hồ sơ EMR. Timestamp chỉ được lưu ở thuộc tính riêng startTime.
         const canonicalPatientId = patientId
-            || localStorage.getItem('currentPatientId')
+            || getStoredField('currentPatientId')
             || buildPatientId('UNKNOWN', patientName || '', patientYOB || '');
 
         // [FIX MẤT DỮ LIỆU] Mở phiên khám mới cho bệnh nhân ĐÃ có lịch sử:
@@ -626,7 +978,7 @@
         let prevResults = [];
         let prevTherapyRecords = [];
         try {
-            const prevSessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+            const prevSessions = JSON.parse(getStoredField('emr_patient_sessions') || '[]');
             if (Array.isArray(prevSessions)) {
                 const prevEntry = prevSessions.find(s => s && s.patientId === canonicalPatientId);
                 if (prevEntry) {
@@ -636,11 +988,17 @@
             }
         } catch (e) { /* dữ liệu hỏng — chấp nhận phiên mới sạch */ }
 
+        const guestTrial = !!opts.guestTrial || isGuestMode();
+        const consents = opts.consents || buildConsentsForPatient(readConsentInputs());
         window.__currentExam = {
             patientName: patientName,
             patientYOB: patientYOB || 'N/A',
             patientAge: age,
             patientId: canonicalPatientId,
+            clinicId: opts.clinicId !== undefined ? opts.clinicId : getActiveClinicId(),
+            consents: consents,
+            isGuestTrial: guestTrial,
+            guestTrial: guestTrial,
             startTime: Date.now(),
             results: prevResults.slice(),
             therapy_records: prevTherapyRecords.slice()
@@ -697,9 +1055,16 @@
             const exam = window.__currentExam;
             const name = exam.patientName || 'Bệnh nhân';
             const yob = exam.patientYOB || 'N/A';
-            examStatusText.textContent = `${name} · SN: ${yob}`;
-            if (typeof examStatusText.setAttribute === 'function') {
-                examStatusText.setAttribute('title', `${name} · Năm sinh: ${yob}`);
+            if (exam.isGuestTrial) {
+                examStatusText.textContent = `${name} · Chế độ Khách (thử tạm)`;
+                if (typeof examStatusText.setAttribute === 'function') {
+                    examStatusText.setAttribute('title', 'Chế độ Khách (không lưu EMR) — phiên thử tạm ẩn danh');
+                }
+            } else {
+                examStatusText.textContent = `${name} · SN: ${yob}`;
+                if (typeof examStatusText.setAttribute === 'function') {
+                    examStatusText.setAttribute('title', `${name} · Năm sinh: ${yob}`);
+                }
             }
         }
     }
@@ -739,13 +1104,9 @@
             document.dispatchEvent(new CustomEvent('exam:session-ended', { detail: {} }));
         } catch (e) { /* ignore */ }
 
-        // Remove saved session from localStorage
+        // Remove saved session from tenant-aware storage
         try {
-            if (typeof window.SettingsStore !== 'undefined') {
-                window.SettingsStore.remove(SESSION_STORAGE_KEY);
-            } else {
-                localStorage.removeItem(SESSION_STORAGE_KEY);
-            }
+            removeStoredField(SESSION_STORAGE_KEY);
         } catch (e) {
             console.warn('Failed to remove session from localStorage:', e);
         }
@@ -816,7 +1177,7 @@
         if (!startExamModal) return;
         const yobEl = startExamModal.querySelector('#patient-yob');
         if (!yobEl || yobEl.disabled) return;
-        const savedYob = localStorage.getItem('currentPatientYob');
+        const savedYob = getStoredField('currentPatientYob');
         if (savedYob && !yobEl.value) {
             yobEl.value = savedYob;
         }
@@ -831,6 +1192,8 @@
         create: create,
         normalizeString: normalizeString,
         buildPatientId: buildPatientId,
+        isGuestMode: isGuestMode,
+        readConsentInputs: readConsentInputs,
         isWanOnline: isWanOnline,
         withPromiseTimeout: withPromiseTimeout,
         readPatientDocFromCache: readPatientDocFromCache,

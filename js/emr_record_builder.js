@@ -29,6 +29,107 @@
     // Tên Combo của module chủ (một nguồn sự thật) — vacuum dùng để giữ baseline.
     let COMBO_GAME_NAME = 'Combo Đánh Giá Nhược Thị';
 
+    // ================================================================
+    //  Multi-Tenant (Đợt 2): đọc/ghi EMR theo namespace clinicId
+    // ================================================================
+    const CLINIC_ID_RE = /^[a-z0-9][a-z0-9_-]{3,31}$/;
+    const GUEST_TRIAL_PREFIX = 'vt.guest.trial.v1.';
+
+    function isValidClinicId(value) {
+        return typeof value === 'string' && CLINIC_ID_RE.test(value);
+    }
+
+    function hasTenantLayer() {
+        return !!(window.TenantAuth && (
+            typeof window.TenantAuth.getActiveClinicId === 'function' ||
+            typeof window.TenantAuth.isClinicMode === 'function'
+        ));
+    }
+
+    function getActiveClinicId() {
+        if (!hasTenantLayer()) return null;
+        try {
+            const ta = window.TenantAuth;
+            if (typeof ta.getActiveClinicId === 'function') {
+                const cid = ta.getActiveClinicId();
+                return isValidClinicId(cid) ? cid : null;
+            }
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function isClinicModeNow() {
+        if (!hasTenantLayer()) return false;
+        try {
+            const ta = window.TenantAuth;
+            if (typeof ta.isClinicMode === 'function') return !!ta.isClinicMode();
+        } catch (e) { /* ignore */ }
+        return !!getActiveClinicId();
+    }
+
+    function isGuestMode() {
+        return hasTenantLayer() && !isClinicModeNow();
+    }
+
+    function getGuestTrialRaw(key) {
+        const ts = window.TenantStorage;
+        if (ts && typeof ts.getGuestTrial === 'function') {
+            try { return ts.getGuestTrial(key); } catch (e) { /* fallback */ }
+        }
+        try {
+            const ss = (typeof sessionStorage !== 'undefined') ? sessionStorage : window.sessionStorage;
+            return ss ? ss.getItem(GUEST_TRIAL_PREFIX + key) : null;
+        } catch (e) { return null; }
+    }
+
+    function setGuestTrialRaw(key, value) {
+        const ts = window.TenantStorage;
+        if (ts && typeof ts.setGuestTrial === 'function') {
+            try { return ts.setGuestTrial(key, value); } catch (e) { /* fallback */ }
+        }
+        try {
+            const ss = (typeof sessionStorage !== 'undefined') ? sessionStorage : window.sessionStorage;
+            if (!ss) return false;
+            ss.setItem(GUEST_TRIAL_PREFIX + key, String(value));
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function readEmrKey(key) {
+        if (isGuestMode()) return getGuestTrialRaw(key);
+        if (hasTenantLayer() && window.TenantStorage && typeof window.TenantStorage.getItem === 'function') {
+            return window.TenantStorage.getItem(key);
+        }
+        try {
+            if (typeof window.SettingsStore !== 'undefined') return window.SettingsStore.get(key);
+            return localStorage.getItem(key);
+        } catch (e) { return null; }
+    }
+
+    function writeEmrKey(key, payload) {
+        if (isGuestMode()) return setGuestTrialRaw(key, payload);
+        if (hasTenantLayer() && window.TenantStorage && typeof window.TenantStorage.setItem === 'function') {
+            return window.TenantStorage.setItem(key, payload) === true;
+        }
+        try {
+            if (typeof window.SettingsStore !== 'undefined') {
+                return window.SettingsStore.set(key, payload) !== false;
+            }
+            localStorage.setItem(key, payload);
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function resolveConsentsForSync() {
+        const exam = window.__currentExam;
+        if (exam && exam.consents && typeof exam.consents === 'object') return exam.consents;
+        const cm = window.ConsentManager;
+        if (isClinicModeNow() && cm && typeof cm.getClinicDefaults === 'function') {
+            try { return cm.getClinicDefaults(getActiveClinicId()); } catch (e) { /* ignore */ }
+        }
+        return null;
+    }
+
     /**
      * [CẢI THIỆN] Ép timestamp (ms number | chuỗi ISO) → epoch ms.
      * Trả NaN nếu không phân tích được (bản ghi hỏng).
@@ -434,6 +535,16 @@
         const pid = (exam && exam.patientId) ? String(exam.patientId) : '';
         if (!pid) return false;
         if (_b7HandledDetails.has(r)) return false;
+        if (isGuestMode()) return false;
+        let clinicId = null;
+        let consents = null;
+        if (hasTenantLayer()) {
+            if (!isClinicModeNow()) return false;
+            clinicId = (exam && isValidClinicId(exam.clinicId)) ? exam.clinicId : getActiveClinicId();
+            if (!isValidClinicId(clinicId)) return false;
+            consents = resolveConsentsForSync();
+            if (!consents || consents.cloudEmr !== true) return false;
+        }
         const queue = window.OfflineSyncQueue;
         if (!queue || typeof queue.enqueueSession !== 'function') return false;
         _b7HandledDetails.add(r);
@@ -441,7 +552,13 @@
         if (!record) return false;
         _ensureUniqueRecordId(record, record.timestamp);
         try {
-            Promise.resolve(queue.enqueueSession(pid, record))
+            const legacyConsents = hasTenantLayer() ? null : resolveConsentsForSync();
+            const enqueue = hasTenantLayer()
+                ? queue.enqueueSession(pid, record, { clinicId: clinicId, consents: consents })
+                : (legacyConsents
+                    ? queue.enqueueSession(pid, record, { consents: legacyConsents })
+                    : queue.enqueueSession(pid, record));
+            Promise.resolve(enqueue)
                 .then(() => {
                     if (isWanOnline() && typeof queue.flush === 'function') queue.flush();
                 })
@@ -493,7 +610,7 @@
         }
 
         try {
-            let history = localStorage.getItem(EMR_HISTORY_KEY);
+            let history = readEmrKey(EMR_HISTORY_KEY);
             history = history ? JSON.parse(history) : [];
 
             // [CẢI THIỆN] Lưu SNAPSHOT THEO PHIÊN thay vì toàn bộ exam đã merge:
@@ -537,7 +654,7 @@
                 typeof window.examSessionManager.addTherapyRecord === 'function') {
                 let storedAll = [];
                 try {
-                    const stored = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+                    const stored = JSON.parse(readEmrKey('emr_patient_sessions') || '[]');
                     const entry = (Array.isArray(stored) ? stored : [])
                         .find(s => s && s.patientId === exam.patientId);
                     if (entry && Array.isArray(entry.therapy_records)) storedAll = entry.therapy_records;
@@ -568,7 +685,7 @@
      */
     function _compactEmrHistory() {
         try {
-            const raw = localStorage.getItem(EMR_HISTORY_KEY);
+            const raw = readEmrKey(EMR_HISTORY_KEY);
             if (!raw) return;
             let history = JSON.parse(raw);
             if (!Array.isArray(history) || history.length === 0) return;
@@ -602,10 +719,11 @@
 
             if (changed) {
                 const payload = JSON.stringify(out);
-                if (typeof window.SettingsStore !== 'undefined') {
-                    window.SettingsStore.set(EMR_HISTORY_KEY, payload);
-                } else {
-                    localStorage.setItem(EMR_HISTORY_KEY, payload);
+                if (typeof persistEmrPayload === 'function' &&
+                    persistEmrPayload(EMR_HISTORY_KEY, payload, false)) {
+                    // đã ghi qua tenant-aware helper (quota-safe)
+                } else if (!writeEmrKey(EMR_HISTORY_KEY, payload)) {
+                    return;
                 }
                 console.info('[ExamSessionManager] Đã nén EMR History cũ (giảm dung lượng).');
             }
@@ -633,13 +751,17 @@
      * @returns {number} số bản ghi đã gộp (0 = không làm gì)
      */
     function _vacuumEmrSessions() {
-        const VACUUM_KEY = 'vision_therapy_vacuum_last_run';
+        // Khách: không lưu EMR lâu dài → bỏ qua bảo trì.
+        if (isGuestMode()) return 0;
+        const vacuumKey = (hasTenantLayer() && isClinicModeNow())
+            ? ('vt.emr.' + getActiveClinicId() + '.vacuum_last_run.v1')
+            : 'vision_therapy_vacuum_last_run';
         try {
             // Chạy tối đa 1 lần / 24h
-            const lastRun = parseInt(localStorage.getItem(VACUUM_KEY) || '0', 10) || 0;
+            const lastRun = parseInt(localStorage.getItem(vacuumKey) || '0', 10) || 0;
             if (Date.now() - lastRun < 24 * 3600 * 1000) return 0;
 
-            const raw = localStorage.getItem('emr_patient_sessions');
+            const raw = readEmrKey('emr_patient_sessions');
             if (!raw) return 0;
             let sessions = JSON.parse(raw);
             if (!Array.isArray(sessions)) return 0;
@@ -742,16 +864,12 @@
 
             if (totalCompacted > 0) {
                 const payload = JSON.stringify(sessions);
-                if (typeof window.SettingsStore !== 'undefined') {
-                    window.SettingsStore.set('emr_patient_sessions', payload);
-                } else {
-                    localStorage.setItem('emr_patient_sessions', payload);
-                }
-                localStorage.setItem(VACUUM_KEY, String(now));
+                writeEmrKey('emr_patient_sessions', payload);
+                localStorage.setItem(vacuumKey, String(now));
                 console.info(`[ExamSessionManager] Vacuum hoàn tất: gộp ${totalCompacted} bản ghi cũ (>90 ngày) thành summary.`);
             } else {
                 // Vẫn đánh dấu đã chạy để không thử lại liên tục
-                localStorage.setItem(VACUUM_KEY, String(now));
+                localStorage.setItem(vacuumKey, String(now));
             }
             return totalCompacted;
         } catch (e) {

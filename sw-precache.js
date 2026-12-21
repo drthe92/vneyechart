@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-a0768420';
+self.APP_CACHE = 'vision-emr-app-61502fd8';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -85,6 +85,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/clinical_interpretation.js',
   '/js/clinical_report.js',
   '/js/combo_banner.js',
+  '/js/consent_manager.js',
   '/js/controller.js',
   '/js/credit_card_calibration.js',
   '/js/dashboard_controller.js',

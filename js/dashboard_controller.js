@@ -2,6 +2,43 @@ let chartInstances = [];
 let dayDetailChart = null;
 let dynamicSeries = {};
 
+/**
+ * Đọc khóa EMR/Home cục bộ đúng phạm vi: phòng khám → namespace clinicId,
+ * khách → phiên thử tạm (sessionStorage), không TenantAuth → legacy standalone.
+ */
+function _readScopedEmrItem(key) {
+    try {
+        const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+        const hasTenant = !!(ta && (
+            typeof ta.getActiveClinicId === 'function' ||
+            typeof ta.isClinicMode === 'function'
+        ));
+        if (hasTenant) {
+            const ts = window.TenantStorage;
+            const isClinic = (typeof ta.isClinicMode === 'function')
+                ? !!ta.isClinicMode()
+                : !!(typeof ta.getActiveClinicId === 'function' && ta.getActiveClinicId());
+            if (isClinic) {
+                if (ts && typeof ts.getItem === 'function') {
+                    const v = ts.getItem(key);
+                    return v == null ? null : v;
+                }
+                return null;
+            }
+            if (ts && typeof ts.getGuestTrial === 'function') {
+                const v = ts.getGuestTrial(key);
+                return v == null ? null : v;
+            }
+            return null;
+        }
+        if (typeof window !== 'undefined' && window.SettingsStore &&
+            typeof window.SettingsStore.get === 'function') {
+            return window.SettingsStore.get(key);
+        }
+        return localStorage.getItem(key);
+    } catch (e) { return null; }
+}
+
 // Nhãn hiển thị thân thiện cho các chỉ số lâm sàng (Metric Key -> Tiếng Việt)
 const METRIC_LABELS = {
     finalDivergenceDiopter: 'Dự trữ Hợp thị Phân kỳ NFV (Δ)',
@@ -158,7 +195,7 @@ function _collectLocalHomeRecords(patientId) {
         });
     };
     try {
-        const sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+        const sessions = JSON.parse(_readScopedEmrItem('emr_patient_sessions') || '[]');
         if (Array.isArray(sessions)) {
             sessions.forEach((entry) => {
                 if (entry && entry.patientId === patientId) collectFrom(entry.therapy_records);
@@ -166,7 +203,7 @@ function _collectLocalHomeRecords(patientId) {
         }
     } catch (e) { /* ignore */ }
     try {
-        const history = JSON.parse(localStorage.getItem('vision_emr_history_v1') || '[]');
+        const history = JSON.parse(_readScopedEmrItem('vision_emr_history_v1') || '[]');
         if (Array.isArray(history)) {
             history.forEach((entry) => {
                 if (entry && entry.patientId === patientId) collectFrom(entry.therapy_records);
@@ -195,7 +232,7 @@ let _kpiRenderSeq = 0;
 async function _renderAdherenceKpi() {
     const strip = document.getElementById('dashboard-kpi-strip');
     if (!strip) return;
-    const patientId = localStorage.getItem('currentPatientId');
+    const patientId = _readScopedEmrItem('currentPatientId');
     if (!patientId) { strip.innerHTML = ''; return; }
     const seq = ++_kpiRenderSeq;
     let mod = null;
@@ -209,7 +246,7 @@ async function _renderAdherenceKpi() {
     const records = _collectLocalHomeRecords(patientId);
     let plan = null;
     try {
-        const plans = JSON.parse(localStorage.getItem('vt.home.clinic.plans.v1') || '[]');
+        const plans = JSON.parse(_readScopedEmrItem('vt.home.clinic.plans.v1') || '[]');
         if (Array.isArray(plans)) plan = plans.find((p) => p && p.patientId === patientId) || null;
     } catch (e) { /* ignore */ }
     if (!plan && !records.length) {
@@ -280,7 +317,7 @@ window.addEventListener('DOMContentLoaded', () => {
         topBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>';
 
         topBtn.onclick = () => {
-            if (!localStorage.getItem("currentPatientId")) {
+            if (!_readScopedEmrItem("currentPatientId")) {
                 if (typeof window.showGlobalDialog === 'function') {
                     window.showGlobalDialog("Vui lòng 'Bắt đầu khám' (Đăng nhập) để có thể tải dữ liệu biểu đồ.", { title: 'Chưa đăng nhập', type: 'warning' });
                 } else {
@@ -761,7 +798,7 @@ function _ingestLocalTherapyRecord(rec, localTimestampsBySeries, localIds, seenR
 function _loadLocalEmr(patientId, localTimestampsBySeries, localIds) {
     let sessions = [];
     try {
-        sessions = JSON.parse(localStorage.getItem('emr_patient_sessions') || '[]');
+        sessions = JSON.parse(_readScopedEmrItem('emr_patient_sessions') || '[]');
     } catch (e) {
         sessions = [];
     }
@@ -781,7 +818,7 @@ function _loadLocalEmr(patientId, localTimestampsBySeries, localIds) {
     // Trước đây dashboard chỉ đọc emr_patient_sessions — các bản ghi chỉ nằm
     // trong history (phiên cũ trước Hard-Write / backup) bị bỏ sót trên biểu đồ.
     try {
-        const history = JSON.parse(localStorage.getItem('vision_emr_history_v1') || '[]');
+        const history = JSON.parse(_readScopedEmrItem('vision_emr_history_v1') || '[]');
         if (Array.isArray(history)) {
             for (const h of history) {
                 if (!h || h.patientId !== patientId) continue;
@@ -861,7 +898,7 @@ function _setDashboardOfflineNote(visible) {
 }
 
 async function fetchFirebaseData() {
-    const patientId = localStorage.getItem("currentPatientId");
+    const patientId = _readScopedEmrItem("currentPatientId");
     if (!patientId) return;
 
     const offline = !_isWanOnline();

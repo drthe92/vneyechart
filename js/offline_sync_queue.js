@@ -44,6 +44,8 @@
     const AUTH_TIMEOUT_MS = 8000;
     const BACKOFF_BASE_MS = 3000;
     const BACKOFF_MAX_MS = 300000;
+    const CLINIC_ID_RE = /^[a-z0-9][a-z0-9_-]{3,31}$/;
+    const CONSENT_VERSION = '1.0';
 
     let dbPromise = null;
     let initPromise = null;
@@ -95,6 +97,118 @@
     function clonePlain(value) {
         if (value == null) return value;
         try { return JSON.parse(JSON.stringify(value)); } catch (e) { return {}; }
+    }
+
+    // ------------------------------------------------------------
+    // Multi-Tenant: clinicId + consents (ADR-MT-02/04/05)
+    // ------------------------------------------------------------
+    function isValidClinicId(value) {
+        return typeof value === 'string' && CLINIC_ID_RE.test(value);
+    }
+
+    function getActiveClinicId() {
+        try {
+            const ta = window.TenantAuth;
+            if (ta && typeof ta.getActiveClinicId === 'function') {
+                const cid = ta.getActiveClinicId();
+                return isValidClinicId(cid) ? cid : null;
+            }
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function normalizeConsents(raw) {
+        const cm = window.ConsentManager;
+        if (cm && typeof cm.normalizeConsents === 'function') {
+            try { return cm.normalizeConsents(raw); } catch (e) { /* fallback */ }
+        }
+        const src = (raw && typeof raw === 'object') ? raw : {};
+        const toMsSafe = (v) => {
+            if (typeof v === 'number' && isFinite(v) && v > 0) return v;
+            if (v && typeof v.toMillis === 'function') {
+                try { return v.toMillis(); } catch (e) { /* ignore */ }
+            }
+            if (v && typeof v.seconds === 'number') return v.seconds * 1000;
+            return null;
+        };
+        return {
+            cloudEmr: src.cloudEmr === true,
+            cloudEmrAt: toMsSafe(src.cloudEmrAt),
+            researchDeid: src.researchDeid === true,
+            researchDeidAt: toMsSafe(src.researchDeidAt),
+            version: (typeof src.version === 'string' && src.version.trim())
+                ? src.version.trim()
+                : CONSENT_VERSION,
+        };
+    }
+
+    function hasTenantLayer() {
+        return !!(window.TenantAuth && (
+            typeof window.TenantAuth.getActiveClinicId === 'function' ||
+            typeof window.TenantAuth.isClinicMode === 'function'
+        ));
+    }
+
+    /**
+     * Đồng ý hiệu lực khi caller cũ không truyền `consents`: đọc đồng ý của
+     * phiên hiện tại (nếu cùng phòng khám) hoặc mặc định phòng khám từ
+     * ConsentManager. Mặc định luôn TẮT nếu không có đồng ý hợp lệ.
+     */
+    function resolveEffectiveConsents(src, active) {
+        if (src.consents !== undefined) {
+            return normalizeConsents(src.consents);
+        }
+        const exam = window.__currentExam;
+        if (exam && exam.consents && typeof exam.consents === 'object') {
+            const examCid = exam.clinicId || null;
+            if (!examCid || !active || examCid === active) {
+                return normalizeConsents(exam.consents);
+            }
+        }
+        const cm = window.ConsentManager;
+        if (active && cm && typeof cm.getClinicDefaults === 'function') {
+            try { return normalizeConsents(cm.getClinicDefaults(active)); } catch (e) { /* ignore */ }
+        }
+        return normalizeConsents(null);
+    }
+
+    /**
+     * Chỉ cho ghi Outbox khi đã đăng nhập phòng khám hợp lệ, clinicId khớp
+     * phiên hiện tại, và hồ sơ/phiên có consents.cloudEmr === true.
+     * Khách / tắt cloudEmr → null (0 item vào Outbox).
+     * Legacy standalone (không có TenantAuth) chỉ chạy khi đồng ý tường minh
+     * được truyền/phiên hiện tại xác nhận; production luôn có TenantAuth nên
+     * không đi nhánh này.
+     */
+    function resolveWriteContext(source) {
+        const src = (source && typeof source === 'object') ? source : {};
+        if (!hasTenantLayer()) {
+            const requestedLegacy = src.clinicId;
+            if (requestedLegacy != null && requestedLegacy !== '') return null;
+            const legacyConsents = resolveEffectiveConsents(src, null);
+            if (legacyConsents.cloudEmr !== true) return null;
+            return { clinicId: null, consents: legacyConsents };
+        }
+        const active = getActiveClinicId();
+        if (!isValidClinicId(active)) return null;
+        const requested = src.clinicId;
+        if (requested != null && requested !== '' && requested !== active) return null;
+        const consents = resolveEffectiveConsents(src, active);
+        if (consents.cloudEmr !== true) return null;
+        return { clinicId: active, consents: consents };
+    }
+
+    function filterItemsForClinic(items, clinicId) {
+        const cid = (clinicId === undefined) ? getActiveClinicId() : clinicId;
+        const list = Array.isArray(items) ? items : [];
+        if (!isValidClinicId(cid)) return [];
+        return list.filter((it) => it && it.clinicId === cid);
+    }
+
+    function filterItemsForScope(items, clinicId) {
+        const list = Array.isArray(items) ? items : [];
+        if (!hasTenantLayer()) return list.filter((it) => it && !it.clinicId);
+        return filterItemsForClinic(list, clinicId);
     }
 
     function isOnline() {
@@ -256,12 +370,15 @@
     // ------------------------------------------------------------
     // Item builders (cấu trúc đúng plan §2.2)
     // ------------------------------------------------------------
-    function normalizePatientPayload(profile) {
+    function normalizePatientPayload(profile, context) {
         const p = (profile && typeof profile === 'object') ? profile : {};
+        const ctx = context || resolveWriteContext(p);
+        const clinicId = ctx ? ctx.clinicId : (isValidClinicId(p.clinicId) ? p.clinicId : null);
+        const consents = ctx ? ctx.consents : normalizeConsents(p.consents);
         const phone = String(p.phone == null ? '' : p.phone).trim().slice(0, 20) || 'UNKNOWN';
         const patientName = String(p.patientName == null ? '' : p.patientName).trim().slice(0, 100) || 'Bệnh nhân';
         const yob = String(p.yob == null ? '' : p.yob).trim().slice(0, 10) || 'NOYOB';
-        return {
+        const payload = {
             phone: phone,
             patientName: patientName,
             yob: yob,
@@ -269,10 +386,18 @@
             status: p.status ? String(p.status) : 'Active',
             protocol: p.protocol ? String(p.protocol) : 'exam',
         };
+        if (clinicId) {
+            payload.clinicId = clinicId;
+            payload.consents = consents;
+        }
+        return payload;
     }
 
-    function buildSessionItem(patientId, record) {
+    function buildSessionItem(patientId, record, context) {
         const rec = (record && typeof record === 'object') ? record : {};
+        const ctx = context || resolveWriteContext(rec);
+        const clinicId = ctx ? ctx.clinicId : (isValidClinicId(rec.clinicId) ? rec.clinicId : null);
+        const consents = ctx ? ctx.consents : normalizeConsents(rec.consents);
         const clientTs = toMs(rec.timestamp) || nowMs();
         const docId = sanitizeDocId(rec.id, clientTs);
         const clinicalMetrics = (rec.metrics && rec.metrics.customData)
@@ -287,10 +412,18 @@
             // Số ms trong IndexedDB; flush dựng lại thành Timestamp.fromMillis().
             timestamp: clientTs,
         };
+        if (clinicId) {
+            payload.clinicId = clinicId;
+            payload.consents = consents;
+        }
         return {
-            opId: 'session:' + patientId + ':' + docId,
+            opId: clinicId
+                ? ('session:' + clinicId + ':' + patientId + ':' + docId)
+                : ('session:' + patientId + ':' + docId),
             kind: 'session_create',
             priority: 2,
+            clinicId: clinicId,
+            consents: consents,
             patientId: patientId,
             docId: docId,
             payload: payload,
@@ -306,8 +439,9 @@
     // ------------------------------------------------------------
     // Phát trạng thái cho pill (network_monitor.js lắng nghe)
     // ------------------------------------------------------------
-    function computeStats(items, extras) {
-        const list = Array.isArray(items) ? items : [];
+    function computeStats(items, extras, clinicId) {
+        const cid = (clinicId === undefined) ? getActiveClinicId() : clinicId;
+        const list = filterItemsForScope(items, cid);
         let pendingCount = 0;
         let failedCount = 0;
         for (let i = 0; i < list.length; i += 1) {
@@ -364,7 +498,8 @@
             readAllItems()
                 .then((items) => {
                     const now = nowMs();
-                    const pending = items.filter((it) => it && it.status !== 'failed_perm');
+                    const pending = filterItemsForScope(items, getActiveClinicId())
+                        .filter((it) => it && it.status !== 'failed_perm');
                     const due = pending.some((it) => (Number(it.nextRetryAt) || 0) <= now);
                     if (due) {
                         flush();
@@ -405,13 +540,25 @@
     }
 
     // ------------------------------------------------------------
-    // Auth
+    // Auth — CHỈ chấp nhận phiên phòng khám có claim clinicId, tuyệt đối
+    // không fallback anonymous cho Outbox EMR.
     // ------------------------------------------------------------
     function ensureAuth() {
-        if (typeof window.__ensureFirebaseAuth !== 'function') return Promise.resolve(true);
-        return withTimeout(window.__ensureFirebaseAuth(AUTH_TIMEOUT_MS), AUTH_TIMEOUT_MS + 500, 'auth-timeout')
-            .then(() => true)
-            .catch(() => false);
+        if (!hasTenantLayer()) {
+            // Legacy standalone: giữ đường __ensureFirebaseAuth như trước,
+            // không dùng cho EMR cloud multi-tenant.
+            if (typeof window.__ensureFirebaseAuth !== 'function') return Promise.resolve(true);
+            return withTimeout(window.__ensureFirebaseAuth(AUTH_TIMEOUT_MS), AUTH_TIMEOUT_MS + 500, 'auth-timeout')
+                .then(() => true)
+                .catch(() => false);
+        }
+        if (typeof window.__ensureClinicAuth !== 'function') return Promise.resolve(null);
+        return withTimeout(window.__ensureClinicAuth(AUTH_TIMEOUT_MS), AUTH_TIMEOUT_MS + 500, 'auth-timeout')
+            .then((res) => {
+                const cid = (res && typeof res === 'object') ? res.clinicId : res;
+                return isValidClinicId(cid) ? cid : null;
+            })
+            .catch(() => null);
     }
 
     // ------------------------------------------------------------
@@ -419,6 +566,10 @@
     // ------------------------------------------------------------
     function materializeSessionPayload(item) {
         const payload = Object.assign({}, item.payload || {});
+        if (item.clinicId) {
+            payload.clinicId = item.clinicId;
+            if (!payload.consents && item.consents) payload.consents = item.consents;
+        }
         payload.timestamp = toTimestampValue(item.clientTimestampMs || toMs(payload.timestamp));
         payload.updatedAt = serverTimestampValue();
         return payload;
@@ -432,10 +583,15 @@
             return Promise.reject(err);
         }
         const ref = db.collection('Patients').doc(item.patientId);
+        const payload = Object.assign({}, item.payload || {});
+        if (item.clinicId) {
+            payload.clinicId = item.clinicId;
+            if (!payload.consents && item.consents) payload.consents = item.consents;
+        }
         return withTimeout(ref.get({ source: 'server' }), PATIENT_GET_TIMEOUT_MS, 'timeout')
             .then((snap) => {
                 if (snap && snap.exists) return 'exists';
-                return withTimeout(ref.set(item.payload || {}), PATIENT_SET_TIMEOUT_MS, 'timeout')
+                return withTimeout(ref.set(payload), PATIENT_SET_TIMEOUT_MS, 'timeout')
                     .then(() => 'created');
             });
     }
@@ -493,20 +649,32 @@
         if (!isOnline()) {
             return refreshStatus({ syncing: false }).then(() => ({ skipped: 'offline' }));
         }
-        return ensureAuth().then((authOk) => {
-            if (!authOk) {
-                // Auth lỗi do mạng → KHÔNG xóa item, chỉ lên lịch thử lại.
-                lastStatus = Object.assign({}, lastStatus, { syncing: false });
+        return ensureAuth().then((authResult) => {
+            const legacy = !hasTenantLayer();
+            const clinicId = legacy ? null : authResult;
+            if (!legacy && !isValidClinicId(clinicId)) {
+                // Khách / chưa có claim clinicId: tuyệt đối không xả Outbox EMR.
+                lastStatus = Object.assign({}, lastStatus, {
+                    syncing: false,
+                    pendingCount: 0,
+                    failedCount: 0,
+                });
                 emitStatus(lastStatus);
-                setTimeout(() => { if (isOnline()) flush(); }, AUTH_RETRY_MS);
+                if (getActiveClinicId()) setTimeout(() => { if (isOnline()) flush(); }, AUTH_RETRY_MS);
+                return { skipped: 'clinic-auth' };
+            }
+            if (legacy && authResult !== true) {
                 return { skipped: 'auth' };
             }
             return readAllItems().then((all) => {
                 const now = nowMs();
                 const work = [];
                 const resets = [];
+                // Chỉ xả item thuộc phòng khám đang đăng nhập; item của phòng
+                // khám khác (hoặc item legacy thiếu clinicId) giữ nguyên an toàn.
                 all.forEach((item) => {
                     if (!item) return;
+                    if (legacy ? !!item.clinicId : item.clinicId !== clinicId) return;
                     if (item.status === 'failed_perm') {
                         if (retryFailed) {
                             resets.push(writeItem(Object.assign({}, item, {
@@ -548,7 +716,7 @@
                     syncing: true,
                     syncingDone: 0,
                     syncingTotal: total,
-                });
+                }, clinicId);
                 emitStatus(lastStatus);
 
                 const loop = (index) => {
@@ -597,7 +765,7 @@
                                         syncing: false,
                                         syncingDone: done,
                                         syncingTotal: total,
-                                    });
+                                    }, clinicId);
                                     emitStatus(lastStatus);
                                 })
                                 .catch(() => {});
@@ -619,7 +787,7 @@
                         syncing: false,
                         syncingDone: 0,
                         syncingTotal: 0,
-                    });
+                    }, clinicId);
                     if (synced > 0) {
                         lastSyncedAt = nowMs();
                         stats.lastSyncedAt = lastSyncedAt;
@@ -692,16 +860,20 @@
     function enqueuePatient(patientId, profile) {
         const pid = String(patientId || '').trim();
         if (!pid) return Promise.resolve(null);
+        const ctx = resolveWriteContext(profile);
+        if (!ctx) return Promise.resolve(null);
         return init().then(() => {
-            const opId = 'patient:' + pid;
+            const opId = ctx.clinicId ? ('patient:' + ctx.clinicId + ':' + pid) : ('patient:' + pid);
             return readItem(opId).then((existing) => {
                 // Dedupe: 1 bệnh nhân chỉ giữ đúng 1 lệnh tạo hồ sơ.
                 if (existing) return existing;
-                const payload = normalizePatientPayload(profile);
+                const payload = normalizePatientPayload(profile, ctx);
                 const item = {
                     opId: opId,
                     kind: 'patient_upsert',
                     priority: 1,
+                    clinicId: ctx.clinicId,
+                    consents: ctx.consents,
                     patientId: pid,
                     docId: pid,
                     payload: payload,
@@ -720,11 +892,20 @@
         }).catch(() => null);
     }
 
-    function enqueueSession(patientId, record) {
+    function enqueueSession(patientId, record, options) {
         const pid = String(patientId || '').trim();
         if (!pid) return Promise.resolve(null);
+        const rec = (record && typeof record === 'object') ? record : {};
+        const opts = (options && typeof options === 'object') ? options : {};
+        const ctxSource = {};
+        if (opts.clinicId !== undefined) ctxSource.clinicId = opts.clinicId;
+        else if (rec.clinicId !== undefined) ctxSource.clinicId = rec.clinicId;
+        if (opts.consents !== undefined) ctxSource.consents = opts.consents;
+        else if (rec.consents !== undefined) ctxSource.consents = rec.consents;
+        const ctx = resolveWriteContext(ctxSource);
+        if (!ctx) return Promise.resolve(null);
         return init().then(() => {
-            const item = buildSessionItem(pid, record);
+            const item = buildSessionItem(pid, rec, ctx);
             return writeItem(item)
                 .then(() => refreshStatus())
                 .then(() => item)
@@ -745,13 +926,36 @@
         return Object.assign({}, lastStatus);
     }
 
+    function getStatus() {
+        return Object.assign({}, lastStatus);
+    }
+
+    /** Số item chưa đồng bộ còn lại của đúng 1 phòng khám (dùng khi đăng xuất). */
+    function countPendingForClinic(clinicId) {
+        if (!isValidClinicId(clinicId)) return Promise.resolve(0);
+        return readAllItems()
+            .then((items) => filterItemsForClinic(items, clinicId).length)
+            .catch(() => 0);
+    }
+
+    /** Xóa item Outbox của đúng 1 phòng khám (dùng cho Erase Clinic Data). */
+    function removeItemsForClinic(clinicId) {
+        if (!isValidClinicId(clinicId)) return Promise.resolve(0);
+        return readAllItems().then((items) => {
+            const mine = filterItemsForClinic(items, clinicId);
+            return Promise.all(mine.map((it) => removeItem(it.opId).catch(() => false)))
+                .then(() => refreshStatus().then(() => mine.length));
+        }).catch(() => 0);
+    }
+
     /**
      * Danh sách item cho hộp thoại pill. Chỉ trả mã bài test/tên bài + trạng
      * thái — KHÔNG trả họ tên/SĐT (không đưa PHI lên UI/log).
+     * Chỉ hiển thị item của phòng khám đang đăng nhập.
      */
     function getPendingItems() {
         return readAllItems()
-            .then((items) => (Array.isArray(items) ? items : [])
+            .then((items) => filterItemsForScope(items, getActiveClinicId())
                 .slice()
                 .sort((a, b) => {
                     const pa = Number(a.priority) || 99;
@@ -762,6 +966,7 @@
                 .map((it) => ({
                     opId: it.opId,
                     kind: it.kind,
+                    clinicId: it.clinicId,
                     status: it.status,
                     gameName: it.kind === 'patient_upsert'
                         ? 'Hồ sơ bệnh nhân'
@@ -779,39 +984,10 @@
     // Migration: localStorage `vision_pending_patient_sync` → outbox
     // ------------------------------------------------------------
     function migrateLegacyPendingPatients() {
-        let raw = null;
-        try { raw = localStorage.getItem(LEGACY_PATIENT_KEY); } catch (e) { return Promise.resolve(0); }
-        if (!raw) return Promise.resolve(0);
-        let list = [];
-        try { list = JSON.parse(raw); } catch (e) { list = []; }
-        const rows = Array.isArray(list) ? list : [];
-        const jobs = [];
-        rows.forEach((row) => {
-            if (!row || !row.patientId) return;
-            const opId = 'patient:' + row.patientId;
-            jobs.push(readItem(opId).then((existing) => {
-                if (existing) return null;
-                const payload = normalizePatientPayload(row.profile);
-                return writeItem({
-                    opId: opId,
-                    kind: 'patient_upsert',
-                    priority: 1,
-                    patientId: String(row.patientId),
-                    docId: String(row.patientId),
-                    payload: payload,
-                    clientTimestampMs: payload.examTimestamp,
-                    createdAt: Number(row.queuedAt) || nowMs(),
-                    status: 'pending',
-                    attempts: 0,
-                    nextRetryAt: 0,
-                    lastErrorCode: null,
-                });
-            }).catch(() => null));
-        });
-        return Promise.all(jobs).then((results) => {
-            try { localStorage.removeItem(LEGACY_PATIENT_KEY); } catch (e) { /* ignore */ }
-            return results.filter(Boolean).length;
-        });
+        // [MULTI-TENANT] Hàng đợi legacy không có clinicId/consents nên KHÔNG
+        // tự gán vào phòng khám đang đăng nhập và KHÔNG tự đẩy lên cloud.
+        // Giữ nguyên khóa cũ để người dùng xuất/sao lưu cục bộ.
+        return Promise.resolve(0);
     }
 
     // ------------------------------------------------------------
@@ -873,6 +1049,9 @@
         flush: flush,
         getStats: getStats,
         getCachedStats: getCachedStats,
+        getStatus: getStatus,
         getPendingItems: getPendingItems,
+        countPendingForClinic: countPendingForClinic,
+        removeItemsForClinic: removeItemsForClinic,
     };
 })();

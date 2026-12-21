@@ -580,6 +580,127 @@ const REMOTE_MOCK_INIT = () => {
  * - Cờ `__g3_force_offline` mô phỏng mất mạng (navigator.onLine=false +
  *   transport reject) mà vẫn reload được trang tĩnh từ server test.
  */
+/**
+ * MT Đợt 2 — mọi luồng EMR/Outbox/Dashboard của bộ smoke cũ chạy như một
+ * phiên phòng khám đã đăng nhập + đồng ý lưu trực tuyến (qua đúng cổng
+ * ConsentManager), thay vì chế độ Khách (bị chặn theo thiết kế).
+ *
+ * - TenantAuth giả lập: clinicId `cln_s`, mode clinic (không gọi Firebase).
+ * - Seed mặc định phòng khám `vt.consent.cln_s.defaults.v1` cloudEmr=true
+ *   đúng schema ConsentManager (mặc định lần đầu của app vẫn TẮT).
+ * - Alias localStorage: assertion cũ đọc/ghi khóa legacy (`emr_patient_sessions`,
+ *   `currentPatientId`, ...) vẫn giữ nguyên, còn app ghi đúng namespace
+ *   `vt.emr.cln_s.*` / `vt.home.cln_s.*` qua TenantStorage.
+ */
+function MT_TEST_CLINIC_INIT() {
+  const CID = 'cln_s';
+  const CONSENT_KEY = 'vt.consent.' + CID + '.defaults.v1';
+  try { if (window.__mtTestClinicInstalled) return; window.__mtTestClinicInstalled = true; } catch (e) { /* ignore */ }
+
+  // Alias khóa legacy → namespace clinicId trên localStorage của trang test.
+  const KEY_MAP = {
+    emr_patient_sessions: 'vt.emr.' + CID + '.sessions.v1',
+    vision_emr_history_v1: 'vt.emr.' + CID + '.history.v1',
+    vision_therapy_active_session: 'vt.emr.' + CID + '.active_session.v1',
+    currentPatientId: 'vt.emr.' + CID + '.current_patient_id.v1',
+    currentPatientName: 'vt.emr.' + CID + '.current_patient_name.v1',
+    currentPatientYob: 'vt.emr.' + CID + '.current_patient_yob.v1',
+    currentProtocol: 'vt.emr.' + CID + '.current_protocol.v1',
+    'vt.home.clinic.plans.v1': 'vt.home.' + CID + '.plans.v1',
+    'vt.home.clinic.contacts.v1': 'vt.home.' + CID + '.contacts.v1',
+  };
+  try {
+    const proto = Storage.prototype;
+    if (!proto.__vtMtKeyMap) {
+      proto.__vtMtKeyMap = KEY_MAP;
+      const origGet = proto.getItem;
+      const origSet = proto.setItem;
+      const origRemove = proto.removeItem;
+      const mapped = (self, key) => {
+        try {
+          if (self === window.localStorage && typeof key === 'string' && KEY_MAP[key]) return KEY_MAP[key];
+        } catch (e) { /* ignore */ }
+        return key;
+      };
+      proto.getItem = function (key) { return origGet.call(this, mapped(this, key)); };
+      proto.setItem = function (key, value) { return origSet.call(this, mapped(this, key), value); };
+      proto.removeItem = function (key) { return origRemove.call(this, mapped(this, key)); };
+    }
+  } catch (e) { /* ignore */ }
+
+  const seedConsent = () => {
+    try {
+      localStorage.setItem(CONSENT_KEY, JSON.stringify({
+        cloudEmr: true,
+        cloudEmrAt: 1700000000000,
+        researchDeid: false,
+        researchDeidAt: null,
+        version: '1.0',
+      }));
+    } catch (e) { /* ignore */ }
+  };
+  seedConsent();
+  try { window.addEventListener('DOMContentLoaded', seedConsent, { once: true }); } catch (e) { /* ignore */ }
+
+  const clinicState = {
+    mode: 'clinic',
+    clinicId: CID,
+    betaCohort: null,
+    uid: 'smoke-clinic-uid',
+    email: 'smoke-clinic@example.test',
+    isAnonymous: false,
+    claimError: null,
+    updatedAt: Date.now(),
+  };
+  const listeners = new Set();
+  const fakeTenantAuth = {
+    CLINIC_ID_RE: /^[a-z0-9][a-z0-9_-]{3,31}$/,
+    MODE_GUEST: 'guest',
+    MODE_CLINIC: 'clinic',
+    MODE_UNCLAIMED: 'unclaimed',
+    isValidClinicId: (v) => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{3,31}$/.test(v),
+    parseClinicClaims: () => ({ valid: true, clinicId: CID, betaCohort: null, error: null }),
+    deriveState: () => Object.assign({}, clinicState),
+    getState: () => Object.assign({}, clinicState),
+    getActiveClinicId: () => CID,
+    getMode: () => 'clinic',
+    isClinicMode: () => true,
+    isGuestMode: () => false,
+    canUseCloudEmr: () => true,
+    subscribe: (fn) => {
+      if (typeof fn === 'function') listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    init: () => Promise.resolve(Object.assign({}, clinicState)),
+    applyUser: () => Promise.resolve({ ok: true, state: Object.assign({}, clinicState) }),
+    signIn: () => Promise.resolve({ ok: true, state: Object.assign({}, clinicState) }),
+    signOut: () => Promise.resolve({ ok: true, reloaded: false, state: Object.assign({}, clinicState) }),
+    ensureClinicAuth: () => {
+      // Chỉ mở khi test đã cấp auth stub của riêng nó (B4/B6/B7/ETDRS/G3);
+      // trang chính chưa stub → giữ đúng hành vi auth chưa sẵn sàng như cũ.
+      const legacyAuth = (typeof window.__ensureFirebaseAuth === 'function')
+        ? window.__ensureFirebaseAuth
+        : null;
+      const authPromise = legacyAuth ? Promise.resolve(legacyAuth()) : Promise.resolve('smoke-clinic-uid');
+      return authPromise.then(() => ({
+        uid: clinicState.uid,
+        clinicId: CID,
+        betaCohort: null,
+        email: clinicState.email,
+      }));
+    },
+    _clearRamState: () => {},
+    _countPendingOutbox: () => Promise.resolve(0),
+  };
+  try {
+    Object.defineProperty(window, 'TenantAuth', {
+      configurable: true,
+      get: () => fakeTenantAuth,
+      set: () => { /* giữ phiên phòng khám test */ },
+    });
+  } catch (e) { window.TenantAuth = fakeTenantAuth; }
+}
+
 const G3_MOCK_INIT = () => {
   if (window.__g3MockInstalled) return;
   window.__g3MockInstalled = true;
@@ -975,6 +1096,13 @@ function readSwExpectations() {
       '--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets',
     ],
   });
+  // Mọi context test chạy trong phiên phòng khám giả + đồng ý qua ConsentManager.
+  const _origNewContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await _origNewContext(...args);
+    try { await ctx.addInitScript(MT_TEST_CLINIC_INIT); } catch (e) { /* ignore */ }
+    return ctx;
+  };
   const cacheBust = process.env.TEST_CACHE_BUST === '1';
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   if (cacheBust) {
@@ -14053,7 +14181,7 @@ function readSwExpectations() {
       });
       check('B6 offline: mở phiên khám cho bệnh nhân thử nghiệm SMOKE_B6 không treo (<6s)',
         b6Exam1.started === true && b6Exam1.ms < 6000 &&
-        /^0900000006_/.test(b6Exam1.patientId || ''),
+        /^cln_s__0900000006_/.test(b6Exam1.patientId || ''),
         `started=${b6Exam1.started}, ${b6Exam1.ms}ms, patientId=${b6Exam1.patientId}`);
 
       const b6Rec1 = await b6Page.evaluate(async () => {
@@ -14110,7 +14238,7 @@ function readSwExpectations() {
       check('B6 outbox: 1 session_create đúng kind/docId/opId/clientTimestampMs + 1 patient_upsert dedupe',
         b6Rec1.ok === true && b6Rec1Sessions.length === 1 && b6Rec1Patients.length === 1 &&
         b6Doc1 === 'B6-ETDRS-1' &&
-        b6Rec1Sessions[0].opId === `session:${b6Pid}:B6-ETDRS-1` &&
+        b6Rec1Sessions[0].opId === `session:cln_s:${b6Pid}:B6-ETDRS-1` &&
         b6Rec1Sessions[0].status === 'pending' &&
         b6Rec1Sessions[0].patientId === b6Pid &&
         b6Rec1Sessions[0].clientTimestampMs === b6Rec1.ts &&
@@ -14570,7 +14698,7 @@ function readSwExpectations() {
       const b7Pid = b7Measured.patientId;
       const b7MaddoxResults = b7Measured.results.filter((r) => r.testId === 'maddox-grid').length;
       check('B7 offline: Ishihara×2/HRR/Snellen/Maddox/ETDRS → đủ 6 session_create + 1 patient, docId riêng, ETDRS chỉ 1 (không nhân đôi addTherapyRecord)',
-        b7Exam.started === true && /^0900000007_/.test(b7Pid || '') &&
+        b7Exam.started === true && /^cln_s__0900000007_/.test(b7Pid || '') &&
         b7Sessions.length === 6 && b7Patients.length === 1 &&
         new Set(b7DocIds).size === 6 &&
         b7Count('retina-ishihara') === 2 && b7Count('retina-hrr') === 1 &&
