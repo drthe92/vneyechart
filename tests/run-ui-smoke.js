@@ -196,6 +196,11 @@ const REMOTE_MOCK_INIT = () => {
       if (d.t === 'db') emitAll();
     });
   }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (ev) => {
+      if (ev && ev.key === DB_KEY) emitAll();
+    });
+  }
 
   const kioskOf = (db, kioskId) => db.kiosks[kioskId] || null;
   const channelKey = (kioskId, channelId) => `${kioskId}/${channelId}`;
@@ -542,6 +547,27 @@ const REMOTE_MOCK_INIT = () => {
     },
   };
 
+  // Tuần tự hoá đọc-sửa-ghi localStorage giữa các tab (Host heartbeat vs
+  // phone addCommand): thiếu lock, một lần ghi đè cả DB có thể nuốt lệnh
+  // SELECT_TEST khiến Host đứng ở bài trước (vd neuro-okn) và mirror lệch.
+  const DB_LOCK = '__remote_mock_db_v1_lock';
+  const withDbLock = (fn) => async (...args) => {
+    if (typeof navigator !== 'undefined' && navigator.locks &&
+        typeof navigator.locks.request === 'function') {
+      return navigator.locks.request(DB_LOCK, () => fn(...args));
+    }
+    return fn(...args);
+  };
+  [
+    'registerKiosk', 'updateKiosk', 'setChannel', 'updateChannel',
+    'addCommand', 'deleteCommand', 'clearCommands',
+    'setRoom', 'updateRoom', 'createJoinRequest', 'deleteJoinRequest', 'clearJoinRequests',
+  ].forEach((name) => {
+    if (typeof transport[name] === 'function') {
+      const orig = transport[name].bind(transport);
+      transport[name] = withDbLock(orig);
+    }
+  });
   window.__remoteTransportFactory = () => transport;
 };
 function check(name, pass, extra = '') {
@@ -16429,6 +16455,644 @@ function readSwExpectations() {
       const dm = window.__displayManager;
       if (dm) dm.setMirrorMode(!!window.__a2SavedMirror);
       window.__currentExam = window.__a2PrevExam || null;
+    });
+
+    // ================================================================
+    // A4 Đợt 4 — E2E Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh Anaglyph):
+    // no-gate + canvas #FFFFFF + chip 0.4 m + Mirror Tạm nghỉ; đổi màu
+    // anaglyph runtime; đo Aniseikonia (phím + phương) → tab Cyclotorsion
+    // (OD/OS, Excyclo/Incyclo, H ẩn bảng + #menu-toggle-btn ẩn, Esc hiện);
+    // D hỏi xác nhận khi có số đo dở; chưa mở phiên chặn fake-save; mở
+    // phiên lưu S đúng 1 lần + Outbox B7; báo cáo Modal/Print + CSV;
+    // đổi bệnh nhân reset sạch; mobile 390×844 + artifact a4-aniseikonia-390.png.
+    // ================================================================
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const dm = window.__displayManager;
+      window.__a4PrevExam = window.__currentExam;
+      window.__a4SavedCal = window.isCalibrationValid;
+      window.__a4SavedMirror = dm ? dm.isMirrorEnabled() : false;
+      window.isCalibrationValid = () => false;
+      if (dm) dm.setMirrorMode(true);
+      window.__currentExam = null;
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+    await openTest('binocular-aniseikonia-cyclotorsion');
+    await page.waitForTimeout(250);
+    const a4Open = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="ac-root"]');
+      const canvas = board?.querySelector('#ac-canvas');
+      const chip = document.getElementById('distance-indicator');
+      const badge = document.getElementById('mirror-mode-indicator');
+      let bgWhite = false;
+      if (canvas && canvas.width > 0 && canvas.height > 0) {
+        try {
+          const p = canvas.getContext('2d').getImageData(2, 2, 1, 1).data;
+          bgWhite = p[0] > 250 && p[1] > 250 && p[2] > 250;
+        } catch (_) { /* ignore */ }
+      }
+      return {
+        rendered: !!root && root.classList.contains('ac-shell') &&
+          root.classList.contains('vt-shell--split'),
+        bgWhite,
+        canvasW: canvas?.width || 0,
+        canvasH: canvas?.height || 0,
+        activeDistance: Number(window.__calibrator?.distanceM),
+        chipVisible: !!chip && getComputedStyle(chip).display !== 'none' &&
+          chip.getBoundingClientRect().width > 0,
+        chipText: (chip?.textContent || '').trim(),
+        acDistanceText: (document.getElementById('ac-distance-value')?.textContent || '').trim(),
+        mirrorApplied: document.getElementById('workspace-diagnostic')?.getAttribute('data-mirror-applied'),
+        badgeText: (badge?.textContent || '').trim(),
+        badgeVisible: !!badge && getComputedStyle(badge).display !== 'none',
+        tabDefault: document.querySelector('[data-test="ac-tab-aniseikonia"]')?.getAttribute('aria-pressed'),
+        cycloPanelHidden: document.querySelector('[data-test="ac-panel-cyclotorsion"]')?.hidden,
+        saveLabelHook: !!board?.querySelector('[data-test="ac-save-btn"] [data-vt-save-label]'),
+        docHref: board?.querySelector('[data-test="ac-doc-link"]')?.getAttribute('href') || '',
+        bannerVisible: document.getElementById('ac-no-session')?.hidden === false,
+      };
+    });
+    check('A4 E2E #1: mở bài no-gate, canvas nền #FFFFFF, chip 0.4 m, Mirror Tạm nghỉ, tab Aniseikonia mặc định, nút Lưu + docs',
+      a4Open.rendered && a4Open.bgWhite && a4Open.canvasW > 0 && a4Open.canvasH > 0 &&
+      Math.abs(a4Open.activeDistance - 0.4) < 1e-6 &&
+      a4Open.chipVisible && /0\.4\s*m/.test(a4Open.chipText) && a4Open.acDistanceText === '0.4m' &&
+      a4Open.mirrorApplied === 'false' &&
+      /Tạm nghỉ/.test(a4Open.badgeText) && a4Open.badgeVisible &&
+      a4Open.tabDefault === 'true' && a4Open.cycloPanelHidden === true &&
+      a4Open.saveLabelHook && a4Open.docHref === '/docs/aniseikonia_cyclotorsion.html' &&
+      a4Open.bannerVisible,
+      JSON.stringify(a4Open));
+
+    // Đổi màu anaglyph runtime → canvas phải vẽ lại theo màu mới (không cache màu cũ).
+    const a4Color = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const canvas = document.getElementById('ac-canvas');
+      const ctx = canvas.getContext('2d');
+      const count = () => {
+        const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let cyan = 0, red = 0, green = 0, blue = 0;
+        const stepX = Math.max(1, Math.floor(canvas.width / 240));
+        const stepY = Math.max(1, Math.floor(canvas.height / 240));
+        for (let y = 0; y < canvas.height; y += stepY) {
+          for (let x = 0; x < canvas.width; x += stepX) {
+            const i = (y * canvas.width + x) * 4;
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            if (g > 200 && b > 200 && r < 160) cyan++;
+            else if (r > 200 && g < 160 && b < 160) red++;
+            else if (g > 200 && r < 80 && b < 80) green++;
+            else if (b > 200 && r < 80 && g < 80) blue++;
+          }
+        }
+        return { cyan, red, green, blue };
+      };
+      const old = window.__anaglyphColors;
+      const before = count();
+      window.__anaglyphColors = { cyan: '#00FF00', red: '#0000FF' };
+      mod._draw();
+      const after = count();
+      if (old === undefined) delete window.__anaglyphColors;
+      else window.__anaglyphColors = old;
+      mod._draw();
+      return { before, after, restored: count() };
+    });
+    check('A4 E2E #2: đổi window.__anaglyphColors runtime → canvas vẽ lại đúng Lục/Đỏ mới',
+      a4Color.before.cyan > 30 && a4Color.before.red > 30 &&
+      a4Color.after.green > 30 && a4Color.after.blue > 30 &&
+      a4Color.after.cyan === 0 && a4Color.after.red === 0 &&
+      a4Color.restored.cyan > 30 && a4Color.restored.red > 30,
+      JSON.stringify(a4Color));
+
+    await page.evaluate(() => {
+      window.__a4Events = [];
+      if (!window.__a4HostCapBound) {
+        window.__a4HostCapBound = true;
+        document.addEventListener('visionTestCompleted', (e) => {
+          if (e.detail && e.detail.testId === 'binocular-aniseikonia-cyclotorsion') {
+            window.__a4Events.push(JSON.parse(JSON.stringify(e.detail)));
+          }
+        });
+      }
+      document.activeElement?.blur?.();
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+
+    // Aniseikonia: ↑/→ +0.5%, Shift+→ +2%, ↓ −0.5%; đổi phương Dọc 90°; Enter/ghi nhận.
+    await page.keyboard.press('ArrowUp');            // +0.5%
+    await page.keyboard.press('ArrowRight');         // +1.0%
+    await page.keyboard.press('Shift+ArrowRight');   // +3.0%
+    await page.keyboard.press('ArrowUp');            // +3.5%
+    await page.keyboard.press('ArrowDown');          // +3.0%
+    await page.keyboard.press('ArrowUp');            // +3.5%
+    await page.waitForTimeout(120);
+    await page.locator('[data-test="ac-meridian-vertical"]').click();
+    await page.waitForTimeout(100);
+    await page.locator('[data-test="ac-an-record"]').click();
+    await page.waitForTimeout(100);
+
+    // Chuyển tab bằng phím 2 → Cyclotorsion: OD +4.5° = Excyclotorsion; Space sang OS = Incyclotorsion.
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight'); // 0.5 → 3.0
+    await page.keyboard.press('Shift+ArrowRight'); // 5.0? (giữ lại kiểm bước nhanh rồi trả về 4.5)
+    await page.keyboard.press('ArrowLeft'); // 4.5
+    await page.waitForTimeout(120);
+    const a4CycloOd = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod._getState();
+      return {
+        tab: mod._tab,
+        eye: s.cyclotorsion.testedEye,
+        angle: s.cyclotorsion.angleDeg,
+        valueText: (document.getElementById('ac-cyclo-value')?.textContent || '').trim(),
+        dir: (document.getElementById('ac-cyclo-dir')?.textContent || '').trim(),
+        cls: (document.getElementById('ac-cyclo-class')?.textContent || '').trim(),
+        odPressed: document.querySelector('[data-test="ac-cyclo-eye-OD"]')?.getAttribute('aria-pressed'),
+        osPressed: document.querySelector('[data-test="ac-cyclo-eye-OS"]')?.getAttribute('aria-pressed'),
+        cycloPanelVisible: document.querySelector('[data-test="ac-panel-cyclotorsion"]')?.hidden === false,
+      };
+    });
+    await page.keyboard.press(' '); // Space → OS
+    await page.waitForTimeout(100);
+    const a4CycloOs = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod._getState();
+      return {
+        eye: s.cyclotorsion.testedEye,
+        angle: s.cyclotorsion.angleDeg,
+        dir: (document.getElementById('ac-cyclo-dir')?.textContent || '').trim(),
+        cls: (document.getElementById('ac-cyclo-class')?.textContent || '').trim(),
+        odPressed: document.querySelector('[data-test="ac-cyclo-eye-OD"]')?.getAttribute('aria-pressed'),
+        osPressed: document.querySelector('[data-test="ac-cyclo-eye-OS"]')?.getAttribute('aria-pressed'),
+      };
+    });
+    await page.keyboard.press(' '); // Space → OD
+    await page.waitForTimeout(100);
+    const a4Measure = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod._getState();
+      return {
+        anValue: s.aniseikonia.valuePercent,
+        anRecorded: s.aniseikonia.recorded,
+        meridian: s.aniseikonia.meridian,
+        anValueText: (document.getElementById('ac-aniseikonia-value')?.textContent || '').trim(),
+        anDesc: (document.getElementById('ac-aniseikonia-desc')?.textContent || '').trim(),
+        anClass: (document.getElementById('ac-aniseikonia-class')?.textContent || '').trim(),
+        meridianVerticalPressed: document.querySelector('[data-test="ac-meridian-vertical"]')?.getAttribute('aria-pressed'),
+        anPill: (document.getElementById('ac-summary-aniseikonia')?.textContent || '').trim(),
+        anRecordBtn: (document.getElementById('ac-an-record-btn')?.textContent || '').trim(),
+        eye: s.cyclotorsion.testedEye,
+        cycloDirNow: (document.getElementById('ac-cyclo-dir')?.textContent || '').trim(),
+      };
+    });
+    check('A4 E2E #3: phím ↑/→/Shift+→/↓ đo Aniseikonia 3.5% + phương Dọc 90°; phím 2 chuyển tab; OD +4.5° Excyclo, Space OS Incyclo',
+      a4CycloOd.tab === 'cyclotorsion' && a4CycloOd.eye === 'OD' &&
+      Math.abs(a4CycloOd.angle - 4.5) < 1e-9 && a4CycloOd.valueText === '+4.5°' &&
+      a4CycloOd.dir === 'Excyclotorsion' && /trung bình/.test(a4CycloOd.cls) &&
+      a4CycloOd.odPressed === 'true' && a4CycloOd.osPressed === 'false' &&
+      a4CycloOd.cycloPanelVisible &&
+      a4CycloOs.eye === 'OS' && Math.abs(a4CycloOs.angle - 4.5) < 1e-9 &&
+      a4CycloOs.dir === 'Incyclotorsion' && /trung bình/.test(a4CycloOs.cls) &&
+      a4CycloOs.odPressed === 'false' && a4CycloOs.osPressed === 'true' &&
+      Math.abs(a4Measure.anValue - 3.5) < 1e-9 && a4Measure.anRecorded === true &&
+      a4Measure.meridian === 'vertical' && a4Measure.meridianVerticalPressed === 'true' &&
+      a4Measure.anValueText === '+3.5%' &&
+      a4Measure.anDesc === 'OD nhỏ hơn OS 3.5%' &&
+      /Trung bình/.test(a4Measure.anClass) &&
+      a4Measure.anPill === 'Aniseikonia: Đã ghi' && a4Measure.anRecordBtn === 'Đã ghi ✓' &&
+      a4Measure.eye === 'OD' && a4Measure.cycloDirNow === 'Excyclotorsion',
+      `od=${JSON.stringify(a4CycloOd)}, os=${JSON.stringify(a4CycloOs)}, measure=${JSON.stringify(a4Measure)}`);
+
+    // H ẩn bảng (is-testing + #menu-toggle-btn/#distance-indicator ẩn) → Esc hiện lại → Enter chốt phần Xoay trục.
+    await page.keyboard.press('h');
+    await page.waitForTimeout(150);
+    const a4Hidden = await page.evaluate(() => {
+      const root = document.getElementById('ac-root');
+      const panel = root?.querySelector('[data-test="ac-panel-aniseikonia"]')?.closest('.ac-panel');
+      const showBtn = document.getElementById('ac-show-panel');
+      const menuBtn = document.getElementById('menu-toggle-btn');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        testing: !!root && root.classList.contains('is-testing'),
+        panelDisplay: panel ? getComputedStyle(panel).display : '',
+        showBtnVisible: !!showBtn && !showBtn.hidden && showBtn.getBoundingClientRect().width > 0,
+        menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
+        chipDisplay: chip ? getComputedStyle(chip).display : '',
+        stageCursor: getComputedStyle(document.getElementById('ac-stage')).cursor,
+      };
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    const a4Shown = await page.evaluate(() => {
+      const root = document.getElementById('ac-root');
+      const panel = root?.querySelector('[data-test="ac-panel-aniseikonia"]')?.closest('.ac-panel');
+      const menuBtn = document.getElementById('menu-toggle-btn');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        testing: !!root && root.classList.contains('is-testing'),
+        panelDisplay: panel ? getComputedStyle(panel).display : '',
+        menuDisplay: menuBtn ? getComputedStyle(menuBtn).display : '',
+        chipDisplay: chip ? getComputedStyle(chip).display : '',
+        stillCurrentTest: window.__state?.currentTest || '',
+      };
+    });
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(120);
+    const a4CycloRecorded = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod._getState();
+      return {
+        recorded: s.cyclotorsion.recorded,
+        angle: s.cyclotorsion.angleDeg,
+        eye: s.cyclotorsion.testedEye,
+        pill: (document.getElementById('ac-summary-cyclotorsion')?.textContent || '').trim(),
+        recordBtn: (document.getElementById('ac-cy-record-btn')?.textContent || '').trim(),
+      };
+    });
+    check('A4 E2E #4: H ẩn bảng + #menu-toggle-btn/#distance-indicator ẩn; Esc hiện lại; Enter chốt Xoay trục 4.5° Excyclo OD',
+      a4Hidden.testing && a4Hidden.panelDisplay === 'none' && a4Hidden.showBtnVisible &&
+      a4Hidden.menuDisplay === 'none' && a4Hidden.chipDisplay === 'none' &&
+      a4Hidden.stageCursor === 'none' &&
+      !a4Shown.testing && a4Shown.panelDisplay !== 'none' &&
+      a4Shown.menuDisplay !== 'none' && a4Shown.chipDisplay !== 'none' &&
+      a4Shown.stillCurrentTest === 'binocular-aniseikonia-cyclotorsion' &&
+      a4CycloRecorded.recorded === true && a4CycloRecorded.eye === 'OD' &&
+      Math.abs(a4CycloRecorded.angle - 4.5) < 1e-9 &&
+      a4CycloRecorded.pill === 'Xoay trục: Đã ghi' && a4CycloRecorded.recordBtn === 'Đã ghi ✓',
+      `hidden=${JSON.stringify(a4Hidden)}, shown=${JSON.stringify(a4Shown)}, rec=${JSON.stringify(a4CycloRecorded)}`);
+
+    // D đổi cự ly khi có số đo dở → hỏi xác nhận; Hủy giữ nguyên số đo + Gần 0.4 m.
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.keyboard.press('d');
+    await page.waitForTimeout(220);
+    const a4Dlg = await page.evaluate(() => {
+      const overlay = document.querySelector('.global-dialog-overlay');
+      const confirmBtn = overlay?.querySelector('.global-dialog-confirm');
+      const cancelBtn = overlay?.querySelector('.global-dialog-cancel');
+      return {
+        open: !!overlay && !!confirmBtn && !!cancelBtn &&
+          getComputedStyle(overlay).display !== 'none' &&
+          overlay.getBoundingClientRect().width > 0,
+        text: overlay?.textContent || '',
+        activeDistance: Number(window.__calibrator?.distanceM),
+        modMode: window.__getTestModule('binocular-aniseikonia-cyclotorsion')?._distanceMode,
+      };
+    });
+    const a4DlgCancel = page.locator('.global-dialog-cancel:visible');
+    if (await a4DlgCancel.count()) { await a4DlgCancel.first().click(); await page.waitForTimeout(180); }
+    const a4DlgAfter = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod?._getState();
+      return {
+        overlayGone: !document.querySelector('.global-dialog-overlay'),
+        activeDistance: Number(window.__calibrator?.distanceM),
+        modMode: mod?._distanceMode,
+        anValue: s?.aniseikonia.valuePercent,
+        cyAngle: s?.cyclotorsion.angleDeg,
+        anPill: (document.getElementById('ac-summary-aniseikonia')?.textContent || '').trim(),
+        cyPill: (document.getElementById('ac-summary-cyclotorsion')?.textContent || '').trim(),
+      };
+    });
+    check('A4 E2E #5: D đổi cự ly khi có số đo dở hỏi xác nhận; Hủy giữ Gần 0.4 m + nguyên số đo 2 phần',
+      a4Dlg.open && /Đổi cự ly sang Xa/.test(a4Dlg.text) &&
+      /Đổi cự ly & xóa số đo/.test(a4Dlg.text) &&
+      Math.abs(a4Dlg.activeDistance - 0.4) < 1e-6 && a4Dlg.modMode === 'near' &&
+      a4DlgAfter.overlayGone && Math.abs(a4DlgAfter.activeDistance - 0.4) < 1e-6 &&
+      a4DlgAfter.modMode === 'near' &&
+      Math.abs(a4DlgAfter.anValue - 3.5) < 1e-9 &&
+      Math.abs(a4DlgAfter.cyAngle - 4.5) < 1e-9 &&
+      a4DlgAfter.anPill === 'Aniseikonia: Đã ghi' && a4DlgAfter.cyPill === 'Xoay trục: Đã ghi',
+      `dlg=${JSON.stringify(a4Dlg)}, after=${JSON.stringify(a4DlgAfter)}`);
+
+    // Chưa mở phiên: bấm Lưu bị chặn fake-save, giữ nguyên số đo, không phát event.
+    await page.evaluate(() => { document.activeElement?.blur?.(); });
+    await page.locator('[data-test="ac-save-btn"]').click();
+    await page.waitForTimeout(200);
+    const a4FakeSave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod?._getState();
+      const btn = document.getElementById('ac-save-btn');
+      return {
+        saved: mod?._saved,
+        attempted: mod?._saveAttempted,
+        events: (window.__a4Events || []).length,
+        anValue: s?.aniseikonia.valuePercent,
+        cyAngle: s?.cyclotorsion.angleDeg,
+        status: (document.getElementById('ac-status')?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+        results: (window.__currentExam?.results || []).length,
+      };
+    });
+    check('A4 E2E #6: chưa mở phiên bấm Lưu bị chặn fake-save (blocked), giữ nguyên 3.5% / 4.5°, 0 event',
+      a4FakeSave.saved === false && a4FakeSave.events === 0 &&
+      Math.abs(a4FakeSave.anValue - 3.5) < 1e-9 &&
+      Math.abs(a4FakeSave.cyAngle - 4.5) < 1e-9 &&
+      /Chưa mở phiên khám/.test(a4FakeSave.status) &&
+      a4FakeSave.saveState === 'blocked' && a4FakeSave.results === 0,
+      JSON.stringify(a4FakeSave));
+
+    // Mở phiên mới → reset sạch 2 tab; nhập lại qua UI rồi phím S lưu đúng 1 lần + Outbox B7.
+    await page.evaluate(() => {
+      const now = Date.now();
+      window.__currentExam = {
+        patientId: '0900000014_A4', patientName: 'Bệnh Nhân Kiểm Thử A4', patientAge: 36,
+        patientYOB: '1990', startTime: now - 1000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    await page.waitForTimeout(200);
+    const a4OpenedReset = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod?._getState();
+      return {
+        anValue: s?.aniseikonia.valuePercent,
+        anRecorded: s?.aniseikonia.recorded,
+        cyAngle: s?.cyclotorsion.angleDeg,
+        cyRecorded: s?.cyclotorsion.recorded,
+        anPill: (document.getElementById('ac-summary-aniseikonia')?.textContent || '').trim(),
+        cyPill: (document.getElementById('ac-summary-cyclotorsion')?.textContent || '').trim(),
+        bannerHidden: document.getElementById('ac-no-session')?.hidden,
+      };
+    });
+    check('A4 E2E #7: mở phiên (exam:session-started) reset sạch 2 tab, ẩn banner chưa mở phiên',
+      a4OpenedReset.anValue === 0 && a4OpenedReset.anRecorded === false &&
+      a4OpenedReset.cyAngle === 0 && a4OpenedReset.cyRecorded === false &&
+      a4OpenedReset.anPill === 'Aniseikonia: Chưa đo' &&
+      a4OpenedReset.cyPill === 'Xoay trục: Chưa đo' &&
+      a4OpenedReset.bannerHidden === true,
+      JSON.stringify(a4OpenedReset));
+
+    await page.locator('[data-test="ac-tab-aniseikonia"]').click();
+    await page.waitForTimeout(80);
+    await page.locator('[data-test="ac-meridian-vertical"]').click();
+    await page.locator('[data-test="ac-an-plus-2"]').click();
+    await page.locator('[data-test="ac-an-plus-05"]').click();
+    await page.locator('[data-test="ac-an-plus-05"]').click();
+    await page.locator('[data-test="ac-an-plus-05"]').click();
+    await page.locator('[data-test="ac-an-record"]').click();
+    await page.waitForTimeout(100);
+    await page.locator('[data-test="ac-tab-cyclotorsion"]').click();
+    await page.waitForTimeout(80);
+    await page.locator('[data-test="ac-cy-plus-2"]').click();
+    await page.locator('[data-test="ac-cy-plus-2"]').click();
+    await page.locator('[data-test="ac-cy-plus-05"]').click();
+    await page.locator('[data-test="ac-cy-record"]').click();
+    await page.waitForTimeout(120);
+    const a4ReadySave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod?._getState();
+      return {
+        anValue: s?.aniseikonia.valuePercent,
+        anRecorded: s?.aniseikonia.recorded,
+        meridian: s?.aniseikonia.meridian,
+        cyAngle: s?.cyclotorsion.angleDeg,
+        cyEye: s?.cyclotorsion.testedEye,
+        cyRecorded: s?.cyclotorsion.recorded,
+        saveState: document.getElementById('ac-save-btn')?.dataset.saveState || '',
+        events: (window.__a4Events || []).length,
+      };
+    });
+    await page.evaluate(() => {
+      window.__a4Enqueued = [];
+      const q = window.OfflineSyncQueue;
+      if (q && typeof q.enqueueSession === 'function' && !q.__a4Wrap) {
+        const orig = q.enqueueSession.bind(q);
+        q.__a4Wrap = true;
+        q.enqueueSession = (pid, rec) => {
+          window.__a4Enqueued.push({
+            pid, id: rec && rec.id, test_id: rec && rec.test_id, gameName: rec && rec.gameName,
+          });
+          return orig(pid, rec);
+        };
+      }
+      document.activeElement?.blur?.();
+    });
+    await page.keyboard.press('s');
+    const a4SaveOk = await waitForUi(page, 'A4 E2E #8: phím S lưu đúng 1 lần + Outbox B7',
+      () => window.__getTestModule('binocular-aniseikonia-cyclotorsion')?._saved === true &&
+        (window.__a4Events || []).length === 1 &&
+        (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-aniseikonia-cyclotorsion').length === 1 &&
+        (window.__a4Enqueued || []).filter((q) => q && q.test_id === 'binocular-aniseikonia-cyclotorsion').length === 1 &&
+        /Đã lưu ✓/.test(document.getElementById('ac-save-btn')?.textContent || ''), null, 8000);
+    const a4Saved = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const ev = (window.__a4Events || [])[0] || {};
+      const btn = document.getElementById('ac-save-btn');
+      const queued = (window.__a4Enqueued || []).filter((q) => q && q.test_id === 'binocular-aniseikonia-cyclotorsion');
+      const p = ev.aniseikonia_cyclotorsion_payload || {};
+      return {
+        saved: mod?._saved,
+        label: (btn?.textContent || '').trim(),
+        saveState: btn?.dataset.saveState || '',
+        events: (window.__a4Events || []).length,
+        testId: ev.testId || null,
+        testType: ev.test_type || null,
+        distanceMode: ev.distance_mode || null,
+        eye: ev.eye_tested || null,
+        schema: p.schemaVersion || null,
+        anValue: p.aniseikonia?.valuePercent,
+        anMeridian: p.aniseikonia?.meridian,
+        anRecorded: p.aniseikonia?.recorded,
+        cyAngle: p.cyclotorsion?.angleDeg,
+        cyEye: p.cyclotorsion?.testedEye,
+        cyRecorded: p.cyclotorsion?.recorded,
+        metricsFlat: !!ev.clinical_metrics &&
+          Object.values(ev.clinical_metrics).every((v) => v !== null && typeof v !== 'object'),
+        metricDistanceMode: ev.clinical_metrics?.['Chế độ cự ly'] || '',
+        metricDistanceM: ev.clinical_metrics?.['Khoảng cách (m)'],
+        metricAn: ev.clinical_metrics?.['Aniseikonia (%)'] || '',
+        metricMeridian: ev.clinical_metrics?.['Aniseikonia — Phương đo'] || '',
+        metricCy: ev.clinical_metrics?.['Xoay trục (°)'] || '',
+        metricCyEye: ev.clinical_metrics?.['Xoay trục — Mắt đo'] || '',
+        metricCyLayout: ev.clinical_metrics?.['Kiểu đo xoay trục'] || '',
+        metricInterpret: ev.clinical_metrics?.['Nhận định tham chiếu'] || '',
+        results: (window.__currentExam?.results || []).filter((r) => r && r.testId === 'binocular-aniseikonia-cyclotorsion').length,
+        queued,
+      };
+    });
+    check('A4 E2E #8: nhập lại 3.5% Dọc 90° + 4.5° Excyclo OD; phím S lưu 1 lần "Đã lưu ✓", payload phẳng + Outbox diag-binocular-aniseikonia-cyclotorsion-*',
+      a4ReadySave.anValue === 3.5 && a4ReadySave.anRecorded === true &&
+      a4ReadySave.meridian === 'vertical' && a4ReadySave.cyAngle === 4.5 &&
+      a4ReadySave.cyEye === 'OD' && a4ReadySave.cyRecorded === true &&
+      a4ReadySave.events === 0 &&
+      a4SaveOk && a4Saved.saved === true &&
+      a4Saved.label === 'Đã lưu ✓' && a4Saved.saveState === 'saved' &&
+      a4Saved.events === 1 && a4Saved.testId === 'binocular-aniseikonia-cyclotorsion' &&
+      a4Saved.testType === 'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)' &&
+      a4Saved.distanceMode === 'near' && a4Saved.eye === 'OU' && a4Saved.schema === 1 &&
+      a4Saved.anValue === 3.5 && a4Saved.anMeridian === 'vertical' && a4Saved.anRecorded === true &&
+      a4Saved.cyAngle === 4.5 && a4Saved.cyEye === 'OD' && a4Saved.cyRecorded === true &&
+      a4Saved.metricsFlat && a4Saved.metricDistanceMode === 'Nhìn gần' &&
+      Math.abs(Number(a4Saved.metricDistanceM) - 0.4) < 1e-9 &&
+      a4Saved.metricAn === '3.5% (OD nhỏ hơn OS)' &&
+      a4Saved.metricMeridian === 'Dọc (90°)' &&
+      a4Saved.metricCy === '4.5° Excyclotorsion (Xoay ngoài OD)' &&
+      a4Saved.metricCyEye === 'OD' &&
+      /2 vạch song song/.test(a4Saved.metricCyLayout) && /Ngang 0°/.test(a4Saved.metricCyLayout) &&
+      /Trung bình/.test(a4Saved.metricInterpret) && /Xoay trục trung bình/.test(a4Saved.metricInterpret) &&
+      a4Saved.results === 1 && a4Saved.queued.length === 1 &&
+      /^diag-binocular-aniseikonia-cyclotorsion-/.test(a4Saved.queued[0].id || ''),
+      `ready=${JSON.stringify(a4ReadySave)}, ok=${a4SaveOk}, saved=${JSON.stringify(a4Saved)}`);
+
+    // Báo cáo Modal + In A4/PDF có dòng kết quả + nhận định; CSV sạch [object Object].
+    const a4Report = await page.evaluate(() => {
+      const exam = window.__currentExam || {};
+      const modalHtml = window.examSessionManager.generateReportHTML(false, exam);
+      const printHtml = window.examSessionManager.generateReportHTML(true, exam);
+      const parse = (html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const text = doc.body.textContent || '';
+        return {
+          rowsWithA4: Array.from(doc.querySelectorAll('.results-table tbody tr'))
+            .filter((tr) => /Aniseikonia & Cyclotorsion|Aniseikonia \(%\)/.test(tr.textContent || '')).length,
+          hasName: /Aniseikonia & Cyclotorsion \(Kính Đỏ–Xanh\)/.test(text),
+          hasAn: /Aniseikonia \(%\)/.test(text),
+          hasAnValue: /3\.5% \(OD nhỏ hơn OS\)/.test(text),
+          hasMeridian: /Dọc \(90°\)/.test(text),
+          hasCy: /Xoay trục \(°\)/.test(text),
+          hasCyValue: /4\.5° Excyclotorsion \(Xoay ngoài OD\)/.test(text),
+          hasInterpret: /Nhận định/.test(text),
+          hasModerate: /Xoay trục trung bình/.test(text),
+          hasEmptyMsg: /Chưa có kết quả bài test nào/.test(text),
+        };
+      };
+      const modal = parse(modalHtml);
+      const print = parse(printHtml);
+      const onlyRes = exam.results && exam.results[0];
+      const onlyHtml = window.examSessionManager.generateReportHTML(false,
+        { ...exam, results: onlyRes ? [onlyRes] : [] });
+      const onlyDoc = new DOMParser().parseFromString(onlyHtml, 'text/html');
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      return {
+        modal, print,
+        onlyNoEmpty: !/Chưa có kết quả bài test nào/.test(onlyDoc.body.textContent || ''),
+        csvHasObject: csv.includes('[object Object]'),
+        csvHasName: csv.includes('Aniseikonia & Cyclotorsion'),
+        csvHasAn: csv.includes('Aniseikonia (%)'),
+        csvHasCy: csv.includes('Xoay trục (°)'),
+        csvHasAnValue: csv.includes('3.5% (OD nhỏ hơn OS)'),
+        csvHasCyValue: csv.includes('4.5° Excyclotorsion (Xoay ngoài OD)'),
+      };
+    });
+    check('A4 E2E #9: báo cáo Modal + Print có dòng kết quả + nhận định; CSV sạch [object Object], có đủ khóa A4',
+      a4Report.modal.rowsWithA4 === 1 && a4Report.print.rowsWithA4 === 1 &&
+      [a4Report.modal, a4Report.print].every((r) => r.hasName && r.hasAn && r.hasAnValue &&
+        r.hasMeridian && r.hasCy && r.hasCyValue && r.hasInterpret && r.hasModerate && !r.hasEmptyMsg) &&
+      a4Report.onlyNoEmpty &&
+      !a4Report.csvHasObject && a4Report.csvHasName && a4Report.csvHasAn &&
+      a4Report.csvHasCy && a4Report.csvHasAnValue && a4Report.csvHasCyValue,
+      JSON.stringify(a4Report));
+
+    // Đổi bệnh nhân (exam:session-started) → reset sạch cả 2 tab (state + UI + pill).
+    await page.evaluate(() => {
+      window.__currentExam = {
+        patientId: '0900000015_A4_OTHER', patientName: 'Bệnh Nhân Khác A4', patientAge: 30,
+        patientYOB: '1996', startTime: Date.now() + 60000, results: [], therapy_records: [],
+      };
+      document.dispatchEvent(new CustomEvent('exam:session-started', { detail: {} }));
+    });
+    const a4ResetOk = await waitForUi(page, 'A4 E2E #10: đổi bệnh nhân reset sạch cả 2 tab',
+      () => {
+        const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+        const s = mod && mod._getState();
+        return !!s && s.aniseikonia.valuePercent === 0 && s.aniseikonia.recorded === false &&
+          s.cyclotorsion.angleDeg === 0 && s.cyclotorsion.recorded === false;
+      }, null, 5000);
+    const a4Reset = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular-aniseikonia-cyclotorsion');
+      const s = mod?._getState();
+      return {
+        saved: mod?._saved,
+        anValue: s?.aniseikonia.valuePercent,
+        anRecorded: s?.aniseikonia.recorded,
+        cyAngle: s?.cyclotorsion.angleDeg,
+        cyRecorded: s?.cyclotorsion.recorded,
+        anValueText: (document.getElementById('ac-aniseikonia-value')?.textContent || '').trim(),
+        anDesc: (document.getElementById('ac-aniseikonia-desc')?.textContent || '').trim(),
+        cyValueText: (document.getElementById('ac-cyclo-value')?.textContent || '').trim(),
+        cyDir: (document.getElementById('ac-cyclo-dir')?.textContent || '').trim(),
+        anPill: (document.getElementById('ac-summary-aniseikonia')?.textContent || '').trim(),
+        cyPill: (document.getElementById('ac-summary-cyclotorsion')?.textContent || '').trim(),
+        anRecordBtn: (document.getElementById('ac-an-record-btn')?.textContent || '').trim(),
+        cyRecordBtn: (document.getElementById('ac-cy-record-btn')?.textContent || '').trim(),
+        status: (document.getElementById('ac-status')?.textContent || '').trim(),
+      };
+    });
+    check('A4 E2E #10: đổi bệnh nhân (exam:session-started) reset sạch 100% cả 2 tab (state + UI + pill + nút ghi nhận)',
+      a4ResetOk && a4Reset.saved === false &&
+      a4Reset.anValue === 0 && a4Reset.anRecorded === false &&
+      a4Reset.cyAngle === 0 && a4Reset.cyRecorded === false &&
+      a4Reset.anValueText === '0.0%' &&
+      a4Reset.anDesc === 'Cân bằng kích thước ảnh (< 1.0%)' &&
+      a4Reset.cyValueText === '0.0°' && a4Reset.cyDir === 'Không xoay' &&
+      a4Reset.anPill === 'Aniseikonia: Chưa đo' &&
+      a4Reset.cyPill === 'Xoay trục: Chưa đo' &&
+      a4Reset.anRecordBtn === 'Ghi nhận phần này' &&
+      a4Reset.cyRecordBtn === 'Ghi nhận phần này',
+      JSON.stringify(a4Reset));
+
+    // Mobile 390×844: overflowX ≤ 2, mọi nút ≥ 44px, nút Lưu hiển thị & click được; artifact.
+    await page.evaluate(() => {
+      document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
+      document.getElementById('sidebar')?.classList.add('sidebar-hidden');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.locator('[data-test="ac-tab-aniseikonia"]').click();
+    await page.waitForTimeout(120);
+    await page.evaluate(() => {
+      const saveBtn = document.getElementById('ac-save-btn');
+      if (saveBtn) saveBtn.scrollIntoView({ block: 'center' });
+    });
+    await page.waitForTimeout(150);
+    const a4Mobile = await page.evaluate(() => {
+      const board = document.getElementById('display-board');
+      const root = board?.querySelector('[data-test="ac-root"]');
+      const stage = board?.querySelector('#ac-stage');
+      const panel = root?.querySelector('.ac-panel');
+      const saveBtn = board?.querySelector('[data-test="ac-save-btn"]');
+      const docLink = board?.querySelector('[data-test="ac-doc-link"]');
+      const visibleButtons = [...(board?.querySelectorAll('button') || [])].filter((b) => b.offsetParent !== null);
+      const minBtn = visibleButtons.length
+        ? Math.min(...visibleButtons.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+        : 0;
+      const saveRect = saveBtn?.getBoundingClientRect();
+      const docRect = docLink?.getBoundingClientRect();
+      const stageRect = stage?.getBoundingClientRect();
+      const panelRect = panel?.getBoundingClientRect();
+      const hit = saveRect ? document.elementFromPoint(saveRect.left + saveRect.width / 2, saveRect.top + saveRect.height / 2) : null;
+      return {
+        overflowX: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          root ? root.scrollWidth - root.clientWidth : 0,
+          stage ? stage.scrollWidth - stage.clientWidth : 0,
+          panel ? panel.scrollWidth - panel.clientWidth : 0),
+        splitColumn: !!root?.classList.contains('vt-shell--split') &&
+          !!stageRect && !!panelRect && panelRect.top >= stageRect.bottom - 2,
+        minBtn,
+        saveH: saveRect?.height || 0,
+        docH: docRect?.height || 0,
+        saveVisible: !!saveRect && saveRect.width > 0 && saveRect.height > 0 &&
+          saveRect.top >= 0 && saveRect.bottom <= window.innerHeight + 1,
+        docVisible: !!docRect && docRect.width > 0 && docRect.height > 0 &&
+          docRect.top >= 0 && docRect.bottom <= window.innerHeight + 1,
+        saveHitInside: !!hit && (hit === saveBtn || !!hit.closest?.('[data-test="ac-save-btn"]')),
+      };
+    });
+    await page.screenshot({ path: path.join(ARTIFACTS, 'a4-aniseikonia-390.png') });
+    check('A4 E2E #11: 390×844 overflowX ≤ 2, mọi nút ≥ 44px, nút Lưu + docs hiển thị & click được; artifact a4-aniseikonia-390.png',
+      a4Mobile.splitColumn && a4Mobile.overflowX <= 2 &&
+      a4Mobile.minBtn >= 44 && a4Mobile.saveH >= 44 && a4Mobile.docH >= 44 &&
+      a4Mobile.saveVisible && a4Mobile.docVisible && a4Mobile.saveHitInside &&
+      fs.existsSync(path.join(ARTIFACTS, 'a4-aniseikonia-390.png')),
+      JSON.stringify(a4Mobile));
+
+    await page.evaluate(() => {
+      window.isCalibrationValid = window.__a4SavedCal;
+      const dm = window.__displayManager;
+      if (dm) dm.setMirrorMode(!!window.__a4SavedMirror);
+      window.__currentExam = window.__a4PrevExam || null;
     });
 
     await page.setViewportSize({ width: 1920, height: 1080 });

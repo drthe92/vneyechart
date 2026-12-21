@@ -1062,6 +1062,10 @@ const dynamicFixation = {
    * @private
    */
   _bindPhase3Events() {
+    // Gỡ listener phase 2 (nếu còn) trước khi gán handler phase 3 —
+    // tránh rò keydown cũ làm Space/Enter kích hoạt nhầm ở bài khác.
+    this._unbindAllEvents();
+
     // Click on CSM items to toggle
     const csmItems = this._gradingHUD
       ? this._gradingHUD.querySelectorAll('.dfx-csm__item')

@@ -243,7 +243,7 @@ class UniversalInput {
     const doc = document;
     const win = window;
 
-    doc.removeEventListener('keydown',    this._boundKeydown);
+    doc.removeEventListener('keydown',    this._boundKeydown, true);
     doc.removeEventListener('mousedown',  this._boundMouseDown);
     win.removeEventListener('contextmenu', this._boundContextMenu);
     doc.removeEventListener('wheel',      this._boundWheel);
