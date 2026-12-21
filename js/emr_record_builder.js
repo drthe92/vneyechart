@@ -250,7 +250,8 @@
         'Schober_Heterophoria': { test_id: 'schober-heterophoria', label: 'Schober' },
         'Preferential_Looking_Heidi': { test_id: 'hiding-heidi', label: 'Heidi' },
         'Tóm tắt Khúc xạ & Hai mắt': { test_id: 'emr-refraction-summary', label: 'Tóm tắt Khúc xạ & Hai mắt' },
-        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)': { test_id: 'binocular-near-assessment', label: 'CISS · NPC · NRA/PRA' }
+        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)': { test_id: 'binocular-near-assessment', label: 'CISS · NPC · NRA/PRA' },
+        'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)': { test_id: 'binocular-aniseikonia-cyclotorsion', label: 'Aniseikonia · Xoay trục' }
     };
 
     /** Module chỉ gửi `testId` (không có test_type) → vẫn phải đồng bộ. */
@@ -354,6 +355,10 @@
         const bnearPayload = (r && r.binocular_near_payload && typeof r.binocular_near_payload === 'object')
             ? r.binocular_near_payload
             : null;
+        // A4: bảo toàn nguyên payload cấu trúc Aniseikonia & Cyclotorsion (schemaVersion 1).
+        const acPayload = (r && r.aniseikonia_cyclotorsion_payload && typeof r.aniseikonia_cyclotorsion_payload === 'object')
+            ? r.aniseikonia_cyclotorsion_payload
+            : null;
         const sanitized = _sanitizeNumericMetrics(out);
         if (rsumPayload) {
             try {
@@ -367,6 +372,13 @@
                 sanitized.binocular_near_payload = JSON.parse(JSON.stringify(bnearPayload));
             } catch (e) {
                 sanitized.binocular_near_payload = bnearPayload;
+            }
+        }
+        if (acPayload) {
+            try {
+                sanitized.aniseikonia_cyclotorsion_payload = JSON.parse(JSON.stringify(acPayload));
+            } catch (e) {
+                sanitized.aniseikonia_cyclotorsion_payload = acPayload;
             }
         }
         return sanitized;

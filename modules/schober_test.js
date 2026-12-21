@@ -69,6 +69,90 @@ const SAVE_LABEL = 'Lưu & gửi kết quả';
 /** Chrome ngoài module bị ẩn khi đo: tránh định thị ngoại vi và bấm nhầm. */
 const CHROME_SELECTOR = '#menu-toggle-btn, #distance-indicator';
 
+/** Nguồn sự thật duy nhất cho mirror Generic View của Schober. */
+export function buildSchoberMirrorState(mod) {
+  const m = mod || {};
+  const num = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
+  const metric = (k, v) => ({ k: String(k), v: v === null || v === undefined || v === '' ? '—' : String(v) });
+  const action = (name, label, extra) => Object.assign({ name, label }, extra || {});
+  const saveInfo = (supported, enabled, saved, label) => ({
+    supported: supported !== false, enabled: enabled !== false, saved: !!saved, label: label || 'Lưu kết quả',
+  });
+  const prismOf = (offsetPx) => {
+    try {
+      if (typeof m._calcPrismDiopter === 'function') return num(m._calcPrismDiopter(offsetPx));
+    } catch (e) { /* ignore */ }
+    return 0;
+  };
+  const locked = !!m._isLocked;
+  const active = !!m._testActive;
+  const fixing = m._isInverted ? 'OD' : 'OS';
+  const deviating = m._isInverted ? 'OS' : 'OD';
+  const prismH = prismOf(num(m._offsetX));
+  const prismV = prismOf(num(m._offsetY));
+  const mode = m._distanceMode === 'far' ? 'far' : 'near';
+  let distM = mode === 'far' ? 4 : 0.4;
+  if (typeof m._getDistanceM === 'function') {
+    try {
+      const d = Number(m._getDistanceM());
+      if (Number.isFinite(d) && d > 0) distM = d;
+    } catch (e) { /* giữ fallback xác định */ }
+  }
+  let capText = '—';
+  if (mode === 'far' && typeof m._getViewportLimits === 'function') {
+    try {
+      const lim = m._getViewportLimits();
+      const cap = Math.max(num(lim && lim.maxPrismH), num(lim && lim.maxPrismV));
+      capText = `±${cap.toFixed(1)}Δ`;
+    } catch (e) { capText = '—'; }
+  }
+  const metrics = [
+    metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
+    metric('Mắt định thị', fixing),
+    metric('Mắt đo lác', deviating),
+    metric('Lệch ngang', `${Math.abs(prismH).toFixed(2)}Δ`),
+    metric('Lệch đứng', `${Math.abs(prismV).toFixed(2)}Δ`),
+    metric('Offset X', `${num(m._offsetX)} px`),
+    metric('Offset Y', `${num(m._offsetY)} px`),
+  ];
+  if (mode === 'far') metrics.splice(1, 0, metric('Trần màn hình', capText));
+  return {
+    view: 'generic', testId: m.id || 'schober-heterophoria', label: m.label || '',
+    phase: locked ? 'Đã chốt' : (active ? 'Đang đo (ẩn HUD)' : 'Chờ bắt đầu'),
+    summary: locked
+      ? `Đã chốt · Ngang ${Math.abs(prismH).toFixed(2)}Δ · Đứng ${Math.abs(prismV).toFixed(2)}Δ`
+      : (active
+        ? `Đang đo · Offset (${num(m._offsetX)}, ${num(m._offsetY)}) px`
+        : 'Bấm Bắt đầu đo để ẩn HUD, dùng D-Pad đưa chữ thập về tâm vòng tròn.'),
+    metrics,
+    dpad: { mode: 'schober', okLabel: locked ? 'Đã chốt' : (active ? 'Chốt' : 'Bắt đầu') },
+    choices: [
+      { id: 'near', label: 'Gần', active: mode === 'near', action: 'set_distance_mode', value: 'near' },
+      { id: 'far', label: 'Xa', active: mode === 'far', action: 'set_distance_mode', value: 'far' },
+    ],
+    actions: [
+      action('toggle_test', active ? 'Kết thúc đo' : 'Bắt đầu đo (ẩn HUD)', { tone: 'primary' }),
+      action('flip_eye', 'Đảo mắt định thị', { tone: 'secondary' }),
+      action('reset', '↺ Đặt lại', { tone: 'secondary' }),
+      ...(mode === 'far'
+        ? [
+          action('move_left_half', '← 0.5Δ', { tone: 'secondary' }),
+          action('move_right_half', '→ 0.5Δ', { tone: 'secondary' }),
+          action('move_up_half', '↑ 0.5Δ', { tone: 'secondary' }),
+          action('move_down_half', '↓ 0.5Δ', { tone: 'secondary' }),
+        ]
+        : [
+          action('move_left5', '← 5px', { tone: 'secondary' }),
+          action('move_right5', '→ 5px', { tone: 'secondary' }),
+          action('move_up5', '↑ 5px', { tone: 'secondary' }),
+          action('move_down5', '↓ 5px', { tone: 'secondary' }),
+        ]),
+    ],
+    save: saveInfo(true, !locked && !m._savedToSession, !!m._savedToSession, 'Chốt & Lưu kết quả'),
+    note: 'D-Pad dịch chữ thập 0.25Δ (Xa) hoặc 1px (Gần) · OK = chốt/khóa kết quả.',
+  };
+}
+
 // ================================================================
 //  Schober Test Module
 // ================================================================
@@ -104,6 +188,10 @@ const schoberTest = {
 
   getDistanceGroup() {
     return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
+  },
+
+  getMirrorState() {
+    return buildSchoberMirrorState(this);
   },
 
   _getNearM() {

@@ -110,6 +110,80 @@ const LETTER_WIDTH_RATIO = 0.75;
 /** Nhãn nút Lưu (ngôn ngữ thiết kế chung: "Lưu kết quả"). */
 const SAVE_LABEL = 'Lưu kết quả';
 
+/** Nguồn sự thật duy nhất cho mirror Generic View của Hợp thị động.
+ *  Module và adapter Remote cùng gọi hàm thuần này nên không phụ thuộc
+ *  window.__remoteAdapters hay thứ tự nạp module. */
+export function buildDynamicVergenceMirrorState(mod) {
+  const m = mod || {};
+  const stepLabels = { blur: 'Nhòe', break: 'Vỡ', recovery: 'Phục hồi' };
+  const rawIdx = Number(m._stepIndex);
+  const stepIdx = Math.max(0, Math.min(RECORD_STEPS.length,
+    Number.isFinite(rawIdx) ? rawIdx : 0));
+  const dir = m._direction === 'BO' ? 'BO' : 'BI';
+  const pRaw = Number(m._currentPrism);
+  const prism = Number.isFinite(pRaw) ? pRaw : 0;
+  const prismText = m._atCap ? `> ${prism}Δ` : `${prism}Δ`;
+  const done = stepIdx >= RECORD_STEPS.length;
+  const stepName = RECORD_STEPS[stepIdx] || 'hoàn tất';
+  const mode = m._distanceMode === 'far' ? 'far' : 'near';
+  let distM = mode === 'far' ? 4 : 0.4;
+  if (typeof m._getDistanceM === 'function') {
+    try {
+      const d = Number(m._getDistanceM());
+      if (Number.isFinite(d) && d > 0) distM = d;
+    } catch (e) { /* giữ fallback xác định */ }
+  }
+  let maxPrism = 0;
+  if (typeof m._calcMaxPrism === 'function') {
+    try {
+      const v = Number(m._calcMaxPrism());
+      if (Number.isFinite(v)) maxPrism = v;
+    } catch (e) { maxPrism = 0; }
+  }
+  const results = m._results || {};
+  const disp = (v) => {
+    if (v === undefined) return '--';
+    if (v === null) return 'X';
+    const str = String(v);
+    return /Δ$/.test(str) ? str : `${str}Δ`;
+  };
+  const metric = (k, v) => ({ k: String(k), v: v === null || v === undefined || v === '' ? '—' : String(v) });
+  const action = (name, label, extra) => Object.assign({ name, label }, extra || {});
+  return {
+    view: 'generic', testId: m.id || 'dynamic-vergence', label: m.label || '',
+    phase: done ? 'Đã ghi đủ 3 mốc' : `Bước ${stepIdx + 1}/3 · ${stepLabels[stepName]}`,
+    summary: m._notice || `Hướng ${dir} · Lăng kính ${prismText} · Mốc ${stepLabels[stepName] || 'xong'}`,
+    metrics: [
+      metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
+      metric('Trần màn hình', `${maxPrism}Δ`),
+      metric('Hướng đo', dir),
+      metric('Lăng kính', prismText),
+      metric('Nhòe', disp(results.blur)),
+      metric('Vỡ', disp(results.break)),
+      metric('Phục hồi', disp(results.recovery)),
+      metric('Bảng điều khiển', m._sidebarHidden ? 'Đang ẩn' : 'Hiện'),
+    ],
+    choices: [
+      { id: 'BI', label: 'BI (Đáy trong)', active: dir === 'BI', action: 'set_direction', value: 'BI' },
+      { id: 'BO', label: 'BO (Đáy ngoài)', active: dir === 'BO', action: 'set_direction', value: 'BO' },
+    ],
+    actions: [
+      action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
+      action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
+      action('dec_prism', '◀ −1Δ', { disabled: done, tone: 'secondary' }),
+      action('inc_prism', '+1Δ ▶', { disabled: done, tone: 'secondary' }),
+      action('dec_prism5', '−5Δ', { disabled: done, tone: 'secondary' }),
+      action('inc_prism5', '+5Δ', { disabled: done, tone: 'secondary' }),
+      action('record_step', done ? 'Đã hoàn tất' : `Ghi nhận: ${stepLabels[stepName]}`, { disabled: done, tone: 'primary' }),
+      action('skip_blur', 'Không Nhòe (X)', { disabled: stepIdx !== 0, tone: 'secondary' }),
+      action('toggle_sidebar', 'Ẩn/Hiện bảng', { active: !m._sidebarHidden, tone: 'secondary' }),
+      action('reset', '↻ Làm lại', { tone: 'secondary' }),
+    ],
+    save: { supported: true, enabled: done, saved: false, label: 'Lưu kết quả' },
+    note: 'Đo BI/BO: ghi Nhòe → Vỡ → Phục hồi · X = không có Nhòe.',
+  };
+}
+
 // ================================================================
 //  Dynamic Vergence Module
 // ================================================================
@@ -151,67 +225,8 @@ const dynamicVergence = {
     return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
   },
 
-  /**
-   * Mirror Generic View — dùng chung nguồn với adapter Remote v3.
-   * Có method này để đường mirror legacy (chỉ gọi mod.getMirrorState) không
-   * rơi về state rỗng làm mất metrics Cự ly/Trần và nút Gần/Xa.
-   */
   getMirrorState() {
-    if (typeof window !== 'undefined') {
-      const adapter = window.__remoteAdapters && typeof window.__remoteAdapters.getAdapter === 'function'
-        ? window.__remoteAdapters.getAdapter(this.id)
-        : null;
-      if (adapter && typeof adapter.getMirrorState === 'function') {
-        try { return adapter.getMirrorState(this); } catch (e) { /* fallback bên dưới */ }
-      }
-    }
-
-    const stepLabels = { blur: 'Nhòe', break: 'Vỡ', recovery: 'Phục hồi' };
-    const stepIdx = Math.max(0, Math.min(RECORD_STEPS.length, Number(this._stepIndex) || 0));
-    const dir = this._direction === 'BO' ? 'BO' : 'BI';
-    const prism = Number.isFinite(Number(this._currentPrism)) ? Number(this._currentPrism) : 0;
-    const prismText = this._atCap ? `> ${prism}Δ` : `${prism}Δ`;
-    const done = stepIdx >= RECORD_STEPS.length;
-    const stepName = RECORD_STEPS[stepIdx] || 'hoàn tất';
-    const mode = this._distanceMode === 'far' ? 'far' : 'near';
-    const distM = this._getDistanceM();
-    let maxPrism = 0;
-    try { maxPrism = this._calcMaxPrism(); } catch (e) { maxPrism = 0; }
-    const results = this._results || {};
-    const disp = (v) => (v === undefined ? '--' : (v === null ? 'X' : (/Δ$/.test(String(v)) ? String(v) : `${v}Δ`)));
-    return {
-      view: 'generic', testId: this.id, label: this.label,
-      phase: done ? 'Đã ghi đủ 3 mốc' : `Bước ${stepIdx + 1}/3 · ${stepLabels[stepName]}`,
-      summary: this._notice || `Hướng ${dir} · Lăng kính ${prismText} · Mốc ${stepLabels[stepName] || 'xong'}`,
-      metrics: [
-        { k: 'Cự ly', v: `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m` },
-        { k: 'Trần màn hình', v: `${maxPrism}Δ` },
-        { k: 'Hướng đo', v: dir },
-        { k: 'Lăng kính', v: prismText },
-        { k: 'Nhòe', v: disp(results.blur) },
-        { k: 'Vỡ', v: disp(results.break) },
-        { k: 'Phục hồi', v: disp(results.recovery) },
-        { k: 'Bảng điều khiển', v: this._sidebarHidden ? 'Đang ẩn' : 'Hiện' },
-      ],
-      choices: [
-        { id: 'BI', label: 'BI (Đáy trong)', active: dir === 'BI', action: 'set_direction', value: 'BI' },
-        { id: 'BO', label: 'BO (Đáy ngoài)', active: dir === 'BO', action: 'set_direction', value: 'BO' },
-      ],
-      actions: [
-        { name: 'set_dist_near', label: 'Gần', active: mode === 'near', tone: 'secondary' },
-        { name: 'set_dist_far', label: 'Xa', active: mode === 'far', tone: 'secondary' },
-        { name: 'dec_prism', label: '◀ −1Δ', disabled: done, tone: 'secondary' },
-        { name: 'inc_prism', label: '+1Δ ▶', disabled: done, tone: 'secondary' },
-        { name: 'dec_prism5', label: '−5Δ', disabled: done, tone: 'secondary' },
-        { name: 'inc_prism5', label: '+5Δ', disabled: done, tone: 'secondary' },
-        { name: 'record_step', label: done ? 'Đã hoàn tất' : `Ghi nhận: ${stepLabels[stepName]}`, disabled: done, tone: 'primary' },
-        { name: 'skip_blur', label: 'Không Nhòe (X)', disabled: stepIdx !== 0, tone: 'secondary' },
-        { name: 'toggle_sidebar', label: 'Ẩn/Hiện bảng', active: !this._sidebarHidden, tone: 'secondary' },
-        { name: 'reset', label: '↻ Làm lại', tone: 'secondary' },
-      ],
-      save: { supported: true, enabled: done, saved: false, label: 'Lưu kết quả' },
-      note: 'Đo BI/BO: ghi Nhòe → Vỡ → Phục hồi · X = không có Nhòe.',
-    };
+    return buildDynamicVergenceMirrorState(this);
   },
 
   _getNearM() {

@@ -275,6 +275,7 @@
             'Auto Contrast E': 3, 'Retina Pelli-Robson': 3, 'Retina Contrast': 3,
             'Auto Stereo Random Dot': 4, 'Worth 4 Dot': 4,
             'Worth 4 Dot (Xa)': 4, 'Worth 4 Dot (Gần)': 4.1,
+            'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)': 4.2,
             'HRR Color Vision (Screening)': 5,
         };
         const _clinicalRank = (r) => (r && CLINICAL_ORDER[r.test_type] != null) ? CLINICAL_ORDER[r.test_type] : 5;

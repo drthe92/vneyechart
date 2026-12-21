@@ -88,6 +88,16 @@
             return '—';
         }
 
+        // A4 — Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh): ủy quyền cho lõi dùng chung.
+        if (/binocular-aniseikonia-cyclotorsion/.test(moduleId) ||
+            /aniseikonia|cyclotorsion|xoay trục/.test(type)) {
+            const model = (typeof window !== 'undefined') ? window.AniseikoniaCyclotorsionModel : null;
+            if (model && typeof model.interpretAniseikoniaCyclotorsion === 'function') {
+                return model.interpretAniseikoniaCyclotorsion(result);
+            }
+            return '—';
+        }
+
         // Nhi khoa — Định thị động (CSM): module gửi testId + clinical_metrics.
         if (/dynamic[\s_-]?fixation|định thị nhi/.test(type) || /dynamic-fixation/.test(moduleId)) {
             const readGrade = (needle) => {

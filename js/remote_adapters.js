@@ -13,6 +13,9 @@
 
 import '../js/emr_refraction_model.js';
 import '../js/binocular_distance_model.js';
+import { buildDynamicVergenceMirrorState } from '../modules/dynamic_vergence.js';
+import { buildSchoberMirrorState } from '../modules/schober_test.js';
+import { buildWorth4DotMirrorState } from '../modules/worth4dot.js';
 
 const T = Object.freeze({
   NEXT: 'NEXT', PREV: 'PREV', SHUFFLE: 'SHUFFLE', BACK: 'BACK',
@@ -308,51 +311,7 @@ const W4D_RESULTS = [
 
 const binocularAdapter = {
   getMirrorState(mod) {
-    const steps = (mod.steps && mod.steps.length) ? mod.steps : W4D_STEPS;
-    const st = stepState();
-    const idx = clamp(num(st && st.stepIndex !== undefined ? st.stepIndex : mod._lastIndex, 0), 0, steps.length - 1);
-    const spacing = steps[idx];
-    const angle = (2 * Math.atan(spacing / 1000) * 180 / Math.PI).toFixed(1);
-    const flicker = !!mod._flickerTimer;
-    const selected = mod._selectedRes || null;
-    const mode = mod._distanceMode === 'near' ? 'near' : 'far';
-    const distM = typeof mod._getDistanceM === 'function'
-      ? mod._getDistanceM()
-      : (mode === 'far' ? 4 : 0.4);
-    const savedByMode = mod._savedByMode || { far: false, near: false };
-    return {
-      view: 'generic', testId: mod.id, label: mod.label,
-      phase: flicker ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt',
-      summary: `Khoảng cách ${spacing} · Góc thị giác ${angle}° · Bước ${idx + 1}/${steps.length}`,
-      metrics: [
-        metric('Cự ly khám', `${mode === 'far' ? 'Nhìn xa' : 'Nhìn gần'} ${distM} m`),
-        metric('Trạng thái lưu', `Xa: ${savedByMode.far ? '✓' : '—'} · Gần: ${savedByMode.near ? '✓' : '—'}`),
-        metric('Khoảng cách', spacing),
-        metric('Góc thị giác', `${angle}°`),
-        metric('Bước', `${idx + 1}/${steps.length}`),
-        metric('Đảo kênh', mod._isInverted ? 'Có' : 'Không'),
-        metric('Nhấp nháy', flicker ? 'Bật' : 'Tắt'),
-        metric('Đã chọn', selected || '—'),
-      ],
-      nav: nav('Trước', 'Sau', idx > 0, idx < steps.length - 1),
-      shuffle: { label: 'Đảo kênh Đỏ/Chung' },
-      choices: W4D_RESULTS.map((label, i) => ({
-        id: String(i),
-        label,
-        active: selected === label,
-        action: 'choose_result',
-        value: label,
-        tone: selected === label ? 'success' : 'default',
-      })),
-      actions: [
-        action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
-        action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
-        action('toggle_flicker', flicker ? 'Tắt nhấp nháy' : 'Bật nhấp nháy',
-          { active: flicker, tone: 'secondary' }),
-      ],
-      save: saveInfo(true, !!selected && !mod._saved, mod._saved, 'Lưu kết quả'),
-      note: 'Chọn 1 trong 4 kết quả rồi bấm Lưu kết quả.',
-    };
+    return buildWorth4DotMirrorState(mod);
   },
   handleCommand(mod, cmd) {
     const type = cmd && cmd.type;
@@ -937,48 +896,7 @@ function dvMetricDisplay(value) {
 
 const dynamicVergenceAdapter = {
   getMirrorState(mod) {
-    const stepIdx = clamp(num(mod._stepIndex), 0, DV_STEPS.length);
-    const dir = mod._direction === 'BO' ? 'BO' : 'BI';
-    const p = num(mod._currentPrism);
-    const prismText = mod._atCap ? `> ${p}Δ` : `${p}Δ`;
-    const done = stepIdx >= DV_STEPS.length;
-    const stepName = DV_STEPS[stepIdx] || 'hoàn tất';
-    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
-    const distM = typeof mod._getDistanceM === 'function' ? mod._getDistanceM() : (mode === 'far' ? 4 : 0.4);
-    const maxPrism = typeof mod._calcMaxPrism === 'function' ? mod._calcMaxPrism() : 0;
-    return {
-      view: 'generic', testId: mod.id, label: mod.label,
-      phase: done ? 'Đã ghi đủ 3 mốc' : `Bước ${stepIdx + 1}/3 · ${DV_LABELS[stepName]}`,
-      summary: mod._notice || `Hướng ${dir} · Lăng kính ${prismText} · Mốc ${DV_LABELS[stepName] || 'xong'}`,
-      metrics: [
-        metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
-        metric('Trần màn hình', `${maxPrism}Δ`),
-        metric('Hướng đo', dir),
-        metric('Lăng kính', prismText),
-        metric('Nhòe', dvMetricDisplay(mod._results && mod._results.blur)),
-        metric('Vỡ', dvMetricDisplay(mod._results && mod._results.break)),
-        metric('Phục hồi', dvMetricDisplay(mod._results && mod._results.recovery)),
-        metric('Bảng điều khiển', mod._sidebarHidden ? 'Đang ẩn' : 'Hiện'),
-      ],
-      choices: [
-        { id: 'BI', label: 'BI (Đáy trong)', active: dir === 'BI', action: 'set_direction', value: 'BI' },
-        { id: 'BO', label: 'BO (Đáy ngoài)', active: dir === 'BO', action: 'set_direction', value: 'BO' },
-      ],
-      actions: [
-        action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
-        action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
-        action('dec_prism', '◀ −1Δ', { disabled: done, tone: 'secondary' }),
-        action('inc_prism', '+1Δ ▶', { disabled: done, tone: 'secondary' }),
-        action('dec_prism5', '−5Δ', { disabled: done, tone: 'secondary' }),
-        action('inc_prism5', '+5Δ', { disabled: done, tone: 'secondary' }),
-        action('record_step', done ? 'Đã hoàn tất' : `Ghi nhận: ${DV_LABELS[stepName]}`, { disabled: done, tone: 'primary' }),
-        action('skip_blur', 'Không Nhòe (X)', { disabled: stepIdx !== 0, tone: 'secondary' }),
-        action('toggle_sidebar', 'Ẩn/Hiện bảng', { active: !mod._sidebarHidden, tone: 'secondary' }),
-        action('reset', '↻ Làm lại', { tone: 'secondary' }),
-      ],
-      save: saveInfo(true, done, false, 'Lưu kết quả'),
-      note: 'Đo BI/BO: ghi Nhòe → Vỡ → Phục hồi · X = không có Nhòe.',
-    };
+    return buildDynamicVergenceMirrorState(mod);
   },
   handleCommand(mod, cmd) {
     const type = cmd && cmd.type;
@@ -2287,67 +2205,7 @@ function schoberPrism(mod, offsetPx) {
 
 const schoberAdapter = {
   getMirrorState(mod) {
-    const locked = !!mod._isLocked;
-    const active = !!mod._testActive;
-    const fixing = mod._isInverted ? 'OD' : 'OS';
-    const deviating = mod._isInverted ? 'OS' : 'OD';
-    const prismH = schoberPrism(mod, num(mod._offsetX));
-    const prismV = schoberPrism(mod, num(mod._offsetY));
-    const mode = mod._distanceMode === 'far' ? 'far' : 'near';
-    const distM = typeof mod._getDistanceM === 'function'
-      ? mod._getDistanceM()
-      : (mode === 'far' ? 4 : 0.4);
-    let capText = '—';
-    if (mode === 'far' && typeof mod._getViewportLimits === 'function') {
-      const lim = mod._getViewportLimits();
-      const cap = Math.max(num(lim && lim.maxPrismH), num(lim && lim.maxPrismV));
-      capText = `±${cap.toFixed(1)}Δ`;
-    }
-    const metrics = [
-      metric('Cự ly', `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m`),
-      metric('Mắt định thị', fixing),
-      metric('Mắt đo lác', deviating),
-      metric('Lệch ngang', `${Math.abs(prismH).toFixed(2)}Δ`),
-      metric('Lệch đứng', `${Math.abs(prismV).toFixed(2)}Δ`),
-      metric('Offset X', `${num(mod._offsetX)} px`),
-      metric('Offset Y', `${num(mod._offsetY)} px`),
-    ];
-    if (mode === 'far') metrics.splice(1, 0, metric('Trần màn hình', capText));
-    return {
-      view: 'generic', testId: mod.id, label: mod.label,
-      phase: locked ? 'Đã chốt' : (active ? 'Đang đo (ẩn HUD)' : 'Chờ bắt đầu'),
-      summary: locked
-        ? `Đã chốt · Ngang ${Math.abs(prismH).toFixed(2)}Δ · Đứng ${Math.abs(prismV).toFixed(2)}Δ`
-        : (active
-          ? `Đang đo · Offset (${num(mod._offsetX)}, ${num(mod._offsetY)}) px`
-          : 'Bấm Bắt đầu đo để ẩn HUD, dùng D-Pad đưa chữ thập về tâm vòng tròn.'),
-      metrics,
-      dpad: { mode: 'schober', okLabel: locked ? 'Đã chốt' : (active ? 'Chốt' : 'Bắt đầu') },
-      choices: [
-        { id: 'near', label: 'Gần', active: mode === 'near', action: 'set_distance_mode', value: 'near' },
-        { id: 'far', label: 'Xa', active: mode === 'far', action: 'set_distance_mode', value: 'far' },
-      ],
-      actions: [
-        action('toggle_test', active ? 'Kết thúc đo' : 'Bắt đầu đo (ẩn HUD)', { tone: 'primary' }),
-        action('flip_eye', 'Đảo mắt định thị', { tone: 'secondary' }),
-        action('reset', '↺ Đặt lại', { tone: 'secondary' }),
-        ...(mode === 'far'
-          ? [
-            action('move_left_half', '← 0.5Δ', { tone: 'secondary' }),
-            action('move_right_half', '→ 0.5Δ', { tone: 'secondary' }),
-            action('move_up_half', '↑ 0.5Δ', { tone: 'secondary' }),
-            action('move_down_half', '↓ 0.5Δ', { tone: 'secondary' }),
-          ]
-          : [
-            action('move_left5', '← 5px', { tone: 'secondary' }),
-            action('move_right5', '→ 5px', { tone: 'secondary' }),
-            action('move_up5', '↑ 5px', { tone: 'secondary' }),
-            action('move_down5', '↓ 5px', { tone: 'secondary' }),
-          ]),
-      ],
-      save: saveInfo(true, !locked && !mod._savedToSession, !!mod._savedToSession, 'Chốt & Lưu kết quả'),
-      note: 'D-Pad dịch chữ thập 0.25Δ (Xa) hoặc 1px (Gần) · OK = chốt/khóa kết quả.',
-    };
+    return buildSchoberMirrorState(mod);
   },
   handleCommand(mod, cmd) {
     const type = cmd && cmd.type;

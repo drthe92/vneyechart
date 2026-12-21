@@ -72,7 +72,8 @@
         'Maddox Grid',
         'Crosstalk 3D',
         'Tóm tắt Khúc xạ & Hai mắt',
-        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)'
+        'Khám Hai mắt & Điều tiết Gần (CISS · NPC · NRA/PRA)',
+        'Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh)'
     ];
 
     // Manual Entry Modal elements reference

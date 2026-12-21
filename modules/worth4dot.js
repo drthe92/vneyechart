@@ -71,6 +71,71 @@ const RESULT_OPTIONS = [
   'Song thị (5 hình)',
 ];
 
+/** Nguồn sự thật duy nhất cho mirror Generic View của Worth 4 Dot. */
+export function buildWorth4DotMirrorState(mod) {
+  const m = mod || {};
+  const num = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const metric = (k, v) => ({ k: String(k), v: v === null || v === undefined || v === '' ? '—' : String(v) });
+  const action = (name, label, extra) => Object.assign({ name, label }, extra || {});
+  const nav = (prevLabel, nextLabel, canPrev, canNext) => ({
+    prevLabel: prevLabel || 'Trước', nextLabel: nextLabel || 'Sau',
+    canPrev: canPrev !== false, canNext: canNext !== false,
+  });
+  const saveInfo = (supported, enabled, saved, label) => ({
+    supported: supported !== false, enabled: enabled !== false, saved: !!saved, label: label || 'Lưu kết quả',
+  });
+  const steps = (m.steps && m.steps.length) ? m.steps : SPACING_STEPS;
+  const st = (typeof window !== 'undefined' && window.__state) ? window.__state : null;
+  const idx = clamp(num(st && st.stepIndex !== undefined ? st.stepIndex : m._lastIndex, 0), 0, steps.length - 1);
+  const spacing = steps[idx];
+  const angle = (2 * Math.atan(spacing / 1000) * 180 / Math.PI).toFixed(1);
+  const flicker = !!m._flickerTimer;
+  const selected = m._selectedRes || null;
+  const mode = m._distanceMode === 'near' ? 'near' : 'far';
+  let distM = mode === 'far' ? 4 : 0.4;
+  if (typeof m._getDistanceM === 'function') {
+    try {
+      const d = Number(m._getDistanceM());
+      if (Number.isFinite(d) && d > 0) distM = d;
+    } catch (e) { /* giữ fallback xác định */ }
+  }
+  const savedByMode = m._savedByMode || { far: false, near: false };
+  return {
+    view: 'generic', testId: m.id || 'binocular', label: m.label || '',
+    phase: flicker ? 'Nhấp nháy: Bật' : 'Nhấp nháy: Tắt',
+    summary: `Khoảng cách ${spacing} · Góc thị giác ${angle}° · Bước ${idx + 1}/${steps.length}`,
+    metrics: [
+      metric('Cự ly khám', `${mode === 'far' ? 'Nhìn xa' : 'Nhìn gần'} ${distM} m`),
+      metric('Trạng thái lưu', `Xa: ${savedByMode.far ? '✓' : '—'} · Gần: ${savedByMode.near ? '✓' : '—'}`),
+      metric('Khoảng cách', spacing),
+      metric('Góc thị giác', `${angle}°`),
+      metric('Bước', `${idx + 1}/${steps.length}`),
+      metric('Đảo kênh', m._isInverted ? 'Có' : 'Không'),
+      metric('Nhấp nháy', flicker ? 'Bật' : 'Tắt'),
+      metric('Đã chọn', selected || '—'),
+    ],
+    nav: nav('Trước', 'Sau', idx > 0, idx < steps.length - 1),
+    shuffle: { label: 'Đảo kênh Đỏ/Chung' },
+    choices: RESULT_OPTIONS.map((label, i) => ({
+      id: String(i),
+      label,
+      active: selected === label,
+      action: 'choose_result',
+      value: label,
+      tone: selected === label ? 'success' : 'default',
+    })),
+    actions: [
+      action('set_dist_far', 'Xa', { active: mode === 'far', tone: 'secondary' }),
+      action('set_dist_near', 'Gần', { active: mode === 'near', tone: 'secondary' }),
+      action('toggle_flicker', flicker ? 'Tắt nhấp nháy' : 'Bật nhấp nháy',
+        { active: flicker, tone: 'secondary' }),
+    ],
+    save: saveInfo(true, !!selected && !m._saved, m._saved, 'Lưu kết quả'),
+    note: 'Chọn 1 trong 4 kết quả rồi bấm Lưu kết quả.',
+  };
+}
+
 // ================================================================
 //  Worth 4 Dot Module
 // ================================================================
@@ -98,6 +163,10 @@ const worth4dot = {
 
   getDistanceGroup() {
     return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
+  },
+
+  getMirrorState() {
+    return buildWorth4DotMirrorState(this);
   },
 
   _getNearM() {
