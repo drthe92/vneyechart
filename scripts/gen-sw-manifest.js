@@ -41,6 +41,7 @@ const SW_BUILD_LINE = /^\/\/ SW_BUILD: [0-9a-f]+$/m;
 /** App Shell tối thiểu — ghi cứng theo plan §1.1, phần còn lại do quét sinh. */
 const APP_SHELL_CORE = [
   '/index.html',
+  '/home.html',
   '/remote.html',
   '/offline.html',
   '/manifest.json',

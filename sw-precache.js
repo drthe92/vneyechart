@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-e0dbd77a';
+self.APP_CACHE = 'vision-emr-app-5dc2b35d';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -74,6 +74,7 @@ self.PRECACHE_APP_SHELL = [
   '/docs/shortcuts.html',
   '/docs/snellen_va.html',
   '/docs/worth4dot.html',
+  '/home.html',
   '/index.html',
   '/js/aniseikonia_cyclotorsion_model.js',
   '/js/binocular_distance_model.js',
@@ -93,10 +94,14 @@ self.PRECACHE_APP_SHELL = [
   '/js/exam_session_manager.js',
   '/js/firebase_config.js',
   '/js/home_adherence.js',
+  '/js/home_calibration_wizard.js',
   '/js/home_firestore_client.js',
+  '/js/home_game_runner.js',
   '/js/home_plan_store.js',
+  '/js/home_portal.js',
   '/js/home_prescribe_ui.js',
   '/js/home_prescription_catalog.js',
+  '/js/home_sync_queue.js',
   '/js/home_therapy_protocol.js',
   '/js/main.js',
   '/js/network_monitor.js',
