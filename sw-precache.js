@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-871f1be4';
+self.APP_CACHE = 'vision-emr-app-519a529f';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -13,6 +13,7 @@ self.PRECACHE_APP_SHELL = [
   '/css/color_vision_d15.css',
   '/css/credit_card_calibration.css',
   '/css/exam_session.css',
+  '/css/oculomotor_dem.css',
   '/css/remote.css',
   '/css/style.css',
   '/css/style_new.css',
@@ -91,6 +92,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/firebase_config.js',
   '/js/main.js',
   '/js/network_monitor.js',
+  '/js/oculomotor_dem_model.js',
   '/js/offline_sync_queue.js',
   '/js/pwa_lifecycle.js',
   '/js/pwa_update_policy.js',
@@ -144,6 +146,7 @@ self.PRECACHE_APP_SHELL = [
   '/modules/maddox_grid_module.js',
   '/modules/near_npoint.js',
   '/modules/neuro_okn.js',
+  '/modules/oculomotor_dem.js',
   '/modules/okn_stimulation_game.js',
   '/modules/optotype_paths.js',
   '/modules/rds_therapy_game.js',
