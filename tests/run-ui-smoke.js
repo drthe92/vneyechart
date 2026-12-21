@@ -2198,6 +2198,382 @@ function readSwExpectations() {
       Math.abs(schoberEmr.clinical_metrics?.horizontal_prism - 25) < 0.01,
       `test_type=${schoberEmr?.test_type}, distance=${schoberSaved}m, horizontal=${schoberEmr?.clinical_metrics?.horizontal_prism}Δ`);
 
+    // ================================================================
+    // A3 Đợt 3 — Schober / Hợp thị động / Worth 4 Dot Xa–Gần E2E
+    // ================================================================
+    await openTest('far-vision-etdrs');
+    await openTest('schober-heterophoria');
+    const a3SchNear = await page.evaluate(() => {
+      const mod = window.__getTestModule('schober-heterophoria');
+      return {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        group: typeof mod.getDistanceGroup === 'function' ? mod.getDistanceGroup() : null,
+        nearPressed: document.querySelector('[data-test="schober-mode-near"]')?.getAttribute('aria-pressed'),
+        farPressed: document.querySelector('[data-test="schober-mode-far"]')?.getAttribute('aria-pressed'),
+        capHidden: document.querySelector('[data-test="schober-cap-chip"]')?.hidden,
+      };
+    });
+    check('A3 Schober: mặc định Gần 0.4m, segmented Gần/Xa đúng trạng thái, chip trần ẩn',
+      a3SchNear.mode === 'near' && Math.abs(a3SchNear.active - 0.4) < 1e-6 &&
+      a3SchNear.group === 'NEAR' && a3SchNear.nearPressed === 'true' &&
+      a3SchNear.farPressed === 'false' && a3SchNear.capHidden === true,
+      JSON.stringify(a3SchNear));
+
+    await page.click('[data-test="schober-mode-far"]');
+    await waitForUi(page, 'A3 Schober: chuyển Xa 4m',
+      () => {
+        const mod = window.__getTestModule('schober-heterophoria');
+        return !!mod && mod._distanceMode === 'far' &&
+          Math.abs(window.__calibrator.distanceM - 4) < 1e-6;
+      }, null, 5000);
+    const a3SchFar = await page.evaluate(() => {
+      const mod = window.__getTestModule('schober-heterophoria');
+      const chip = document.getElementById('distance-indicator');
+      const cap = document.querySelector('[data-test="schober-cap-chip"]');
+      return {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        group: mod.getDistanceGroup(),
+        nearPressed: document.querySelector('[data-test="schober-mode-near"]')?.getAttribute('aria-pressed'),
+        farPressed: document.querySelector('[data-test="schober-mode-far"]')?.getAttribute('aria-pressed'),
+        chip: (chip?.textContent || '').trim(),
+        mismatch: chip?.dataset.presetMismatch,
+        capHidden: cap?.hidden,
+        cap: (cap?.textContent || '').trim(),
+        hint: (document.getElementById('schober-shortcut-hint')?.textContent || '').trim(),
+        pxPerMm: window.__calibrator.pxPerMm,
+      };
+    });
+    check('A3 Schober: đổi Xa 4m → chip "Đo tại: 4 m" không báo lệch preset, hiện trần màn hình + gợi ý 0.25Δ/1Δ',
+      a3SchFar.mode === 'far' && Math.abs(a3SchFar.active - 4) < 1e-6 &&
+      a3SchFar.group === 'FAR' && a3SchFar.farPressed === 'true' &&
+      /Đo tại:\s*4\s*m/.test(a3SchFar.chip) && !/lệch preset/.test(a3SchFar.chip) &&
+      a3SchFar.mismatch === 'false' && a3SchFar.capHidden === false &&
+      /Trần màn hình:\s*±[\d.]+Δ/.test(a3SchFar.cap) &&
+      /0\.25Δ/.test(a3SchFar.hint) && /1Δ/.test(a3SchFar.hint),
+      JSON.stringify(a3SchFar));
+
+    const a3SchNudge = await page.evaluate(() => {
+      const mod = window.__getTestModule('schober-heterophoria');
+      const cal = window.__calibrator;
+      mod._offsetX = 0;
+      mod._offsetY = 0;
+      mod._capNotice = null;
+      mod._nudge(1, 0);
+      const farStep = mod._offsetX;
+      mod._offsetX = 0;
+      mod._nudge(1, 0, { shift: true });
+      const farFast = mod._offsetX;
+      mod._offsetX = 0;
+      mod._nudge(1, 0, { alt: true });
+      const farFine = mod._offsetX;
+      const expectedStep = Math.max(1, Math.round(0.25 * 10 * 4 * cal.pxPerMm));
+      const expectedFast = Math.max(1, Math.round(1.0 * 10 * 4 * cal.pxPerMm));
+
+      window.__schoberCaps = [];
+      mod._offsetX = cal.pxPerMm * 20; // 20 mm tại 4 m → 0.5Δ
+      mod._offsetY = 0;
+      mod._isLocked = false;
+      mod._savedToSession = false;
+      mod._capNotice = null;
+      mod._updateHUD();
+      mod._lockResult();
+      const emr = (window.__schoberCaps || [])[0] || null;
+      return { farStep, farFast, farFine, expectedStep, expectedFast, emr };
+    });
+    const a3SchMetrics = a3SchNudge.emr?.clinical_metrics || {};
+    check('A3 Schober: bước Xa 0.25Δ / Shift 1Δ / Alt 1px + chốt EMR có Chế độ cự ly Nhìn xa & hướng lệch chuẩn hóa',
+      a3SchNudge.farStep === a3SchNudge.expectedStep &&
+      a3SchNudge.farFast === a3SchNudge.expectedFast &&
+      a3SchNudge.farFine === 1 &&
+      a3SchNudge.emr?.distance_mode === 'far' &&
+      a3SchMetrics['Chế độ cự ly'] === 'Nhìn xa' &&
+      Number(a3SchMetrics['Khoảng cách (m)']) === 4 &&
+      Math.abs(Number(a3SchMetrics.horizontal_prism) - 0.5) < 0.01 &&
+      a3SchMetrics['Hướng lệch ngang'] === 'Lác ẩn ngoài (Exo)' &&
+      a3SchMetrics['Hướng lệch đứng'] === 'Chính thị',
+      `step=${a3SchNudge.farStep}/${a3SchNudge.expectedStep}px, fast=${a3SchNudge.farFast}/${a3SchNudge.expectedFast}px, fine=${a3SchNudge.farFine}px, emr=${JSON.stringify(a3SchMetrics)}`);
+
+    await openTest('dynamic-vergence');
+    const a3DvNear = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      return {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        group: mod.getDistanceGroup(),
+        font: parseFloat(getComputedStyle(mod._redLayer).fontSize),
+        capChip: (document.querySelector('[data-test="dv-max-prism"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        nearPressed: document.querySelector('[data-test="dv-mode-near"]')?.getAttribute('aria-pressed'),
+        pxPerMm: window.__calibrator.pxPerMm,
+      };
+    });
+    check('A3 Hợp thị động: mặc định Gần 0.4m + chip Trần màn hình hiển thị',
+      a3DvNear.mode === 'near' && Math.abs(a3DvNear.active - 0.4) < 1e-6 &&
+      a3DvNear.group === 'NEAR' && a3DvNear.nearPressed === 'true' &&
+      /Trần:\s*\d+Δ/.test(a3DvNear.capChip),
+      JSON.stringify(a3DvNear));
+
+    await page.click('[data-test="dv-mode-far"]');
+    await waitForUi(page, 'A3 Hợp thị động: chuyển Xa 4m',
+      () => {
+        const mod = window.__getTestModule('dynamic-vergence');
+        return !!mod && mod._distanceMode === 'far' &&
+          Math.abs(window.__calibrator.distanceM - 4) < 1e-6;
+      }, null, 5000);
+    const a3DvFar = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        group: mod.getDistanceGroup(),
+        farPressed: document.querySelector('[data-test="dv-mode-far"]')?.getAttribute('aria-pressed'),
+        font: parseFloat(getComputedStyle(mod._redLayer).fontSize),
+        capChip: (document.querySelector('[data-test="dv-max-prism"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        maxVal: (document.getElementById('dv-max-prism-val')?.textContent || '').trim(),
+        hintHidden: document.querySelector('[data-test="dv-far-bi-hint"]')?.hidden,
+        hint: (document.querySelector('[data-test="dv-far-bi-hint"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        skipLabel: (document.getElementById('dv-skip-blur-btn')?.textContent || '').trim(),
+        narrowHidden: document.querySelector('[data-test="dv-narrow-warning"]')?.hidden,
+        indicator: (chip?.textContent || '').trim(),
+        mismatch: chip?.dataset.presetMismatch,
+        pxPerMm: window.__calibrator.pxPerMm,
+      };
+    });
+    const a3DvExpectedFont = (2 * 4 * 1000 * Math.tan(((((11.25 / 60) * Math.PI) / 180) / 2))) * a3DvFar.pxPerMm;
+    check('A3 Hợp thị động Xa: cỡ chữ 20/45 ~13.09mm (tăng ~10×), chip Trần, hint [X] Không Nhòe BI xa, chip "Đo tại: 4 m"',
+      a3DvFar.mode === 'far' && a3DvFar.group === 'FAR' && a3DvFar.farPressed === 'true' &&
+      Math.abs(a3DvFar.font - a3DvExpectedFont) < 0.05 &&
+      a3DvFar.font / a3DvNear.font > 9 && a3DvFar.font / a3DvNear.font < 11 &&
+      /Trần:\s*\d+Δ/.test(a3DvFar.capChip) &&
+      a3DvFar.hintHidden === false && /Không Nhòe/.test(a3DvFar.skipLabel) &&
+      /chuẩn BI xa/.test(a3DvFar.skipLabel) &&
+      a3DvFar.narrowHidden === true &&
+      /Đo tại:\s*4\s*m/.test(a3DvFar.indicator) && a3DvFar.mismatch === 'false',
+      `font=${a3DvFar.font}px (near ${a3DvNear.font}px, expected ${a3DvExpectedFont.toFixed(2)}px), cap="${a3DvFar.capChip}", hint="${a3DvFar.hint.slice(0, 70)}", skip="${a3DvFar.skipLabel}", narrowHidden=${a3DvFar.narrowHidden}, indicator="${a3DvFar.indicator}"`);
+
+    const a3DvEmr = await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      window.__dvCaps = [];
+      mod._resetTest();
+      mod._skipBlur();
+      mod._currentPrism = 7; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 4; mod._updateHUD(); mod._recordStep();
+      const okBi = mod.saveResults();
+      const bi = (window.__dvCaps || [])[0] || null;
+
+      mod._toggleDirection();
+      mod._currentPrism = 9; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 19; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 10; mod._updateHUD(); mod._recordStep();
+      const okBo = mod.saveResults();
+      const bo = (window.__dvCaps || [])[1] || null;
+      return { okBi, okBo, bi, bo };
+    });
+    check('A3 Hợp thị động Xa: lưu BI xa (Blur=X) + BO xa đủ 3 mốc, distance_mode far + Chế độ cự ly Nhìn xa',
+      a3DvEmr.okBi && a3DvEmr.okBo &&
+      a3DvEmr.bi?.distance_mode === 'far' &&
+      a3DvEmr.bi?.clinical_metrics?.['Chế độ cự ly'] === 'Nhìn xa' &&
+      a3DvEmr.bi?.clinical_metrics?.['Hướng đo'] === 'BI' &&
+      a3DvEmr.bi?.clinical_metrics?.blur === null &&
+      a3DvEmr.bi?.clinical_metrics?.break === 7 &&
+      a3DvEmr.bi?.clinical_metrics?.recovery === 4 &&
+      a3DvEmr.bo?.distance_mode === 'far' &&
+      a3DvEmr.bo?.clinical_metrics?.['Hướng đo'] === 'BO' &&
+      a3DvEmr.bo?.clinical_metrics?.blur === 9 &&
+      a3DvEmr.bo?.clinical_metrics?.break === 19 &&
+      a3DvEmr.bo?.clinical_metrics?.recovery === 10,
+      JSON.stringify({ bi: a3DvEmr.bi?.clinical_metrics, bo: a3DvEmr.bo?.clinical_metrics }));
+
+    const a3DvReport = await page.evaluate(() => {
+      const results = (window.__currentExam?.results || []).filter((r) =>
+        r && r.test_type === 'Dynamic_Fusional_Vergence' && r.distance_mode === 'far');
+      const exam = {
+        patientName: 'Smoke', patientYOB: '1990', patientAge: 36,
+        startTime: Date.now() - 1000, results, therapy_records: [],
+      };
+      const html = window.examSessionManager.generateReportHTML(false, exam);
+      const bi = window.examSessionManager.getClinicalInterpretation(results.find((r) => r.direction === 'BI'));
+      const bo = window.examSessionManager.getClinicalInterpretation(results.find((r) => r.direction === 'BO'));
+      return { count: results.length, html, bi, bo };
+    });
+    check('A3 Hợp thị động: báo cáo hiển thị nhận định Xa (BI xa/BO xa, nhắc Sheard phoria xa) + nhãn (Xa)',
+      a3DvReport.count >= 2 && /BI xa/.test(a3DvReport.bi) &&
+      /BO xa/.test(a3DvReport.bo) && /phoria xa/.test(a3DvReport.bi) &&
+      /\(Xa\)/.test(a3DvReport.html),
+      `count=${a3DvReport.count}, bi="${a3DvReport.bi.slice(0, 130)}", bo="${a3DvReport.bo.slice(0, 110)}"`);
+
+    await openTest('binocular');
+    const a3W4dInit = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular');
+      const chip = document.getElementById('distance-indicator');
+      return {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        group: mod.getDistanceGroup(),
+        farPressed: document.querySelector('[data-test="w4d-mode-far"]')?.getAttribute('aria-pressed'),
+        nearPressed: document.querySelector('[data-test="w4d-mode-near"]')?.getAttribute('aria-pressed'),
+        distanceChip: (document.querySelector('[data-test="worth4dot-distance"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        spacingChip: (document.querySelector('[data-test="worth4dot-spacing"]')?.textContent || '').trim(),
+        summary: (document.querySelector('[data-test="w4d-saved-summary"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        indicator: (chip?.textContent || '').trim(),
+        mismatch: chip?.dataset.presetMismatch,
+      };
+    });
+    check('A3 Worth 4 Dot: mặc định Xa 4m, segmented Xa/Gần, chip Cự ly + Cỡ mẫu, dải trạng thái chưa lưu',
+      a3W4dInit.mode === 'far' && Math.abs(a3W4dInit.active - 4) < 1e-6 &&
+      a3W4dInit.group === 'FAR' && a3W4dInit.farPressed === 'true' &&
+      a3W4dInit.nearPressed === 'false' &&
+      /Cự ly:\s*Xa\s*4m/.test(a3W4dInit.distanceChip) &&
+      a3W4dInit.spacingChip === '400' &&
+      /Xa:\s*Chưa lưu/.test(a3W4dInit.summary) && /Gần:\s*Chưa lưu/.test(a3W4dInit.summary) &&
+      /Đo tại:\s*4\s*m/.test(a3W4dInit.indicator) && a3W4dInit.mismatch === 'false',
+      JSON.stringify(a3W4dInit));
+
+    const a3W4dSave = await page.evaluate(() => {
+      const mod = window.__getTestModule('binocular');
+      const clickRes = (text) => {
+        const btn = [...document.querySelectorAll('.w4d-res-btn')].find((b) => b.dataset.res === text);
+        if (btn) btn.click();
+      };
+      const clickSave = () => document.getElementById('worth4dot-save-btn')?.click();
+
+      clickRes('Ức chế Mắt Phải (OD) – 3 hình (mất hình trên)');
+      clickSave();
+      const afterFar = {
+        saved: mod._saved,
+        savedByMode: JSON.parse(JSON.stringify(mod._savedByMode)),
+        summary: (document.querySelector('[data-test="w4d-saved-summary"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+
+      document.querySelector('[data-test="w4d-mode-near"]')?.click();
+      const nearMode = {
+        mode: mod._distanceMode,
+        active: window.__calibrator.distanceM,
+        distanceChip: (document.querySelector('[data-test="worth4dot-distance"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        indicator: (document.getElementById('distance-indicator')?.textContent || '').trim(),
+        mismatch: document.getElementById('distance-indicator')?.dataset.presetMismatch,
+      };
+      clickRes('Hợp thị (4 hình)');
+      clickSave();
+      const afterNear = {
+        saved: mod._saved,
+        savedByMode: JSON.parse(JSON.stringify(mod._savedByMode)),
+        summary: (document.querySelector('[data-test="w4d-saved-summary"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+      const worth = (window.__currentExam?.results || [])
+        .filter((r) => /^Worth 4 Dot \((Xa|Gần)\)$/.test(r.test_type || ''))
+        .slice(-2);
+      return { afterFar, nearMode, afterNear, worth };
+    });
+    check('A3 Worth 4 Dot: lưu Xa (Ức chế OD) rồi chuyển Gần 0.4m lưu (Hợp thị) cùng phiên, dải trạng thái đủ 2 ✓',
+      a3W4dSave.afterFar.saved === true && a3W4dSave.afterFar.savedByMode.far === true &&
+      a3W4dSave.afterFar.savedByMode.near === false &&
+      /Xa:\s*Đã lưu ✓/.test(a3W4dSave.afterFar.summary) &&
+      /Gần:\s*Chưa lưu/.test(a3W4dSave.afterFar.summary) &&
+      a3W4dSave.nearMode.mode === 'near' &&
+      Math.abs(a3W4dSave.nearMode.active - 0.4) < 1e-6 &&
+      /Cự ly:\s*Gần\s*0\.4m/.test(a3W4dSave.nearMode.distanceChip) &&
+      /Đo tại:\s*0\.4\s*m/.test(a3W4dSave.nearMode.indicator) &&
+      a3W4dSave.nearMode.mismatch === 'false' &&
+      a3W4dSave.afterNear.saved === true &&
+      a3W4dSave.afterNear.savedByMode.far === true && a3W4dSave.afterNear.savedByMode.near === true &&
+      /Xa:\s*Đã lưu ✓/.test(a3W4dSave.afterNear.summary) &&
+      /Gần:\s*Đã lưu ✓/.test(a3W4dSave.afterNear.summary),
+      JSON.stringify({ far: a3W4dSave.afterFar, near: a3W4dSave.nearMode, afterNear: a3W4dSave.afterNear }));
+
+    const a3W4dRecords = a3W4dSave.worth || [];
+    const a3W4dFarRec = a3W4dRecords.find((r) => r.test_type === 'Worth 4 Dot (Xa)');
+    const a3W4dNearRec = a3W4dRecords.find((r) => r.test_type === 'Worth 4 Dot (Gần)');
+    check('A3 Worth 4 Dot: payload tách test_type (Xa)/(Gần), distance_mode + 6 clinical_metrics (giữ 4 khóa cũ + 4 chuỗi kết quả)',
+      a3W4dRecords.length === 2 &&
+      a3W4dFarRec?.distance_mode === 'far' &&
+      a3W4dFarRec?.clinical_metrics?.['Cự ly khám'] === 'Nhìn xa' &&
+      Number(a3W4dFarRec?.clinical_metrics?.['Khoảng cách (m)']) === 4 &&
+      a3W4dFarRec?.clinical_metrics?.['Kết quả'] === 'Ức chế Mắt Phải (OD) – 3 hình (mất hình trên)' &&
+      a3W4dFarRec?.clinical_metrics?.['Khoảng cách'] === 400 &&
+      /^\d+\.\d°$/.test(a3W4dFarRec?.clinical_metrics?.['Góc thị giác'] || '') &&
+      a3W4dFarRec?.clinical_metrics?.['Đảo kênh'] === 'Không' &&
+      a3W4dNearRec?.distance_mode === 'near' &&
+      a3W4dNearRec?.clinical_metrics?.['Cự ly khám'] === 'Nhìn gần' &&
+      Number(a3W4dNearRec?.clinical_metrics?.['Khoảng cách (m)']) === 0.4 &&
+      a3W4dNearRec?.clinical_metrics?.['Kết quả'] === 'Hợp thị (4 hình)',
+      JSON.stringify({ far: a3W4dFarRec, near: a3W4dNearRec }));
+
+    const a3W4dReport = await page.evaluate(() => {
+      const results = (window.__currentExam?.results || []).filter((r) =>
+        r && (/^Worth 4 Dot/.test(r.test_type || '') ||
+          r.test_type === 'Schober_Heterophoria' ||
+          r.test_type === 'Dynamic_Fusional_Vergence'));
+      const exam = {
+        patientName: 'Smoke', patientYOB: '1990', patientAge: 36,
+        startTime: Date.now() - 1000, results, therapy_records: [],
+      };
+      const html = window.examSessionManager.generateReportHTML(false, exam);
+      const htmlPrint = window.examSessionManager.generateReportHTML(true, exam);
+      const csv = window.examSessionManager.buildHistoryCSV([exam]);
+      const legacy = window.examSessionManager.getClinicalInterpretation({
+        test_type: 'Worth 4 Dot',
+        clinical_metrics: { 'Kết quả': 'Hợp thị (4 hình)' },
+      });
+      return { html, htmlPrint, csv, legacy };
+    });
+    check('A3 Worth 4 Dot: báo cáo Phần I + bản in đủ 2 dòng Worth 4 Dot (Xa)/(Gần) + nhận định chéo Monofixation; CSV rõ 2 dòng & Chế độ cự ly',
+      /Worth 4 Dot \(Xa\)/.test(a3W4dReport.html) &&
+      /Worth 4 Dot \(Gần\)/.test(a3W4dReport.html) &&
+      /Worth 4 Dot \(Xa\)/.test(a3W4dReport.htmlPrint) &&
+      /Worth 4 Dot \(Gần\)/.test(a3W4dReport.htmlPrint) &&
+      /Monofixation/.test(a3W4dReport.html) &&
+      /\[Worth 4 Dot \(Xa\)\]/.test(a3W4dReport.csv) &&
+      /\[Worth 4 Dot \(Gần\)\]/.test(a3W4dReport.csv) &&
+      /Chế độ cự ly: Nhìn xa/.test(a3W4dReport.csv) &&
+      a3W4dReport.legacy === 'Hợp thị bình thường (4 hình)',
+      `html=${/Monofixation/.test(a3W4dReport.html)}, csvXs=${/\[Worth 4 Dot \(Xa\)\]/.test(a3W4dReport.csv)}, legacy="${a3W4dReport.legacy}"`);
+
+    // Responsive 390×844 cho cả 3 bài (chuyển sang chế độ Xa/Gần tương ứng).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const a3MobileResults = {};
+    for (const [id, modeTest] of [
+      ['schober-heterophoria', '[data-test="schober-mode-far"]'],
+      ['dynamic-vergence', '[data-test="dv-mode-far"]'],
+      ['binocular', '[data-test="w4d-mode-near"]'],
+    ]) {
+      await openTest(id);
+      await page.evaluate((sel) => document.querySelector(sel)?.click(), modeTest);
+      await page.waitForTimeout(200);
+      const info = await page.evaluate((tid) => {
+        const board = document.getElementById('display-board');
+        const root = board?.querySelector('.vt-shell');
+        const buttons = [...(root?.querySelectorAll('button') || [])].filter((b) => b.offsetParent !== null);
+        const rects = buttons.map((b) => b.getBoundingClientRect());
+        return {
+          overflowX: Math.max(
+            document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            root ? root.scrollWidth - root.clientWidth : 0
+          ),
+          minBtnW: rects.length ? Math.min(...rects.map((r) => r.width)) : 0,
+          minBtnH: rects.length ? Math.min(...rects.map((r) => r.height)) : 0,
+          mode: window.__getTestModule(tid)?._distanceMode || null,
+          narrowHidden: document.querySelector('[data-test="dv-narrow-warning"]')?.hidden,
+          narrowText: (document.querySelector('[data-test="dv-narrow-warning"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        };
+      }, id);
+      await page.screenshot({ path: path.join(ARTIFACTS, `a3-${id}-390.png`) });
+      a3MobileResults[id] = info;
+    }
+    check('A3 390×844: cả 3 bài không tràn ngang (overflowX ≤ 2), nút ≥ 44×44, artifact a3-*-390.png',
+      Object.values(a3MobileResults).every((m) => m.overflowX <= 2 && m.minBtnW >= 44 && m.minBtnH >= 44) &&
+      a3MobileResults['schober-heterophoria'].mode === 'far' &&
+      a3MobileResults['dynamic-vergence'].mode === 'far' &&
+      a3MobileResults.binocular.mode === 'near' &&
+      ['schober-heterophoria', 'dynamic-vergence', 'binocular']
+        .every((id) => fs.existsSync(path.join(ARTIFACTS, `a3-${id}-390.png`))),
+      JSON.stringify(a3MobileResults));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(250);
+
     await openTest('binocular-auto-stereo-random-dot');
     await page.evaluate(() => {
       const mod = window.__getTestModule('binocular-auto-stereo-random-dot');
@@ -3042,6 +3418,12 @@ function readSwExpectations() {
       try {
         if (window.SettingsStore) window.SettingsStore.set('vision-therapy-cc-pxpermm', '3.78');
         localStorage.setItem('vision-therapy-cc-pxpermm', '3.78');
+        // Đồng bộ fingerprint với màn hình test hiện tại: các test trước đã đổi
+        // viewport nhiều lần, fingerprint cũ sẽ khiến Amsler (cổng cứng) bị chặn
+        // sau F5 dù fixture cố ý giả lập máy đã hiệu chuẩn.
+        if (typeof window.getCalibrationScreenFingerprint === 'function') {
+          localStorage.setItem('vision-therapy-cc-fingerprint', window.getCalibrationScreenFingerprint());
+        }
         if (window.__calibrator && window.__calibrator.reloadFromStorage) window.__calibrator.reloadFromStorage();
       } catch (e) { /* ignore */ }
       if (document.getElementById('workspace-therapeutic')?.style.display !== 'none') {
@@ -3529,6 +3911,178 @@ function readSwExpectations() {
       ['remote-picker-390.png', 'remote-etdrs-390.png', 'remote-ishihara-390.png', 'remote-auto-dpad-390.png']
         .every((f) => fs.existsSync(path.join(ARTIFACTS, f))),
       'đủ 4 artifact 390px');
+
+    // ================================================================
+    // A3 Remote v3 — đổi Xa/Gần + lưu trên cả 3 bài từ tab điện thoại
+    // ================================================================
+    await selectRemote('schober-heterophoria');
+    await waitPhoneMirror(remote, 'A3 Remote Schober: mirror Gần + choice Xa',
+      () => {
+        const m = window.__remoteClient?.mirror || {};
+        if (m.testId !== 'schober-heterophoria') return false;
+        const ms = m.metrics || [];
+        const cs = m.choices || [];
+        return ms.some((x) => x.k === 'Cự ly' && /Gần/.test(x.v)) &&
+          cs.some((x) => x.id === 'far' && x.action === 'set_distance_mode') &&
+          !!document.querySelector('[data-test="generic-choice-far"]');
+      }, 8000);
+    await remote.click('[data-test="generic-choice-far"]');
+    const a3RemSchHost = await waitForUi(page, 'A3 Remote Schober: Host Xa 4m',
+      () => {
+        const mod = window.__getTestModule('schober-heterophoria');
+        return !!mod && mod._distanceMode === 'far' &&
+          Math.abs(window.__calibrator.distanceM - 4) < 1e-6;
+      }, null, 8000);
+    await waitPhoneMirror(remote, 'A3 Remote Schober: mirror Xa có Trần + nút 0.5Δ',
+      () => {
+        const m = window.__remoteClient?.mirror || {};
+        const ms = m.metrics || [];
+        const as = m.actions || [];
+        return ms.some((x) => x.k === 'Cự ly' && /Xa/.test(x.v)) &&
+          ms.some((x) => x.k === 'Trần màn hình' && /Δ/.test(x.v)) &&
+          as.some((a) => a.name === 'move_right_half' && /0\.5Δ/.test(a.label));
+      }, 8000);
+    const a3RemSchSaveEnabled = await remote.evaluate(() => {
+      const b = document.querySelector('[data-test="generic-save"]');
+      return !!b && !b.disabled;
+    });
+    if (a3RemSchSaveEnabled) await remote.click('[data-test="generic-save"]');
+    const a3RemSchSaved = await waitForUi(page, 'A3 Remote Schober: lưu EMR Xa',
+      () => (window.__currentExam?.results || []).some((r) =>
+        r && r.test_type === 'Schober_Heterophoria' && r.distance_mode === 'far'), null, 8000);
+
+    await selectRemote('dynamic-vergence');
+    await waitPhoneMirror(remote, 'A3 Remote Hợp thị động: mirror Gần + Trần + nút Xa',
+      () => {
+        const m = window.__remoteClient?.mirror || {};
+        if (m.testId !== 'dynamic-vergence') return false;
+        const ms = m.metrics || [];
+        return ms.some((x) => x.k === 'Cự ly' && /Gần/.test(x.v)) &&
+          ms.some((x) => x.k === 'Trần màn hình' && /Δ/.test(x.v)) &&
+          !!document.querySelector('[data-test="generic-action-set_dist_far"]');
+      }, 8000);
+    await remote.click('[data-test="generic-action-set_dist_far"]');
+    const a3RemDvHost = await waitForUi(page, 'A3 Remote Hợp thị động: Host Xa 4m',
+      () => {
+        const mod = window.__getTestModule('dynamic-vergence');
+        return !!mod && mod._distanceMode === 'far' &&
+          Math.abs(window.__calibrator.distanceM - 4) < 1e-6;
+      }, null, 8000);
+    await waitPhoneMirror(remote, 'A3 Remote Hợp thị động: mirror Xa',
+      () => {
+        const m = window.__remoteClient?.mirror || {};
+        const ms = m.metrics || [];
+        return ms.some((x) => x.k === 'Cự ly' && /Xa/.test(x.v));
+      }, 8000);
+    await page.evaluate(() => {
+      const mod = window.__getTestModule('dynamic-vergence');
+      mod._resetTest();
+      mod._skipBlur();
+      mod._currentPrism = 7; mod._updateHUD(); mod._recordStep();
+      mod._currentPrism = 4; mod._updateHUD(); mod._recordStep();
+      mod._updateHUD();
+    });
+    await waitPhoneMirror(remote, 'A3 Remote Hợp thị động: mirror đủ 3 mốc + nút Lưu bật',
+      () => {
+        const b = document.querySelector('[data-test="generic-save"]');
+        return !!b && !b.disabled;
+      }, 8000);
+    await remote.click('[data-test="generic-save"]');
+    const a3RemDvSaved = await waitForUi(page, 'A3 Remote Hợp thị động: lưu EMR Xa BI',
+      () => (window.__currentExam?.results || []).some((r) =>
+        r && r.test_type === 'Dynamic_Fusional_Vergence' &&
+        r.distance_mode === 'far' && r.direction === 'BI' &&
+        r.clinical_metrics?.blur === null &&
+        r.clinical_metrics?.break === 7 &&
+        r.clinical_metrics?.recovery === 4), null, 8000);
+
+    await selectRemote('binocular');
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: mirror Xa + trạng thái lưu',
+      () => {
+        const m = window.__remoteClient?.mirror || {};
+        if (m.testId !== 'binocular') return false;
+        const ms = m.metrics || [];
+        return ms.some((x) => x.k === 'Cự ly khám' && /Nhìn xa/.test(x.v)) &&
+          ms.some((x) => x.k === 'Trạng thái lưu' && /Xa:/.test(x.v)) &&
+          !!document.querySelector('[data-test="generic-action-set_dist_near"]') &&
+          !!document.querySelector('[data-test="generic-choice-1"]');
+      }, 8000);
+    await remote.click('[data-test="generic-choice-1"]');
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: chọn Ức chế OD + nút Lưu bật',
+      () => {
+        const b = document.querySelector('[data-test="generic-save"]');
+        return !!b && !b.disabled;
+      }, 8000);
+    await remote.click('[data-test="generic-save"]');
+    const a3RemW4dFar = await waitForUi(page, 'A3 Remote Worth 4 Dot: lưu Worth 4 Dot (Xa)',
+      () => (window.__currentExam?.results || []).some((r) =>
+        r && r.test_type === 'Worth 4 Dot (Xa)' && r.distance_mode === 'far'), null, 8000);
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: mirror Xa Đã lưu ✓',
+      () => {
+        const ms = window.__remoteClient?.mirror?.metrics || [];
+        return ms.some((x) => x.k === 'Trạng thái lưu' && /Xa:\s*✓/.test(x.v));
+      }, 8000);
+    await remote.click('[data-test="generic-action-set_dist_near"]');
+    const a3RemW4dHostNear = await waitForUi(page, 'A3 Remote Worth 4 Dot: Host Gần 0.4m',
+      () => {
+        const mod = window.__getTestModule('binocular');
+        return !!mod && mod._distanceMode === 'near' &&
+          Math.abs(window.__calibrator.distanceM - 0.4) < 1e-6;
+      }, null, 8000);
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: mirror Gần',
+      () => {
+        const ms = window.__remoteClient?.mirror?.metrics || [];
+        return ms.some((x) => x.k === 'Cự ly khám' && /Nhìn gần/.test(x.v)) &&
+          ms.some((x) => x.k === 'Trạng thái lưu' && /Xa:\s*✓/.test(x.v) && /Gần:\s*—/.test(x.v));
+      }, 8000);
+    await remote.click('[data-test="generic-choice-0"]');
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: chọn Hợp thị + nút Lưu bật',
+      () => {
+        const b = document.querySelector('[data-test="generic-save"]');
+        return !!b && !b.disabled;
+      }, 8000);
+    await remote.click('[data-test="generic-save"]');
+    const a3RemW4dNear = await waitForUi(page, 'A3 Remote Worth 4 Dot: lưu Worth 4 Dot (Gần)',
+      () => (window.__currentExam?.results || []).some((r) =>
+        r && r.test_type === 'Worth 4 Dot (Gần)' && r.distance_mode === 'near'), null, 8000);
+    await waitPhoneMirror(remote, 'A3 Remote Worth 4 Dot: mirror đã lưu cả 2 cự ly',
+      () => {
+        const ms = window.__remoteClient?.mirror?.metrics || [];
+        return ms.some((x) => x.k === 'Trạng thái lưu' && /Xa:\s*✓/.test(x.v) && /Gần:\s*✓/.test(x.v));
+      }, 8000);
+
+    const a3RemState = await page.evaluate(() => {
+      const results = window.__currentExam?.results || [];
+      const mirrorJson = JSON.stringify(window.__remoteHost?.getDebugInfo?.()?.lastMirror || {});
+      return {
+        sch: results.filter((r) => r && r.test_type === 'Schober_Heterophoria' && r.distance_mode === 'far').length,
+        dv: results.filter((r) => r && r.test_type === 'Dynamic_Fusional_Vergence' && r.distance_mode === 'far').length,
+        w4dFar: results.filter((r) => r && r.test_type === 'Worth 4 Dot (Xa)').length,
+        w4dNear: results.filter((r) => r && r.test_type === 'Worth 4 Dot (Gần)').length,
+        mirrorJson,
+        mirrorBytes: new TextEncoder().encode(mirrorJson).length,
+        phi: /patientId|patientName|SMOKE_LOCAL|\byob\b|\bphone\b/i.test(mirrorJson),
+      };
+    });
+    const a3RemPhone = await remote.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#remote-app button')].filter((b) => b.offsetParent !== null);
+      const heights = buttons.map((b) => b.getBoundingClientRect().height);
+      return {
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        minBtnH: heights.length ? Math.min(...heights) : 0,
+      };
+    });
+    check('Remote v3 A3: điện thoại đổi Xa/Gần + lưu thành công Schober (Xa), Hợp thị động (Xa BI), Worth 4 Dot (Xa)/(Gần)',
+      a3RemSchHost && a3RemSchSaveEnabled && a3RemSchSaved &&
+      a3RemDvHost && a3RemDvSaved &&
+      a3RemW4dFar && a3RemW4dHostNear && a3RemW4dNear &&
+      a3RemState.sch === 1 && a3RemState.dv === 1 &&
+      a3RemState.w4dFar === 1 && a3RemState.w4dNear === 1,
+      JSON.stringify({ a3RemSchHost, a3RemSchSaveEnabled, a3RemSchSaved, a3RemDvHost, a3RemDvSaved, a3RemW4dFar, a3RemW4dHostNear, a3RemW4dNear, a3RemState: { ...a3RemState, mirrorJson: undefined } }));
+    check('Remote v3 A3 mirror Generic View Zero-PHI, ≤ 4096 B, 390×844 không tràn ngang, nút ≥ 44px',
+      !a3RemState.phi && a3RemState.mirrorBytes < 4096 &&
+      a3RemPhone.overflowX <= 2 && a3RemPhone.minBtnH >= 44,
+      `phi=${a3RemState.phi}, bytes=${a3RemState.mirrorBytes}, overflowX=${a3RemPhone.overflowX}, minBtnH=${a3RemPhone.minBtnH?.toFixed(1)}`);
 
     // ================================================================
     // ETDRS controls: mirror writes, khóa UI, chấm sai + Lưu EMR

@@ -151,18 +151,81 @@ const dynamicVergence = {
     return this._distanceMode === 'far' ? 'FAR' : 'NEAR';
   },
 
+  /**
+   * Mirror Generic View — dùng chung nguồn với adapter Remote v3.
+   * Có method này để đường mirror legacy (chỉ gọi mod.getMirrorState) không
+   * rơi về state rỗng làm mất metrics Cự ly/Trần và nút Gần/Xa.
+   */
+  getMirrorState() {
+    if (typeof window !== 'undefined') {
+      const adapter = window.__remoteAdapters && typeof window.__remoteAdapters.getAdapter === 'function'
+        ? window.__remoteAdapters.getAdapter(this.id)
+        : null;
+      if (adapter && typeof adapter.getMirrorState === 'function') {
+        try { return adapter.getMirrorState(this); } catch (e) { /* fallback bên dưới */ }
+      }
+    }
+
+    const stepLabels = { blur: 'Nhòe', break: 'Vỡ', recovery: 'Phục hồi' };
+    const stepIdx = Math.max(0, Math.min(RECORD_STEPS.length, Number(this._stepIndex) || 0));
+    const dir = this._direction === 'BO' ? 'BO' : 'BI';
+    const prism = Number.isFinite(Number(this._currentPrism)) ? Number(this._currentPrism) : 0;
+    const prismText = this._atCap ? `> ${prism}Δ` : `${prism}Δ`;
+    const done = stepIdx >= RECORD_STEPS.length;
+    const stepName = RECORD_STEPS[stepIdx] || 'hoàn tất';
+    const mode = this._distanceMode === 'far' ? 'far' : 'near';
+    const distM = this._getDistanceM();
+    let maxPrism = 0;
+    try { maxPrism = this._calcMaxPrism(); } catch (e) { maxPrism = 0; }
+    const results = this._results || {};
+    const disp = (v) => (v === undefined ? '--' : (v === null ? 'X' : (/Δ$/.test(String(v)) ? String(v) : `${v}Δ`)));
+    return {
+      view: 'generic', testId: this.id, label: this.label,
+      phase: done ? 'Đã ghi đủ 3 mốc' : `Bước ${stepIdx + 1}/3 · ${stepLabels[stepName]}`,
+      summary: this._notice || `Hướng ${dir} · Lăng kính ${prismText} · Mốc ${stepLabels[stepName] || 'xong'}`,
+      metrics: [
+        { k: 'Cự ly', v: `${mode === 'far' ? 'Xa' : 'Gần'} ${distM} m` },
+        { k: 'Trần màn hình', v: `${maxPrism}Δ` },
+        { k: 'Hướng đo', v: dir },
+        { k: 'Lăng kính', v: prismText },
+        { k: 'Nhòe', v: disp(results.blur) },
+        { k: 'Vỡ', v: disp(results.break) },
+        { k: 'Phục hồi', v: disp(results.recovery) },
+        { k: 'Bảng điều khiển', v: this._sidebarHidden ? 'Đang ẩn' : 'Hiện' },
+      ],
+      choices: [
+        { id: 'BI', label: 'BI (Đáy trong)', active: dir === 'BI', action: 'set_direction', value: 'BI' },
+        { id: 'BO', label: 'BO (Đáy ngoài)', active: dir === 'BO', action: 'set_direction', value: 'BO' },
+      ],
+      actions: [
+        { name: 'set_dist_near', label: 'Gần', active: mode === 'near', tone: 'secondary' },
+        { name: 'set_dist_far', label: 'Xa', active: mode === 'far', tone: 'secondary' },
+        { name: 'dec_prism', label: '◀ −1Δ', disabled: done, tone: 'secondary' },
+        { name: 'inc_prism', label: '+1Δ ▶', disabled: done, tone: 'secondary' },
+        { name: 'dec_prism5', label: '−5Δ', disabled: done, tone: 'secondary' },
+        { name: 'inc_prism5', label: '+5Δ', disabled: done, tone: 'secondary' },
+        { name: 'record_step', label: done ? 'Đã hoàn tất' : `Ghi nhận: ${stepLabels[stepName]}`, disabled: done, tone: 'primary' },
+        { name: 'skip_blur', label: 'Không Nhòe (X)', disabled: stepIdx !== 0, tone: 'secondary' },
+        { name: 'toggle_sidebar', label: 'Ẩn/Hiện bảng', active: !this._sidebarHidden, tone: 'secondary' },
+        { name: 'reset', label: '↻ Làm lại', tone: 'secondary' },
+      ],
+      save: { supported: true, enabled: done, saved: false, label: 'Lưu kết quả' },
+      note: 'Đo BI/BO: ghi Nhòe → Vỡ → Phục hồi · X = không có Nhòe.',
+    };
+  },
+
   _getNearM() {
-    const cal = window.__calibrator;
+    const cal = typeof window !== 'undefined' ? window.__calibrator : null;
     return (cal && Number(cal.distanceNearM) > 0) ? Number(cal.distanceNearM) : NEAR_DISTANCE_FALLBACK_M;
   },
 
   _getFarM() {
-    const cal = window.__calibrator;
+    const cal = typeof window !== 'undefined' ? window.__calibrator : null;
     return (cal && Number(cal.distanceFarM) > 0) ? Number(cal.distanceFarM) : 4;
   },
 
   _getDistanceM() {
-    const cal = window.__calibrator;
+    const cal = typeof window !== 'undefined' ? window.__calibrator : null;
     const active = (cal && Number(cal.distanceM) > 0) ? Number(cal.distanceM) : null;
     if (this._distanceMode === 'far') {
       if (active !== null && active >= 1) return active;
@@ -483,8 +546,13 @@ const dynamicVergence = {
     on('dv-show-sidebar', () => this._toggleSidebar());
     on('dv-save-btn', () => this._dispatchResult());
     on('dv-reset-btn', () => this._requestReset());
-    on('dv-mode-near', () => this._requestDistanceModeChange('near'));
-    on('dv-mode-far', () => this._requestDistanceModeChange('far'));
+    // Nút Gần/Xa chỉ có data-test (không có id) → wire bằng data-test.
+    const onTest = (testId, fn) => {
+      const el = document.querySelector(`[data-test="${testId}"]`);
+      if (el) el.addEventListener('click', fn);
+    };
+    onTest('dv-mode-near', () => this._requestDistanceModeChange('near'));
+    onTest('dv-mode-far', () => this._requestDistanceModeChange('far'));
 
     on('dv-start-exam-btn', () => {
       const btn = document.getElementById('start-exam-btn');
