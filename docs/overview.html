@@ -53,6 +53,26 @@
                 <p>Chi tiết thao tác cho bác sĩ và phụ huynh: <a href="home_therapy_guide.html">Hướng dẫn Tập tại nhà có giám sát (G3)</a>.</p>
             </section>
 
+            <section class="doc-section" id="multi-tenant">
+                <h2>2c. Đa phòng khám, Hai đồng ý &amp; Chế độ Khách</h2>
+                <p>Ứng dụng hỗ trợ <strong>nhiều phòng khám trên cùng một Firebase project</strong> nhưng cô lập dữ liệu bằng mã phòng khám ẩn danh <code>clinicId</code> trong custom claim của ID token. Mỗi hồ sơ cloud gắn <code>clinicId</code> bất biến và mã hồ sơ dạng <code>{clinicId}__{phone}_{normalizedName}_{yob}</code>. Hồ sơ legacy không có <code>clinicId</code> bị từ chối 100% (kể cả tài khoản Mắt Cầu Vồng) và chỉ được backfill bằng script quản trị có dry-run/audit; dữ liệu legacy trên máy được gắn nhãn <code>unassigned_legacy</code> để xem/xuất cục bộ, không tự gán phòng khám.</p>
+                <div class="highlight-box">
+                    <strong>Chế độ Khách (chưa đăng nhập phòng khám):</strong> vẫn dùng đủ 33 bài chẩn đoán, 13 bài luyện tập ở chế độ thử và Remote (LAN/Firestore anonymous); tuyệt đối không đọc/ghi <code>Patients/**</code>, không xếp Outbox và không lưu hồ sơ bệnh nhân thật. Mở “Bắt đầu khám” chỉ tạo phiên thử tạm trong RAM/<code>sessionStorage</code> để xem báo cáo tạm/in nháp, kèm nút <strong>Đăng nhập phòng khám để lưu EMR</strong>.
+                </div>
+                <ul>
+                    <li><strong>Đồng ý 1 — Cloud EMR Sync (<code>consents.cloudEmr</code>):</strong> mặc định TẮT. Khi TẮT, hồ sơ và phiên chỉ lưu cục bộ trong namespace <code>vt.emr.&lt;clinicId&gt;.*</code> trên máy này, không gọi Firestore và không enqueue Outbox. Khi BẬT (chỉ khả dụng khi đã đăng nhập phòng khám), mới đồng bộ <code>Patients</code> + <code>Sessions</code> lên cloud.</li>
+                    <li><strong>Đồng ý 2 — Chia sẻ dữ liệu ẩn danh cho nghiên cứu (<code>consents.researchDeid</code>):</strong> hoàn toàn độc lập, mặc định TẮT, có thể rút lại bất cứ lúc nào. Giai đoạn này client chỉ lưu cờ đồng ý, không tự gửi bản ghi nào sang tập nghiên cứu; bộ xuất nghiên cứu tương lai bắt buộc loại bỏ 100% PHI.</li>
+                    <li><strong>Xuất/Xoá theo phòng khám:</strong> xuất JSON/CSV chỉ dữ liệu của <code>clinicId</code> đang đăng nhập (JSON kèm cảnh báo chứa PHI); xoá cục bộ cần nhập lại đúng <code>clinicId</code> và giữ nguyên hiệu chuẩn màn hình; xoá cloud gửi yêu cầu append-only vào <code>ClinicRequests</code> để quản trị chạy script Admin SDK có audit.</li>
+                    <li><strong>Báo lỗi Zero-PHI:</strong> form Báo lỗi trong app chặn SĐT VN, CCCD/CMND, email, tên/patientId bệnh nhân đang mở và tên phòng khám/bác sĩ; chỉ gửi whitelist trường kỹ thuật vô danh tới <code>BugReports</code> (chỉ create, không đọc/sửa/xoá từ client); hỗ trợ sao chép báo cáo sạch khi offline.</li>
+                    <li><strong>Máy dùng chung &amp; đăng xuất:</strong> dữ liệu PHI cục bộ tách theo namespace <code>clinicId</code>; đăng xuất cảnh báo Outbox còn pending, xoá state RAM rồi <code>signOut() → terminate() → clearPersistence()</code> và tải lại trang sạch.</li>
+                </ul>
+                <p>Chi tiết thao tác và chính sách: <a href="multi_tenant_privacy.html"><strong>Multi-Tenant, Quyền riêng tư &amp; AGPL-3.0</strong></a>.</p>
+                <div class="warning-box">
+                    <strong>Giấy phép AGPL-3.0 (§13):</strong> phần mềm phát hành theo GNU Affero General Public License v3.0. Người dùng tương tác qua mạng có quyền nhận mã nguồn tương ứng tại
+                    <a href="https://github.com/drthe92/vneyechart" target="_blank" rel="noopener noreferrer">github.com/drthe92/vneyechart</a>.
+                </div>
+            </section>
+
             <section class="doc-section">
                 <h2>3. Quản lý Hồ sơ & Thống kê Lâm sàng</h2>
                 <p>Phần mềm tích hợp hệ thống Dashboard theo dõi tiến trình (EMR). Để đảm bảo biểu đồ điều trị được vẽ chính xác theo thời gian, người bệnh cần tuân thủ quy tắc định danh:</p>

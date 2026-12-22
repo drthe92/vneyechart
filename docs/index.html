@@ -69,6 +69,16 @@
                         3. Mở cổng bệnh nhi: <a href="../home.html">/home.html</a> · Lưu kết quả vào <a href="overview.html#home-therapy">EMR &amp; Báo cáo Phần II</a>
                     </span>
                 </div>
+
+                <div class="doc-related-card">
+                    <span class="doc-related-card__title">🔐 Phòng khám đa tenant, Quyền riêng tư &amp; AGPL-3.0</span>
+                    <span class="doc-related-card__desc">
+                        1. <a href="multi_tenant_privacy.html#dang-nhap">Đăng nhập phòng khám beta kín vs Chế độ Khách</a><br>
+                        2. <a href="multi_tenant_privacy.html#dong-y">Hai đồng ý tách riêng (Cloud EMR / Nghiên cứu ẩn danh)</a><br>
+                        3. <a href="multi_tenant_privacy.html#xuat-xoa">Xuất sao lưu &amp; Xoá dữ liệu theo phòng khám</a><br>
+                        4. <a href="multi_tenant_privacy.html#bao-loi">Form báo lỗi Zero-PHI</a> · <a href="multi_tenant_privacy.html#agpl">AGPL-3.0 (§13) &amp; mã nguồn</a>
+                    </span>
+                </div>
             </div>
             <p><a class="doc-open-app" href="../index.html">Mở phần mềm để khám / tập ngay</a></p>
         </section>
@@ -92,7 +102,19 @@
         </section>
 
         <section class="doc-section">
-            <h2>4. Lời ngỏ và Chia sẻ cộng đồng</h2>
+            <h2>4. Mô hình đa phòng khám, Quyền riêng tư &amp; AGPL-3.0</h2>
+            <p><strong>Đa phòng khám (multi-tenant):</strong> ứng dụng dùng một Firebase project chung nhưng tách dữ liệu theo mã phòng khám ẩn danh <code>clinicId</code> trong custom claim của ID token. Hồ sơ bệnh nhân cloud có mã dạng <code>{clinicId}__{phone}_{normalizedName}_{yob}</code>; hồ sơ legacy thiếu <code>clinicId</code> bị từ chối 100%, không mặc định về Mắt Cầu Vồng.</p>
+            <ul>
+                <li><strong>Phòng khám đã đăng nhập vs Chế độ Khách:</strong> khách vẫn dùng đủ 33 test, 13 bài luyện tập ở chế độ thử và Remote; mở “Bắt đầu khám” chỉ tạo phiên thử tạm (RAM/sessionStorage), không lưu EMR cloud hay Outbox. Xem <a href="multi_tenant_privacy.html#dang-nhap">hướng dẫn Multi-Tenant &amp; Quyền riêng tư</a>.</li>
+                <li><strong>Hai đồng ý tách riêng (mặc định TẮT):</strong> (1) Lưu hồ sơ trực tuyến (<code>cloudEmr</code>) — tắt thì chỉ lưu cục bộ namespace phòng khám, 0 request Firestore; (2) Chia sẻ dữ liệu ẩn danh cho nghiên cứu (<code>researchDeid</code>) — độc lập, giai đoạn này chỉ lưu cờ đồng ý, không tự gửi dữ liệu.</li>
+                <li><strong>Xuất/Xoá theo phòng khám:</strong> xuất JSON/CSV chỉ dữ liệu của <code>clinicId</code> đang đăng nhập; xoá cục bộ cần nhập lại <code>clinicId</code>; xoá cloud gửi yêu cầu append-only vào <code>ClinicRequests</code> để quản trị xử lý bằng Admin SDK. Xem <a href="multi_tenant_privacy.html#xuat-xoa">quy trình xuất/xoá</a>.</li>
+                <li><strong>Báo lỗi Zero-PHI:</strong> form báo lỗi chặn SĐT/CCCD/email/tên bệnh nhân/tên phòng khám ở client, chỉ gửi whitelist trường kỹ thuật vô danh tới <code>BugReports</code> (chỉ create). Xem <a href="multi_tenant_privacy.html#bao-loi">hướng dẫn báo lỗi</a>.</li>
+            </ul>
+            <p><strong>Giấy phép AGPL-3.0:</strong> phần mềm phát hành theo GNU Affero General Public License v3.0. Theo §13, người dùng tương tác qua mạng có quyền nhận mã nguồn tương ứng (Corresponding Source) tại <a href="https://github.com/drthe92/vneyechart" target="_blank" rel="noopener noreferrer">github.com/drthe92/vneyechart</a>. Chi tiết: <a href="multi_tenant_privacy.html#agpl">Multi-Tenant, Quyền riêng tư &amp; AGPL-3.0</a>.</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Lời ngỏ và Chia sẻ cộng đồng</h2>
             <p>Phần mềm được chia sẻ hoàn toàn miễn phí cho các bác sĩ, kỹ thuật viên khúc xạ và người bệnh. Mọi ý kiến đóng góp xin gửi về:</p>
             <ul>
                 <li><strong>Bác sĩ Ngô Hữu Thế</strong> — Email: <a href="mailto:thengohuu@gmail.com">thengohuu@gmail.com</a></li>

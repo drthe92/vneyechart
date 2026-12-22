@@ -18949,6 +18949,334 @@ function readSwExpectations() {
       await g3Ctx.close();
     }
 
+    // ================================================================
+    // MT Đợt 5 — E2E chế độ Khách, 2 checkbox đồng ý, cô lập local khi
+    // đổi phòng khám, xuất/xoá cục bộ theo phòng khám, báo lỗi Zero-PHI.
+    // Không chạm Firebase thật (route bị abort; mọi stub chỉ trong RAM).
+    // ================================================================
+    const mtGuestCtx = await _origNewContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    try {
+      await mtGuestCtx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await mtGuestCtx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await mtGuestCtx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const mtGuestPage = await mtGuestCtx.newPage();
+      await mtGuestPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await dismissCalibrationGate(mtGuestPage);
+      await waitForUi(mtGuestPage, 'MT Đợt 5: khách boot (TenantAuth + start-exam)' ,
+        () => !!(window.TenantAuth && window.examSessionManager && document.getElementById('start-exam-btn')),
+        null, 15000);
+      const mtGuestOpen = await mtGuestPage.evaluate(async () => {
+        document.getElementById('start-exam-btn').click();
+        await new Promise((r) => setTimeout(r, 150));
+        const modal = document.getElementById('start-exam-modal');
+        const badge = document.getElementById('start-exam-tenant-badge');
+        const cloud = document.getElementById('consent-cloud-emr');
+        const research = document.getElementById('consent-research-deid');
+        const loginBtn = document.getElementById('start-exam-login-btn');
+        const submit = modal ? modal.querySelector('.submit-btn') : null;
+        const note = document.getElementById('consent-cloud-emr-note');
+        return {
+          mode: window.TenantAuth.getMode(),
+          modalVisible: !!modal && getComputedStyle(modal).display !== 'none',
+          badge: badge ? badge.textContent.trim() : '',
+          submit: submit ? submit.textContent.trim() : '',
+          cloudDisabled: !!(cloud && cloud.disabled),
+          researchDisabled: !!(research && research.disabled),
+          cloudChecked: !!(cloud && cloud.checked),
+          researchChecked: !!(research && research.checked),
+          loginVisible: !!loginBtn && !loginBtn.hidden,
+          note: note ? note.textContent.trim() : '',
+          tenantBtn: (document.querySelector('[data-test="tenant-status-btn"]')?.innerText || '').trim(),
+        };
+      });
+      const mtGuestTrial = await mtGuestPage.evaluate(async () => {
+        window.__mtGuestDbCalls = 0;
+        window.__mtGuestOrigDb = window.db;
+        window.db = {
+          collection: () => {
+            window.__mtGuestDbCalls += 1;
+            throw new Error('guest must not touch Firestore');
+          },
+        };
+        document.getElementById('patient-name').value = 'Khách Thử';
+        document.getElementById('input_phone').value = '0909999999';
+        document.getElementById('patient-yob').value = '1995';
+        document.getElementById('start-exam-form').requestSubmit();
+        const started = await new Promise((resolve) => {
+          const t0 = performance.now();
+          const tick = () => {
+            if (window.__currentExam && window.__currentExam.guestTrial) return resolve(true);
+            if (performance.now() - t0 > 5000) return resolve(false);
+            setTimeout(tick, 40);
+          };
+          tick();
+        });
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i += 1) keys.push(localStorage.key(i));
+        const ssKeys = [];
+        for (let i = 0; i < sessionStorage.length; i += 1) ssKeys.push(sessionStorage.key(i));
+        const out = {
+          started,
+          guestTrial: !!(window.__currentExam && window.__currentExam.guestTrial),
+          patientId: window.__currentExam ? window.__currentExam.patientId : '',
+          dbCalls: window.__mtGuestDbCalls,
+          localStorageHasEmr: keys.some((k) => k === 'emr_patient_sessions' || k === 'vision_emr_history_v1' || /^vt\.emr\./.test(k)),
+          sessionGuestKeys: ssKeys.filter((k) => /^vt\.guest\.trial\.v1\./.test(k)).length,
+        };
+        window.db = window.__mtGuestOrigDb;
+        return out;
+      });
+      check('MT Đợt 5: Chế độ Khách hiện badge + 2 checkbox khóa + nút đăng nhập; Bắt đầu chỉ mở phiên thử tạm, 0 Firestore/EMR thật',
+        mtGuestOpen.mode === 'guest' && mtGuestOpen.modalVisible &&
+        mtGuestOpen.badge === 'Chế độ Khách (không lưu EMR)' &&
+        mtGuestOpen.submit === 'Bắt đầu phiên thử (Khách)' &&
+        mtGuestOpen.cloudDisabled && mtGuestOpen.researchDisabled &&
+        !mtGuestOpen.cloudChecked && !mtGuestOpen.researchChecked &&
+        mtGuestOpen.loginVisible && /Chế độ Khách/.test(mtGuestOpen.note) &&
+        /Khách/.test(mtGuestOpen.tenantBtn) &&
+        mtGuestTrial.started && mtGuestTrial.guestTrial &&
+        /^guest_trial_/.test(mtGuestTrial.patientId) &&
+        mtGuestTrial.dbCalls === 0 && !mtGuestTrial.localStorageHasEmr &&
+        mtGuestTrial.sessionGuestKeys >= 1,
+        `guestOpen=${JSON.stringify(mtGuestOpen)}, trial=${JSON.stringify(mtGuestTrial)}`);
+    } finally {
+      await mtGuestCtx.close();
+    }
+
+    const mtClinicCtx = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      serviceWorkers: 'block',
+    });
+    try {
+      await mtClinicCtx.route('**/firestore.googleapis.com/**', r => r.abort());
+      await mtClinicCtx.route('**/identitytoolkit.googleapis.com/**', r => r.abort());
+      await mtClinicCtx.route('**/securetoken.googleapis.com/**', r => r.abort());
+      const mtClinicPage = await mtClinicCtx.newPage();
+      await mtClinicPage.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await dismissCalibrationGate(mtClinicPage);
+      await waitForUi(mtClinicPage, 'MT Đợt 5: phòng khám boot (modal Bắt đầu khám + BugReport)',
+        () => !!(window.TenantAuth && window.examSessionManager && window.ClinicDataPortability &&
+          window.BugReportSanitizer && document.getElementById('bug-report-btn')),
+        null, 15000);
+
+      // 2 checkbox đồng ý tách riêng trong modal Bắt đầu khám.
+      await mtClinicPage.evaluate(() => document.getElementById('start-exam-btn').click());
+      await mtClinicPage.waitForTimeout(150);
+      const mtConsentTabs = await mtClinicPage.evaluate(() => {
+        const cloud = document.getElementById('consent-cloud-emr');
+        const research = document.getElementById('consent-research-deid');
+        const badge = document.getElementById('start-exam-tenant-badge');
+        const submit = document.querySelector('#start-exam-modal .submit-btn');
+        const note = document.getElementById('consent-cloud-emr-note');
+        const before = {
+          cloud: !!cloud.checked,
+          research: !!research.checked,
+          bothSeparate: !!cloud && !!research && cloud !== research &&
+            cloud.id !== research.id &&
+            cloud.closest('label') !== research.closest('label'),
+        };
+        research.click();
+        const afterResearch = { cloud: !!cloud.checked, research: !!research.checked };
+        cloud.click();
+        const afterCloud = { cloud: !!cloud.checked, research: !!research.checked };
+        const noteOff = note ? note.textContent.trim() : '';
+        research.click();
+        const afterBoth = { cloud: !!cloud.checked, research: !!research.checked };
+        return {
+          badge: badge ? badge.textContent.trim() : '',
+          submit: submit ? submit.textContent.trim() : '',
+          before, afterResearch, afterCloud, afterBoth, noteOff,
+        };
+      });
+      await mtClinicPage.evaluate(() => {
+        const m = document.getElementById('start-exam-modal');
+        if (m) m.style.display = 'none';
+      });
+      check('MT Đợt 5: phòng khám hiện badge Phòng khám + 2 checkbox đồng ý tách rời, bật/tắt độc lập, nhắc chỉ lưu trên máy khi tắt cloudEmr',
+        mtConsentTabs.badge === 'Phòng khám: cln_s' &&
+        mtConsentTabs.submit === 'Bắt đầu khám' &&
+        mtConsentTabs.before.bothSeparate &&
+        mtConsentTabs.before.cloud === true && mtConsentTabs.before.research === false &&
+        mtConsentTabs.afterResearch.cloud === true && mtConsentTabs.afterResearch.research === true &&
+        mtConsentTabs.afterCloud.cloud === false && mtConsentTabs.afterCloud.research === true &&
+        /Chỉ lưu trên máy/.test(mtConsentTabs.noteOff) &&
+        mtConsentTabs.afterBoth.cloud === false && mtConsentTabs.afterBoth.research === false,
+        JSON.stringify(mtConsentTabs));
+
+      // Cô lập A/B + xuất/xoá cục bộ theo phòng khám.
+      const mtPortability = await mtClinicPage.evaluate(async () => {
+        const now = Date.now();
+        localStorage.setItem('vt.emr.cln_s.sessions.v1', JSON.stringify([{
+          patientId: 'cln_s__0900000001_nguyenvana_1990',
+          patientName: 'Bệnh Nhân A',
+          therapy_records: [{ id: 'A1', gameName: 'M1', timestamp: now, durationSeconds: 60 }],
+        }]));
+        localStorage.setItem('vt.emr.cln_s.history.v1', JSON.stringify([{
+          patientId: 'cln_s__0900000001_nguyenvana_1990',
+          patientName: 'Bệnh Nhân A',
+          patientYOB: '1990',
+          startTime: now,
+          results: [],
+        }]));
+        localStorage.setItem('vt.emr.cln_b.sessions.v1', JSON.stringify([{
+          patientId: 'cln_b__0900000002_nguyenvanb_1991',
+          patientName: 'Bệnh Nhân B',
+          therapy_records: [{ id: 'B1', gameName: 'M2', timestamp: now, durationSeconds: 50 }],
+        }]));
+        localStorage.setItem('vision-therapy-cc-pxpermm', '5.2');
+        const stubDb = {
+          collection: () => ({
+            where: () => ({ limit: () => ({ get: () => Promise.resolve({ docs: [] }) }) }),
+          }),
+        };
+        const api = window.ClinicDataPortability;
+        const expA = await api.buildClinicExport({
+          clinicId: 'cln_s', db: stubDb, now, download: false,
+        });
+        const expB = await api.buildClinicExport({
+          clinicId: 'cln_b', db: stubDb, now, download: false,
+        });
+        const bRaw = window.TenantStorage.getItem('emr_patient_sessions', 'cln_b');
+        const bList = bRaw ? JSON.parse(bRaw) : [];
+        const bSeesA = bList.some((rec) => /^cln_s__/.test(String((rec && rec.patientId) || '')));
+        const wrong = await api.eraseClinicLocal({
+          clinicId: 'cln_s', confirmClinicId: 'cln_b',
+          clearPersistence: false, clearRam: false,
+        });
+        const erased = await api.eraseClinicLocal({
+          clinicId: 'cln_s', confirmClinicId: 'cln_s',
+          clearPersistence: false, clearRam: false,
+          offlineSyncQueue: { removeItemsForClinic: async () => 2 },
+        });
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i += 1) keys.push(localStorage.key(i));
+        return {
+          expAClinic: expA.clinicId,
+          expAPatients: expA.patients.map((p) => p.patientId),
+          expAHasPhiWarning: /PHI/.test(expA.warning || ''),
+          expBPatients: expB.patients.map((p) => p.patientId),
+          bSeesA,
+          wrongCode: wrong.code,
+          erased,
+          aKeyLeft: keys.some((k) => /^vt\.emr\.cln_s\./.test(k)),
+          bKeyLeft: keys.includes('vt.emr.cln_b.sessions.v1'),
+          calibrationLeft: localStorage.getItem('vision-therapy-cc-pxpermm'),
+        };
+      });
+      check('MT Đợt 5: cô lập local clinic A/B; xuất JSON đúng phòng khám + cảnh báo PHI; xoá cục bộ cần đúng clinicId, giữ B & hiệu chuẩn',
+        mtPortability.expAClinic === 'cln_s' &&
+        mtPortability.expAPatients.length === 1 &&
+        /^cln_s__/.test(mtPortability.expAPatients[0]) &&
+        mtPortability.expAHasPhiWarning &&
+        mtPortability.expBPatients.length === 1 &&
+        /^cln_b__/.test(mtPortability.expBPatients[0]) &&
+        mtPortability.bSeesA === false &&
+        mtPortability.wrongCode === 'confirm_mismatch' &&
+        mtPortability.erased.ok === true &&
+        mtPortability.erased.removedKeys >= 2 && mtPortability.erased.removedOutbox === 2 &&
+        mtPortability.aKeyLeft === false &&
+        mtPortability.bKeyLeft === true &&
+        mtPortability.calibrationLeft === '5.2',
+        JSON.stringify(mtPortability));
+
+      // Form báo lỗi Zero-PHI: chặn PHI, cho gửi nội dung sạch (stub Firestore).
+      const mtBug = await mtClinicPage.evaluate(async () => {
+        window.__currentExam = {
+          patientName: 'Nguyễn Văn Bí Mật',
+          patientId: 'cln_s__0909123456_nguyenvanbimat_1990',
+          phone: '0909123456',
+          patientYOB: '1990',
+          startTime: Date.now(),
+          results: [],
+          therapy_records: [],
+        };
+        window.__bugSent = null;
+        window.__mtBugOrigDb = window.db;
+        window.__mtBugOrigAuth = window.__ensureFirebaseAuth;
+        window.__ensureFirebaseAuth = () => Promise.resolve('smoke-bug-uid');
+        window.db = {
+          collection: (name) => ({
+            add: (payload) => {
+              if (name === 'BugReports') window.__bugSent = payload;
+              return Promise.resolve({ id: 'SMOKEBUG1' });
+            },
+          }),
+        };
+        document.getElementById('bug-report-btn').click();
+        await new Promise((r) => setTimeout(r, 120));
+        const modal = document.getElementById('bug-report-modal');
+        const summary = document.getElementById('bug-report-summary');
+        const desc = document.getElementById('bug-report-description');
+        const warning = document.getElementById('bug-report-phi-warning');
+        const form = document.getElementById('bug-report-form');
+        const fill = (value) => {
+          summary.value = value;
+          summary.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        fill('Lỗi khi mở bài cho Nguyễn Văn Bí Mật');
+        const blockName = {
+          warningVisible: !warning.hidden,
+          warningText: warning.textContent.trim(),
+          ariaInvalid: summary.getAttribute('aria-invalid'),
+        };
+        fill('Số điện thoại 0909123456 bị hiện trên màn hình');
+        const blockPhone = {
+          warningVisible: !warning.hidden,
+          warningText: warning.textContent.trim(),
+          ariaInvalid: summary.getAttribute('aria-invalid'),
+        };
+        const beforeSubmit = window.__bugSent;
+        form.requestSubmit();
+        await new Promise((r) => setTimeout(r, 150));
+        const blockedSubmit = window.__bugSent === beforeSubmit;
+        fill('Nút Bắt đầu khám không phản hồi');
+        desc.value = 'Bấm nút ở màn hình chẩn đoán không có phản hồi.';
+        desc.dispatchEvent(new Event('input', { bubbles: true }));
+        const clean = {
+          warningHidden: warning.hidden,
+          ariaInvalid: summary.getAttribute('aria-invalid'),
+        };
+        form.requestSubmit();
+        await new Promise((r) => setTimeout(r, 250));
+        const sent = window.__bugSent;
+        const allowed = window.BugReportSanitizer.ALLOWED_KEYS;
+        const sentKeys = sent ? Object.keys(sent) : [];
+        const status = document.getElementById('bug-report-status');
+        const out = {
+          modalOpen: !!modal && modal.classList.contains('is-open'),
+          blockName,
+          blockPhone,
+          blockedSubmit,
+          clean,
+          sent: !!sent,
+          sentKeys,
+          keysWhitelisted: sentKeys.every((k) => allowed.includes(k)),
+          noPhiKeys: !sentKeys.some((k) => window.BugReportSanitizer.FORBIDDEN_KEYS.includes(k)),
+          clinicCode: sent ? sent.clinicCode : '',
+          summarySent: sent ? sent.summary : '',
+          status: status ? status.textContent.trim() : '',
+        };
+        window.db = window.__mtBugOrigDb;
+        window.__ensureFirebaseAuth = window.__mtBugOrigAuth;
+        if (window.BugReportUI && typeof window.BugReportUI.close === 'function') window.BugReportUI.close();
+        return out;
+      });
+      check('MT Đợt 5: Báo lỗi Zero-PHI chặn họ tên/SĐT bệnh nhân đang mở; nội dung sạch gửi đúng whitelist, không khóa PHI',
+        mtBug.modalOpen &&
+        mtBug.blockName.warningVisible && /PHI|bệnh nhân/i.test(mtBug.blockName.warningText) &&
+        mtBug.blockName.ariaInvalid === 'true' &&
+        mtBug.blockPhone.warningVisible && /PHI|bệnh nhân/i.test(mtBug.blockPhone.warningText) &&
+        mtBug.blockedSubmit &&
+        mtBug.clean.warningHidden && mtBug.clean.ariaInvalid !== 'true' &&
+        mtBug.sent && mtBug.keysWhitelisted && mtBug.noPhiKeys &&
+        mtBug.clinicCode === 'cln_s' &&
+        mtBug.summarySent === 'Nút Bắt đầu khám không phản hồi' &&
+        /Đã gửi báo lỗi/.test(mtBug.status),
+        JSON.stringify(mtBug));
+    } finally {
+      await mtClinicCtx.close();
+    }
+
     // Firebase bị chặn chủ động ở trên (không ghi dữ liệu thật) → lỗi
     // auth/network do chặn là dự kiến, không phải lỗi ứng dụng.
     const realErrors = consoleErrors.filter(e =>

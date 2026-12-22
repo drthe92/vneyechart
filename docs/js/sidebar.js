@@ -77,6 +77,7 @@
     var quickItems = [
         ["index.html", "Trung tâm Tài liệu"],
         ["overview.html", "Tổng quan & Lưu hồ sơ (EMR)"],
+        ["multi_tenant_privacy.html", "Multi-Tenant, Quyền riêng tư & AGPL-3.0"],
         ["calibration.html", "Hiệu chuẩn Thẻ & Kính"],
         ["shortcuts.html", "Phím tắt, Chuột & Remote"]
     ];

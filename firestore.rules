@@ -1,65 +1,139 @@
 // firestore.rules — Vision Therapy WebApp (vneyechart / matcauvong-app)
 // ============================================================================
-// Cách dùng: Firebase console → Firestore Database → Rules → paste toàn bộ
-// file này → Publish. Bấm "Rules playground" để mô phỏng trước khi publish.
+// Multi-Tenant (ADR-MT-09) — CHƯA PUBLISH cho đến khi bác sĩ duyệt.
+// Cách dùng sau khi duyệt: Firebase console → Firestore Database → Rules →
+// paste toàn bộ file này → Publish. Luôn chạy test emulator cách ly chéo
+// (npm run test:rules) trước khi publish.
 //
 // Nguyên tắc:
 //  - Mặc định CẤM TẤT CẢ (match /{document=**} cuối file).
-//  - Client chỉ được: đọc + tạo Patients/{id}, đọc + tạo Sessions.
-//    KHÔNG update, KHÔNG delete từ client (chống ghi đè / xóa trộm).
-//  - Mọi quyền đều yêu cầu đăng nhập (kể cả anonymous — app tự
-//    signInAnonymously trong js/firebase_config.js).
-//  - Validate hình dạng payload để chống spam rác vào collection.
-//
-//  Bề mặt ghi/đọc thực tế của app (đừng nới lỏng nếu chưa đổi code):
-//   - set  Patients/{phone_name_yob} {phone, patientName, yob,
-//          examTimestamp, status, protocol}          (exam_session_manager.js)
-//   - get  Patients/{id}                             (đăng nhập phiên khám)
-//   - add  Patients/{id}/Sessions {id, gameName, test_id,
-//          durationSeconds, metrics, opticalSettings,
-//          timestamp, updatedAt, device_userAgent}
-//   - get  Patients/{id}/Sessions                    (level sync, banner,
-//                                                     dashboard — cache 60s)
+//  - Mọi hồ sơ bệnh nhân phải có clinicId khớp custom claim `clinicId` trong
+//    ID token. Hồ sơ legacy thiếu clinicId bị TỪ CHỐI 100% (kể cả tài khoản
+//    Mắt Cầu Vồng) — tuyệt đối không fallback gán mặc định.
+//  - Patients/Sessions: tạo + đọc theo đúng phòng khám; cấm update clinicId,
+//    cấm delete từ client (bất biến bệnh án y tế).
+//  - RemoteRooms/RemoteKiosks giữ nguyên anonymous auth (không PHI).
+//  - HomePlans: bệnh nhi anonymous đọc access + ghi log append-only như cũ;
+//    phía phòng khám chỉ quản trị đơn có clinicId khớp claim.
+//  - ClinicRequests: chỉ tạo yêu cầu xoá clinic_erasure cho đúng phòng khám.
+//  - BugReports: chỉ create, whitelist trường Zero-PHI, cấm đọc/sửa/xoá.
 // ============================================================================
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---- Hồ sơ bệnh nhân ----
+    // ---- Helper chung (ADR-MT-09) ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasClinicClaim() {
+      return isSignedIn()
+        && ('clinicId' in request.auth.token)
+        && request.auth.token.clinicId is string
+        && request.auth.token.clinicId.matches('^[a-z0-9][a-z0-9_-]{3,31}$');
+    }
+
+    function authClinicId() {
+      return request.auth.token.clinicId;
+    }
+
+    function isSameClinic(data) {
+      return hasClinicClaim()
+        && ('clinicId' in data)
+        && data.clinicId is string
+        && data.clinicId == authClinicId();
+    }
+
+    function hasValidConsents(data) {
+      return ('consents' in data)
+        && data.consents is map
+        && data.consents.cloudEmr == true
+        && data.consents.researchDeid is bool;
+    }
+
+    // ---- Hồ sơ bệnh nhân (multi-tenant) ----
     match /Patients/{patientId} {
-      // Đọc: đã đăng nhập (anonymous OK).
-      allow read: if request.auth != null;
+      function validPatient(data) {
+        return data.keys().hasAll([
+            'clinicId', 'phone', 'patientName', 'yob',
+            'examTimestamp', 'status', 'protocol', 'consents'
+          ])
+          && data.clinicId is string
+          && data.phone is string
+          && data.phone.size() > 0
+          && data.phone.size() <= 20
+          && data.patientName is string
+          && data.patientName.size() > 0
+          && data.patientName.size() <= 100
+          && data.yob is string
+          && data.yob.size() <= 10
+          && (data.examTimestamp is number || data.examTimestamp is timestamp)
+          && data.status is string
+          && data.status.size() <= 60
+          && data.protocol is string
+          && data.protocol.size() <= 120
+          && data.consents is map
+          && hasValidConsents(data);
+      }
 
-      // Tạo / ghi đè: đã đăng nhập + đúng 3 trường định danh + giới hạn dài
-      // để chống bơm rác (patientId đã có dạng phone_name_yob ở client).
-      allow create, update: if request.auth != null
-        && request.resource.data.keys().hasAll(['phone', 'patientName', 'yob'])
-        && request.resource.data.phone is string
-        && request.resource.data.patientName is string
-        && request.resource.data.yob is string
-        && request.resource.data.phone.size() > 0
-        && request.resource.data.phone.size() <= 20
-        && request.resource.data.patientName.size() > 0
-        && request.resource.data.patientName.size() <= 100
-        && request.resource.data.yob.size() <= 10;
+      // Đọc: chỉ đúng phòng khám + hồ sơ có clinicId khớp claim.
+      // Thiếu clinicId / null / "" bị từ chối 100% (không fallback).
+      allow read: if isSameClinic(resource.data);
 
-      // Xóa hồ sơ: KHÔNG cho từ client. Muốn xóa thì xóa tay trong console.
+      // Tạo: đúng claim + docId bắt đầu `{clinicId}__` + consents hợp lệ.
+      allow create: if hasClinicClaim()
+        && patientId.matches('^' + authClinicId() + '__.+')
+        && request.resource.data.clinicId == authClinicId()
+        && validPatient(request.resource.data);
+
+      // Cập nhật: cùng phòng khám, KHÔNG đổi clinicId, vẫn hợp lệ schema.
+      allow update: if isSameClinic(resource.data)
+        && request.resource.data.clinicId == resource.data.clinicId
+        && request.resource.data.clinicId == authClinicId()
+        && patientId.matches('^' + authClinicId() + '__.+')
+        && validPatient(request.resource.data);
+
+      // Xóa hồ sơ: KHÔNG cho từ client (yêu cầu qua ClinicRequests + Admin).
       allow delete: if false;
 
       // ---- Phiên tập / kết quả đo của bệnh nhân ----
       match /Sessions/{sessionId} {
-        // Đọc: đã đăng nhập.
-        allow read: if request.auth != null;
+        function parentClinicOk() {
+          return exists(/databases/$(database)/documents/Patients/$(patientId))
+            && ('clinicId' in get(/databases/$(database)/documents/Patients/$(patientId)).data)
+            && get(/databases/$(database)/documents/Patients/$(patientId)).data.clinicId is string
+            && get(/databases/$(database)/documents/Patients/$(patientId)).data.clinicId == authClinicId();
+        }
 
-        // Tạo: đã đăng nhập + có tên module + timestamp + chống doc quá khổ.
-        // (timestamp là serverTimestamp nên phía rules thấy kiểu timestamp.)
-        allow create: if request.auth != null
-          && request.resource.data.keys().hasAll(['gameName', 'timestamp'])
-          && request.resource.data.gameName is string
-          && request.resource.data.gameName.size() > 0
-          && request.resource.data.gameName.size() <= 200
-          && request.resource.data.timestamp is timestamp;
+        function validSession(data) {
+          return data.keys().hasAll([
+              'clinicId', 'gameName', 'test_id', 'durationSeconds',
+              'metrics', 'timestamp', 'updatedAt'
+            ])
+            && data.clinicId is string
+            && data.gameName is string
+            && data.gameName.size() > 0
+            && data.gameName.size() <= 200
+            && (data.test_id == null
+              || (data.test_id is string && data.test_id.size() <= 100))
+            && data.durationSeconds is number
+            && data.durationSeconds >= 0
+            && data.durationSeconds <= 14400
+            && data.metrics is map
+            && data.timestamp is timestamp
+            && data.updatedAt is timestamp;
+        }
+
+        // Đọc: cùng phòng khám + parent doc thuộc đúng phòng khám.
+        allow read: if isSameClinic(resource.data) && parentClinicOk();
+
+        // Tạo: đúng claim + clinicId khớp parent + schema tối thiểu.
+        allow create: if hasClinicClaim()
+          && request.resource.data.clinicId == authClinicId()
+          && parentClinicOk()
+          && validSession(request.resource.data);
 
         // Sửa / xóa lịch sử: KHÔNG cho từ client (bất biến y tế).
         allow update, delete: if false;
@@ -303,7 +377,9 @@ service cloud.firestore {
       }
 
       function validRoot(data) {
-        return data.clinicUid == request.auth.uid
+        return hasClinicClaim()
+          && isSameClinic(data)
+          && data.clinicUid == request.auth.uid
           && data.clinicProof is string
           && data.clinicProof.size() == 32
           && data.clinicProof.matches('^[0-9a-f]{32}$')
@@ -379,14 +455,17 @@ service cloud.firestore {
 
       allow list: if false;
 
-      allow get: if request.auth != null
-        && resource.data.clinicUid == request.auth.uid;
+      // Phòng khám chỉ đọc root khi claim clinicId khớp clinicId của đơn.
+      allow get: if hasClinicClaim() && isSameClinic(resource.data);
 
-      allow create: if request.auth != null
+      allow create: if hasClinicClaim()
+        && request.resource.data.clinicId == authClinicId()
         && validRoot(request.resource.data)
         && request.resource.data.expiresAt > request.time;
 
-      allow update: if request.auth != null
+      allow update: if hasClinicClaim()
+        && isSameClinic(resource.data)
+        && request.resource.data.clinicId == resource.data.clinicId
         && (
           resource.data.clinicUid == request.auth.uid
           || (
@@ -401,12 +480,16 @@ service cloud.firestore {
 
       match /access/{accessId} {
         function clinicOwnsRoot() {
-          return request.auth != null
-            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid;
+          return hasClinicClaim()
+            && exists(/databases/$(database)/documents/HomePlans/$(planId))
+            && ('clinicId' in get(/databases/$(database)/documents/HomePlans/$(planId)).data)
+            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicId is string
+            && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicId == authClinicId();
         }
 
         function patientCanReadAccess() {
           return request.auth != null
+            && !hasClinicClaim()
             && resource.data.status == 'active'
             && request.time < resource.data.expiresAt
             && get(/databases/$(database)/documents/HomePlans/$(planId)).data.revoked == false
@@ -418,25 +501,31 @@ service cloud.firestore {
 
         allow get: if clinicOwnsRoot() || patientCanReadAccess();
 
-        allow create: if request.auth != null
+        allow create: if clinicOwnsRoot()
           && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid
+          && request.resource.data.clinicId == authClinicId()
           && validAccessBody(request.resource.data)
           && request.resource.data.expiresAt > request.time;
 
-        allow update: if request.auth != null
+        allow update: if clinicOwnsRoot()
           && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid
+          && request.resource.data.clinicId == authClinicId()
           && validAccessBody(request.resource.data);
 
         allow delete: if false;
 
         match /logs/{logId} {
           function clinicOwnsRoot() {
-            return request.auth != null
-              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicUid == request.auth.uid;
+            return hasClinicClaim()
+              && exists(/databases/$(database)/documents/HomePlans/$(planId))
+              && ('clinicId' in get(/databases/$(database)/documents/HomePlans/$(planId)).data)
+              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicId is string
+              && get(/databases/$(database)/documents/HomePlans/$(planId)).data.clinicId == authClinicId();
           }
 
           function activeScope() {
             return request.auth != null
+              && !hasClinicClaim()
               && get(/databases/$(database)/documents/HomePlans/$(planId)).data.revoked == false
               && get(/databases/$(database)/documents/HomePlans/$(planId)).data.activeAccessId == accessId
               && request.time < get(/databases/$(database)/documents/HomePlans/$(planId)).data.expiresAt
@@ -453,6 +542,85 @@ service cloud.firestore {
           allow update, delete: if false;
         }
       }
+    }
+
+    // ---- ClinicRequests: yêu cầu xoá dữ liệu cloud append-only ----
+    // Client chỉ tạo yêu cầu clinic_erasure cho đúng clinicId đang đăng nhập.
+    // Đọc chỉ thấy yêu cầu của phòng khám mình; không sửa/xoá từ client.
+    match /ClinicRequests/{reqId} {
+      allow read: if isSameClinic(resource.data);
+
+      allow create: if hasClinicClaim()
+        && request.resource.data.keys().hasAll(['clinicId', 'type', 'status', 'requestedAt'])
+        && request.resource.data.keys().hasOnly([
+          'clinicId', 'type', 'status', 'requestedAt', 'schemaVersion'
+        ])
+        && request.resource.data.clinicId is string
+        && request.resource.data.clinicId == authClinicId()
+        && request.resource.data.type == 'clinic_erasure'
+        && request.resource.data.status == 'requested'
+        && request.resource.data.requestedAt is timestamp
+        && (!('schemaVersion' in request.resource.data)
+          || request.resource.data.schemaVersion is string);
+
+      allow update, delete: if false;
+    }
+
+    // ---- BugReports: form báo lỗi Zero-PHI (chỉ create) ----
+    // Whitelist cứng trường + cấm khóa PHI + giới hạn độ dài. Không cho
+    // client đọc/sửa/xoá báo cáo. Khách anonymous auth được phép create.
+    match /BugReports/{reportId} {
+      function phiKeys() {
+        return [
+          'patientId', 'patientName', 'patientYob', 'patientPhone', 'phone', 'yob',
+          'dob', 'birthYear', 'address', 'email', 'cccd', 'cmnd', 'bhyt', 'mrn',
+          'clinicName', 'doctorName', 'hoten', 'sdt', 'dienthoai', 'ngaysinh',
+          'diachi', 'localStorage', 'emr_patient_sessions', 'vision_emr_history_v1',
+          'consents'
+        ];
+      }
+
+      function validReport(data) {
+        return data.keys().hasAll([
+            'category', 'summary', 'description', 'appVersion', 'currentTestId',
+            'workspace', 'online', 'calibrated', 'viewport', 'clinicCode',
+            'lastErrorCode', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'category', 'summary', 'description', 'appVersion', 'currentTestId',
+            'workspace', 'online', 'calibrated', 'viewport', 'clinicCode',
+            'lastErrorCode', 'createdAt'
+          ])
+          && !data.keys().hasAny(phiKeys())
+          && data.category in ['ui', 'measurement', 'sync', 'remote', 'home', 'other']
+          && data.summary is string
+          && data.summary.size() > 0
+          && data.summary.size() <= 160
+          && data.description is string
+          && data.description.size() <= 2000
+          && data.appVersion is string
+          && data.appVersion.size() > 0
+          && data.appVersion.size() <= 32
+          && data.currentTestId is string
+          && data.currentTestId.size() > 0
+          && data.currentTestId.size() <= 64
+          && data.workspace is string
+          && data.workspace.size() > 0
+          && data.workspace.size() <= 32
+          && data.online is bool
+          && data.calibrated is bool
+          && data.viewport is string
+          && data.viewport.matches('^[0-9]{3,5}x[0-9]{3,5}$')
+          && data.clinicCode is string
+          && (data.clinicCode == 'guest'
+            || data.clinicCode.matches('^[a-z0-9][a-z0-9_-]{3,31}$'))
+          && (data.lastErrorCode == null
+            || (data.lastErrorCode is string && data.lastErrorCode.size() <= 64))
+          && data.createdAt is timestamp;
+      }
+
+      allow create: if isSignedIn() && validReport(request.resource.data);
+      allow read, update, delete: if false;
     }
 
     // ---- Tất cả collection khác: cấm tuyệt đối ----
