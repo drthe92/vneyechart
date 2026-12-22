@@ -7,6 +7,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <meta name="theme-color" content="#1a1a2e">
+  <meta name="app-version" content="2.1.1">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/credit_card_calibration.css">
   <link rel="stylesheet" href="css/exam_session.css">
@@ -380,6 +381,11 @@
 
        <!-- Gợi ý phím tắt ở chân sidebar — chỉ thấy khi menu đang mở -->
        <p class="sidebar-key-hint">Nhấn phím <kbd>~</kbd> để mở / đóng nhanh Menu</p>
+       <!-- MT Đợt 4: thông báo giấy phép AGPL-3.0 (§13) + mã nguồn -->
+       <p class="sidebar-license-note" data-test="agpl-license-note" style="margin:6px 10px 10px;font-size:10px;line-height:1.4;color:#94a3b8;">
+         Giấy phép GNU AGPL-3.0 (§13) ·
+         <a href="https://github.com/drthe92/vneyechart" target="_blank" rel="noopener noreferrer" data-test="agpl-license-link" style="color:#4da6ff;">Mã nguồn tương ứng</a>
+       </p>
     </aside>
 
     <!-- Persistent menu toggle button (top-left corner) -->
@@ -457,6 +463,9 @@
   <!-- B8 phần 10: Luồng phiên khám — mở/khôi phục/đóng + persist/restore EMR (tách từ exam_session_manager.js) -->
   <script src="js/exam_session_flow.js"></script>
   <script src="js/tenant_auth_ui.js"></script>
+  <!-- MT Đợt 4: Form báo lỗi Zero-PHI (whitelist payload + chặn PHI tại client) -->
+  <script src="js/bug_report_sanitizer.js"></script>
+  <script src="js/bug_report_ui.js"></script>
   <script src="js/exam_session_manager.js"></script>
   <!-- QR offline cho Remote (vendored, MIT) -->
   <script src="js/vendor/qrcode-generator.js"></script>
