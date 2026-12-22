@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-61502fd8';
+self.APP_CACHE = 'vision-emr-app-5b4840fc';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',

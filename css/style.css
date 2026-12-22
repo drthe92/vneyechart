@@ -186,7 +186,7 @@ button {
   left: 0;
   z-index: var(--z-sidebar);       /* Đợt 1: thang token 60 */
   overflow-x: hidden;
-  transition: width 0.25s ease, min-width 0.25s ease, opacity 0.2s ease, transform 0.25s ease;
+  transition: opacity 0.2s ease, transform 0.25s ease;
 }
 
 #sidebar::-webkit-scrollbar {
@@ -509,7 +509,7 @@ button {
   opacity: 0;
   pointer-events: none;
   transform: translateX(-100%);
-  transition: width 0.25s ease, opacity 0.2s ease, min-width 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.2s ease, transform 0.25s ease;
 }
 
 /* ============================================================
