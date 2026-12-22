@@ -1619,8 +1619,56 @@ window.migrateTherapyLevelsToPatient = function(patientId) {
 // [CẢI THIỆN MULTI-TAB][CẢI THIỆN SPLASH] Dedupe cả truy vấn ĐANG CHẠY
 // (10 module sync đồng thời chỉ tốn 1 lượt đọc).
 // ============================================================
-let _fbSessionsCache = { pid: null, ts: 0, snapshot: null };
+let _fbSessionsCache = { pid: null, ts: 0, snapshot: null, clinicId: null };
 let _fbSessionsInflight = null;
+let _fbSessionsInflightKey = null;
+
+/**
+ * [MULTI-TENANT Đợt 3] Cổng đọc Sessions Firestore:
+ * chỉ đọc khi đã đăng nhập phòng khám có claim clinicId hợp lệ VÀ cloudEmr === true.
+ * Khách / chưa cấp claim / tắt cloudEmr → 0 truy vấn Firestore.
+ */
+function _getSessionsTenantGate() {
+    try {
+        const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+        const hasTenant = !!(ta && (
+            typeof ta.getActiveClinicId === 'function' ||
+            typeof ta.isClinicMode === 'function'
+        ));
+        if (!hasTenant) return { hasTenant: false, allowed: true, clinicId: null, scopeKey: 'legacy' };
+        const isClinic = (typeof ta.isClinicMode === 'function')
+            ? !!ta.isClinicMode()
+            : !!(typeof ta.getActiveClinicId === 'function' && ta.getActiveClinicId());
+        const cid = (typeof ta.getActiveClinicId === 'function') ? ta.getActiveClinicId() : null;
+        if (!isClinic || typeof cid !== 'string' || !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(cid)) {
+            return { hasTenant: true, allowed: false, clinicId: null, scopeKey: 'guest' };
+        }
+        let cloudEmr = false;
+        const exam = window.__currentExam;
+        if (exam && exam.consents && typeof exam.consents === 'object' &&
+            (!exam.clinicId || exam.clinicId === cid)) {
+            cloudEmr = exam.consents.cloudEmr === true;
+        } else {
+            const cm = window.ConsentManager;
+            if (cm && typeof cm.getClinicDefaults === 'function') {
+                const d = cm.getClinicDefaults(cid);
+                cloudEmr = !!(d && d.cloudEmr === true);
+            }
+        }
+        return { hasTenant: true, allowed: cloudEmr, clinicId: cid, scopeKey: cid };
+    } catch (e) {
+        return { hasTenant: true, allowed: false, clinicId: null, scopeKey: 'guest' };
+    }
+}
+
+function _emptySessionsSnapshot() {
+    return {
+        empty: true,
+        size: 0,
+        docs: [],
+        forEach: function noopForEach() {},
+    };
+}
 
 /** Online thật (WAN): ưu tiên NetworkMonitor vì navigator.onLine vẫn = true khi mất WAN. */
 function _isWanOnline() {
@@ -1643,12 +1691,16 @@ function _withTimeout(promise, ms, label) {
 }
 
 async function _getPatientSessionsCached(pid) {
+    const gate = _getSessionsTenantGate();
+    if (!pid || !window.db || !gate.allowed) return _emptySessionsSnapshot();
+    const scopeKey = gate.scopeKey;
+    const inflightKey = scopeKey + '::' + pid;
     const now = Date.now();
-    if (_fbSessionsCache.pid === pid && _fbSessionsCache.snapshot &&
-        now - _fbSessionsCache.ts < 60000) {
+    if (_fbSessionsCache.pid === pid && _fbSessionsCache.clinicId === scopeKey &&
+        _fbSessionsCache.snapshot && now - _fbSessionsCache.ts < 60000) {
         return _fbSessionsCache.snapshot;
     }
-    if (!_fbSessionsInflight) {
+    if (!_fbSessionsInflight || _fbSessionsInflightKey !== inflightKey) {
         // Offline: đọc cache Firestore cục bộ ngay (timeout 3s) thay vì chờ
         // mạng — tránh treo syncAllTherapyLevels/__levelSyncPending.
         // Online: giữ nguyên hành vi đọc server như cũ.
@@ -1657,22 +1709,32 @@ async function _getPatientSessionsCached(pid) {
         const read = offline
             ? _withTimeout(query.get({ source: 'cache' }), 3000, 'level-sync-cache-timeout')
             : query.get();
-        _fbSessionsInflight = read
+        const req = read
             .then(snap => {
+                // Đổi phòng khám giữa lúc truy vấn → không trả dữ liệu clinic cũ.
+                const currentGate = _getSessionsTenantGate();
+                if (currentGate.scopeKey !== scopeKey) return _emptySessionsSnapshot();
                 // Chỉ cache kết quả đọc server; snapshot cache offline có thể
                 // thiếu bản ghi mới nên không giữ lại 60s.
                 if (!offline) {
-                    _fbSessionsCache = { pid: pid, ts: Date.now(), snapshot: snap };
+                    _fbSessionsCache = { pid: pid, ts: Date.now(), snapshot: snap, clinicId: scopeKey };
                 }
                 return snap;
             })
             .catch(err => {
-                _fbSessionsCache = { pid: null, ts: 0, snapshot: null };
+                if (_fbSessionsCache.clinicId === scopeKey) {
+                    _fbSessionsCache = { pid: null, ts: 0, snapshot: null, clinicId: null };
+                }
                 throw err;
             })
             .finally(() => {
-                _fbSessionsInflight = null;
+                if (_fbSessionsInflight === req) {
+                    _fbSessionsInflight = null;
+                    _fbSessionsInflightKey = null;
+                }
             });
+        _fbSessionsInflight = req;
+        _fbSessionsInflightKey = inflightKey;
     }
     return _fbSessionsInflight;
 }
@@ -1686,13 +1748,25 @@ window.getPatientSessionsCached = _getPatientSessionsCached;
 // (dashboard refresh, level sync) thay vì snapshot cũ trong 60s.
 window.invalidatePatientSessionsCache = function(pid) {
     if (!pid || _fbSessionsCache.pid === pid) {
-        _fbSessionsCache = { pid: null, ts: 0, snapshot: null };
+        _fbSessionsCache = { pid: null, ts: 0, snapshot: null, clinicId: null };
     }
     if (_fbSessionsInflight) {
         _fbSessionsInflight.catch(() => {});
         _fbSessionsInflight = null;
+        _fbSessionsInflightKey = null;
     }
 };
+
+// Đổi phòng khám / đăng xuất → hủy cache Sessions dùng chung (ADR-MT-05).
+try {
+    const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+    if (ta && typeof ta.subscribe === 'function' && !window.__tenantSessionsCacheSubscribed) {
+        window.__tenantSessionsCacheSubscribed = true;
+        ta.subscribe(function onTenantChange() {
+            try { window.invalidatePatientSessionsCache(null); } catch (e) { /* ignore */ }
+        });
+    }
+} catch (e) { /* ignore */ }
 
 // Ánh xạ module → id của level-wrap trong Lobby (dùng cho cập nhật UI)
 const THERAPY_LEVEL_WRAP_MAP = {

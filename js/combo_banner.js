@@ -30,17 +30,81 @@
     }
 
     // Cache JSON.parse của 'emr_patient_sessions': chỉ parse lại khi raw string
-    // trong localStorage thay đổi — tránh parse toàn bộ DB mỗi lần gọi banner.
-    let _emrSessionsCache = { raw: null, data: null };
+    // hoặc phạm vi phòng khám/khách thay đổi — tránh parse toàn bộ DB mỗi lần gọi banner.
+    let _emrSessionsCache = { scope: null, raw: null, data: null };
+    let _comboTenantUnsub = null;
+
+    function _isValidClinicId(value) {
+        return typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{3,31}$/.test(value);
+    }
+
+    function _getTenantScope() {
+        try {
+            const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+            const hasTenant = !!(ta && (
+                typeof ta.getActiveClinicId === 'function' ||
+                typeof ta.isClinicMode === 'function'
+            ));
+            if (!hasTenant) return { hasTenant: false, isClinic: false, clinicId: null, isGuest: false };
+            const isClinic = (typeof ta.isClinicMode === 'function')
+                ? !!ta.isClinicMode()
+                : !!(typeof ta.getActiveClinicId === 'function' && ta.getActiveClinicId());
+            const cid = (typeof ta.getActiveClinicId === 'function') ? ta.getActiveClinicId() : null;
+            if (isClinic && _isValidClinicId(cid)) {
+                return { hasTenant: true, isClinic: true, clinicId: cid, isGuest: false };
+            }
+            return { hasTenant: true, isClinic: false, clinicId: null, isGuest: true };
+        } catch (e) {
+            return { hasTenant: true, isClinic: false, clinicId: null, isGuest: true };
+        }
+    }
+
+    function _cloudEmrAllowed(scope) {
+        if (!scope || !scope.hasTenant) return true; // legacy standalone
+        if (!scope.isClinic || !scope.clinicId) return false;
+        try {
+            const exam = window.__currentExam;
+            if (exam && exam.consents && typeof exam.consents === 'object' &&
+                (!exam.clinicId || exam.clinicId === scope.clinicId)) {
+                return exam.consents.cloudEmr === true;
+            }
+            const cm = window.ConsentManager;
+            if (cm && typeof cm.getClinicDefaults === 'function') {
+                const d = cm.getClinicDefaults(scope.clinicId);
+                return !!(d && d.cloudEmr === true);
+            }
+        } catch (e) { /* ignore */ }
+        return false;
+    }
+
+    function _readScopedItem(key) {
+        const scope = _getTenantScope();
+        try {
+            if (scope.hasTenant) {
+                const ts = window.TenantStorage;
+                if (scope.isClinic) {
+                    return (ts && typeof ts.getItem === 'function') ? ts.getItem(key) : null;
+                }
+                return (ts && typeof ts.getGuestTrial === 'function') ? ts.getGuestTrial(key) : null;
+            }
+            return localStorage.getItem(key);
+        } catch (e) { return null; }
+    }
+
+    function _readCurrentPatientId() {
+        return _readScopedItem('currentPatientId');
+    }
 
     function getEmrPatientSessions() {
+        const scope = _getTenantScope();
+        const scopeKey = scope.hasTenant ? (scope.clinicId || 'guest') : 'legacy';
         let raw = null;
         try {
-            raw = localStorage.getItem('emr_patient_sessions');
+            raw = _readScopedItem('emr_patient_sessions');
         } catch (e) {
             return [];
         }
-        if (_emrSessionsCache.raw === raw && _emrSessionsCache.data) {
+        if (_emrSessionsCache.scope === scopeKey && _emrSessionsCache.raw === raw && _emrSessionsCache.data) {
             return _emrSessionsCache.data;
         }
         let data = [];
@@ -49,8 +113,17 @@
         } catch (e) {
             data = [];
         }
-        _emrSessionsCache = { raw, data };
+        _emrSessionsCache = { scope: scopeKey, raw, data };
         return data;
+    }
+
+    function _resetComboBannerState() {
+        _emrSessionsCache = { scope: null, raw: null, data: null };
+        _comboFbSyncCache = { pid: null, ts: 0, clinicId: null };
+        try {
+            const banner = document.getElementById('amblyopia-combo-banner');
+            if (banner) banner.style.display = 'none';
+        } catch (e) { /* ignore */ }
     }
 
     /**
@@ -93,13 +166,13 @@
         if (!textEl || !subEl || !btn) return;
 
         // Guard Clause: chưa đăng nhập bệnh nhân hoặc chưa mở phiên khám → ẩn banner
-        const patientId = localStorage.getItem('currentPatientId');
+        const patientId = _readCurrentPatientId();
         if (!patientId || !window.__currentExam) {
             banner.style.display = 'none';
             return;
         }
 
-        // Bước 1: Tính trạng thái banner từ dữ liệu local (emr_patient_sessions)
+        // Bước 1: Tính trạng thái banner từ dữ liệu local (namespace theo clinicId)
         const localPool = _buildComboPool(patientId, getEmrPatientSessions());
         const localState = _computeComboBannerState([localPool]);
 
@@ -108,8 +181,10 @@
         // còn lịch sử (F5 đọc được "ngày X/10" trong khi toggle không). Phải
         // chờ `_syncComboBannerFromFirebase` (async) trả về rồi mới render.
         if (localState.lastTestTime === null || localState.comboTestTypesFound.size < 4) {
-            // Nếu không có Firebase (offline / lỗi) thì vẫn hiện trạng thái local
-            if (!window.db) {
+            // Chỉ fallback Firestore khi đã đăng nhập phòng khám & cloudEmr === true.
+            // Khách / tắt cloudEmr / offline → hiện trạng thái local ngay.
+            const scope = _getTenantScope();
+            if (!window.db || !_cloudEmrAllowed(scope)) {
                 renderComboBannerState(localState);
                 return;
             }
@@ -226,7 +301,7 @@
         if (!banner || !textEl || !subEl || !btn) return;
 
         // Guard Clause: chưa đăng nhập bệnh nhân hoặc chưa mở phiên khám → ẩn banner
-        const patientId = localStorage.getItem('currentPatientId');
+        const patientId = _readCurrentPatientId();
         if (!patientId || !window.__currentExam) {
             banner.style.display = 'none';
             return;
@@ -293,20 +368,23 @@
      */
     async function _syncComboBannerFromFirebase(pid, fallbackLocalState = null) {
         try {
-            if (!pid || !window.db) {
-                // Không có Firebase → giữ trạng thái local (nếu có fallback)
+            const scope = _getTenantScope();
+            if (!pid || !window.db || !_cloudEmrAllowed(scope)) {
+                // Không có Firebase / khách / tắt cloudEmr → giữ trạng thái local
                 if (fallbackLocalState) renderComboBannerState(fallbackLocalState);
                 return;
             }
             const now = Date.now();
-            if (_comboFbSyncCache.pid === pid && now - _comboFbSyncCache.ts < 60000) {
+            const scopeClinic = scope.hasTenant ? (scope.clinicId || 'guest') : 'legacy';
+            if (_comboFbSyncCache.pid === pid && _comboFbSyncCache.clinicId === scopeClinic &&
+                now - _comboFbSyncCache.ts < 60000) {
                 // Trong 60s gần nhất: nếu đã cache và cache đó CÓ kết quả (đã từng
                 // render Firebase) thì không làm gì. Nếu cache chỉ là lần đầu (local
                 // mời) mà chưa từng render từ Firebase → render lại cùng fallback.
                 // Đơn giản: tôn trọng cache — bỏ qua (tránh query lặp).
                 return;
             }
-            _comboFbSyncCache = { pid: pid, ts: now };
+            _comboFbSyncCache = { pid: pid, ts: now, clinicId: scopeClinic };
 
             // [TẢI 1 LẦN] Dùng cache truy vấn Sessions dùng chung (60s) —
             // không query riêng nữa → level sync + banner + dashboard chỉ tốn
@@ -382,6 +460,21 @@
         /** Cập nhật banner (dùng chung cho mọi điểm gọi trong app). */
         update() {
             updateComboBanner();
+        },
+
+        /** Hủy cache RAM khi đăng xuất / đổi phòng khám (ADR-MT-05). */
+        reset() {
+            _resetComboBannerState();
         }
     };
+
+    // Đổi phòng khám / đăng xuất → hủy cache banner, không dùng dữ liệu clinic A.
+    try {
+        const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+        if (ta && typeof ta.subscribe === 'function') {
+            _comboTenantUnsub = ta.subscribe(function onTenantChange() {
+                _resetComboBannerState();
+            });
+        }
+    } catch (e) { /* ignore */ }
 })();

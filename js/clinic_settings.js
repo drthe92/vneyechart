@@ -225,6 +225,323 @@
         return section;
     }
 
+    const AGPL_SOURCE_URL = 'https://github.com/drthe92/vneyechart';
+
+    function _activeClinicId() {
+        try {
+            const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+            if (!ta || typeof ta.getActiveClinicId !== 'function') return null;
+            const cid = ta.getActiveClinicId();
+            return (typeof cid === 'string' && /^[a-z0-9][a-z0-9_-]{3,31}$/.test(cid)) ? cid : null;
+        } catch (e) { return null; }
+    }
+
+    /**
+     * [MULTI-TENANT Đợt 3] Khu vực Xuất/Xoá dữ liệu theo phòng khám,
+     * chính sách 2 đồng ý tách riêng và thông báo AGPL-3.0 (§13).
+     */
+    function createPortabilitySection() {
+        const section = document.createElement('div');
+        section.id = 'clinic-portability-section';
+        section.dataset.test = 'clinic-data-portability-section';
+        section.style.cssText = 'margin-top:20px;padding-top:15px;border-top:1px solid var(--gray-200);';
+
+        const title = document.createElement('h4');
+        title.style.cssText = 'margin:0 0 6px 0;font-size:14px;color:var(--gray-800);font-weight:700;';
+        title.textContent = 'Dữ liệu phòng khám & Quyền riêng tư';
+        section.appendChild(title);
+
+        const status = document.createElement('p');
+        status.dataset.test = 'clinic-portability-status';
+        status.style.cssText = 'font-size:12px;color:var(--gray-600);margin:0 0 10px 0;line-height:1.45;';
+        section.appendChild(status);
+
+        // ---- Chính sách 2 đồng ý tách riêng ----
+        const consentBox = document.createElement('div');
+        consentBox.dataset.test = 'clinic-consent-policy';
+        consentBox.style.cssText = 'padding:10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;margin-bottom:12px;';
+        consentBox.innerHTML = '<div style="font-weight:700;font-size:13px;margin-bottom:4px;">Hai đồng ý tách riêng (mặc định TẮT)</div>'
+            + '<p style="font-size:12px;color:#475569;margin:0 0 8px 0;line-height:1.45;">'
+            + 'Đồng ý 1 — Lưu hồ sơ bệnh nhân trực tuyến (Cloud EMR Sync): khi TẮT, hồ sơ chỉ lưu cục bộ trên máy này. '
+            + 'Đồng ý 2 — Chia sẻ dữ liệu ẩn danh cho nghiên cứu khoa học: hoàn toàn độc lập, có thể rút lại bất cứ lúc nào; '
+            + 'giai đoạn này ứng dụng chỉ lưu cờ đồng ý, không tự gửi dữ liệu nghiên cứu đi đâu.</p>';
+        const cloudLabel = document.createElement('label');
+        cloudLabel.style.cssText = 'display:flex;align-items:flex-start;gap:8px;font-size:12px;margin-bottom:6px;cursor:pointer;';
+        const cloudCb = document.createElement('input');
+        cloudCb.type = 'checkbox';
+        cloudCb.id = 'clinic-default-consent-cloud';
+        cloudCb.dataset.test = 'clinic-default-consent-cloud';
+        cloudCb.style.cssText = 'margin-top:2px;';
+        cloudLabel.appendChild(cloudCb);
+        const cloudSpan = document.createElement('span');
+        cloudSpan.textContent = 'Mặc định phòng khám: lưu hồ sơ trực tuyến (cloudEmr) — vẫn mặc định TẮT lần đầu';
+        cloudLabel.appendChild(cloudSpan);
+        consentBox.appendChild(cloudLabel);
+        const researchLabel = document.createElement('label');
+        researchLabel.style.cssText = 'display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer;';
+        const researchCb = document.createElement('input');
+        researchCb.type = 'checkbox';
+        researchCb.id = 'clinic-default-consent-research';
+        researchCb.dataset.test = 'clinic-default-consent-research';
+        researchCb.style.cssText = 'margin-top:2px;';
+        researchLabel.appendChild(researchCb);
+        const researchSpan = document.createElement('span');
+        researchSpan.textContent = 'Mặc định phòng khám: chia sẻ dữ liệu ẩn danh cho nghiên cứu (researchDeid) — độc lập, mặc định TẮT';
+        researchLabel.appendChild(researchSpan);
+        consentBox.appendChild(researchLabel);
+        section.appendChild(consentBox);
+
+        const applyConsentDefaults = function applyConsentDefaults() {
+            const cid = _activeClinicId();
+            const cm = (typeof window !== 'undefined') ? window.ConsentManager : null;
+            const enabled = !!(cid && cm && typeof cm.getClinicDefaults === 'function');
+            cloudCb.disabled = !enabled;
+            researchCb.disabled = !enabled;
+            if (enabled) {
+                const d = cm.getClinicDefaults(cid) || {};
+                cloudCb.checked = d.cloudEmr === true;
+                researchCb.checked = d.researchDeid === true;
+            } else {
+                cloudCb.checked = false;
+                researchCb.checked = false;
+            }
+        };
+        const onToggleDefault = function onToggleDefault(key, cb) {
+            const cid = _activeClinicId();
+            const cm = (typeof window !== 'undefined') ? window.ConsentManager : null;
+            if (!cid || !cm || typeof cm.setClinicDefaults !== 'function') {
+                cb.checked = false;
+                showToast('Cần đăng nhập phòng khám để đổi mặc định đồng ý.', 'warning');
+                return;
+            }
+            const patch = {};
+            patch[key] = !!cb.checked;
+            const res = cm.setClinicDefaults(cid, patch);
+            if (res && res.ok) {
+                showToast('Đã cập nhật mặc định đồng ý của phòng khám', 'success');
+            } else {
+                showToast('Không lưu được mặc định đồng ý.', 'error');
+            }
+            applyConsentDefaults();
+        };
+        cloudCb.addEventListener('change', function () { onToggleDefault('cloudEmr', cloudCb); });
+        researchCb.addEventListener('change', function () { onToggleDefault('researchDeid', researchCb); });
+
+        // ---- Xuất dữ liệu theo phòng khám ----
+        const exportTitle = document.createElement('div');
+        exportTitle.style.cssText = 'font-weight:700;font-size:13px;margin-bottom:6px;';
+        exportTitle.textContent = 'Xuất dữ liệu theo phòng khám';
+        section.appendChild(exportTitle);
+
+        const exportRow = document.createElement('div');
+        exportRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;';
+        const exportJsonBtn = document.createElement('button');
+        exportJsonBtn.type = 'button';
+        exportJsonBtn.className = 'vt-btn vt-btn--secondary';
+        exportJsonBtn.dataset.test = 'clinic-export-json-btn';
+        exportJsonBtn.textContent = 'Xuất sao lưu JSON (có PHI)';
+        const exportCsvBtn = document.createElement('button');
+        exportCsvBtn.type = 'button';
+        exportCsvBtn.className = 'vt-btn vt-btn--secondary';
+        exportCsvBtn.dataset.test = 'clinic-export-csv-btn';
+        exportCsvBtn.textContent = 'Xuất CSV/Excel theo phòng khám';
+        exportRow.appendChild(exportJsonBtn);
+        exportRow.appendChild(exportCsvBtn);
+        section.appendChild(exportRow);
+
+        const progress = document.createElement('p');
+        progress.dataset.test = 'clinic-export-progress';
+        progress.style.cssText = 'font-size:12px;color:var(--gray-600);margin:0 0 10px 0;min-height:16px;';
+        progress.textContent = '';
+        section.appendChild(progress);
+
+        // ---- Xoá dữ liệu theo phòng khám ----
+        const eraseTitle = document.createElement('div');
+        eraseTitle.style.cssText = 'font-weight:700;font-size:13px;margin-bottom:4px;';
+        eraseTitle.textContent = 'Xoá dữ liệu theo phòng khám';
+        section.appendChild(eraseTitle);
+
+        const eraseHint = document.createElement('p');
+        eraseHint.style.cssText = 'font-size:12px;color:var(--gray-600);margin:0 0 6px 0;line-height:1.45;';
+        eraseHint.textContent = 'Nhập lại đúng mã phòng khám (clinicId) để xác nhận. Nên xuất sao lưu JSON trước khi xoá; '
+            + 'xoá cục bộ không chạm hiệu chuẩn màn hình và không chạm dữ liệu phòng khám khác.';
+        section.appendChild(eraseHint);
+
+        const confirmInput = document.createElement('input');
+        confirmInput.type = 'text';
+        confirmInput.dataset.test = 'clinic-erase-confirm-input';
+        confirmInput.placeholder = 'Nhập lại clinicId để xác nhận';
+        confirmInput.autocomplete = 'off';
+        confirmInput.style.cssText = 'width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:8px;font-size:13px;';
+        section.appendChild(confirmInput);
+
+        const eraseRow = document.createElement('div');
+        eraseRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;';
+        const eraseLocalBtn = document.createElement('button');
+        eraseLocalBtn.type = 'button';
+        eraseLocalBtn.className = 'vt-btn vt-btn--danger';
+        eraseLocalBtn.dataset.test = 'clinic-erase-local-btn';
+        eraseLocalBtn.textContent = 'Xoá dữ liệu cục bộ trên máy này';
+        const eraseCloudBtn = document.createElement('button');
+        eraseCloudBtn.type = 'button';
+        eraseCloudBtn.className = 'vt-btn vt-btn--danger';
+        eraseCloudBtn.dataset.test = 'clinic-request-cloud-erase-btn';
+        eraseCloudBtn.textContent = 'Gửi yêu cầu xoá dữ liệu cloud';
+        eraseRow.appendChild(eraseLocalBtn);
+        eraseRow.appendChild(eraseCloudBtn);
+        section.appendChild(eraseRow);
+
+        // ---- AGPL-3.0 §13 ----
+        const agpl = document.createElement('p');
+        agpl.dataset.test = 'clinic-agpl-notice';
+        agpl.style.cssText = 'font-size:12px;color:var(--gray-600);margin:8px 0 0 0;line-height:1.5;';
+        agpl.innerHTML = 'Phần mềm phát hành theo giấy phép <strong>GNU AGPL-3.0</strong> (§13: người dùng tương tác qua mạng '
+            + 'có quyền nhận mã nguồn tương ứng). Mã nguồn công khai: '
+            + '<a href="' + AGPL_SOURCE_URL + '" target="_blank" rel="noopener noreferrer" data-test="clinic-agpl-source-link">'
+            + AGPL_SOURCE_URL + '</a>';
+        section.appendChild(agpl);
+
+        const withApi = function withApi(fn, failMsg) {
+            const api = (typeof window !== 'undefined') ? window.ClinicDataPortability : null;
+            if (!api) {
+                showToast('Chưa tải module xuất/xoá dữ liệu phòng khám.', 'error');
+                return;
+            }
+            try { fn(api); } catch (e) {
+                showToast((e && e.message) ? e.message : failMsg, 'error');
+            }
+        };
+
+        const refreshState = function refreshState() {
+            const cid = _activeClinicId();
+            const enabled = !!cid;
+            [exportJsonBtn, exportCsvBtn, eraseLocalBtn, eraseCloudBtn, confirmInput].forEach(function setDisabled(el) {
+                el.disabled = !enabled;
+            });
+            if (confirmInput) {
+                confirmInput.placeholder = enabled
+                    ? ('Nhập lại ' + cid + ' để xác nhận')
+                    : 'Cần đăng nhập phòng khám để xuất/xoá dữ liệu';
+            }
+            if (enabled) {
+                status.textContent = 'Phòng khám: ' + cid + ' — dữ liệu xuất/xoá chỉ giới hạn trong phòng khám này.';
+            } else {
+                status.textContent = 'Chế độ Khách (chưa đăng nhập phòng khám) — xuất/xoá theo phòng khám bị khóa.';
+            }
+            applyConsentDefaults();
+        };
+
+        exportJsonBtn.addEventListener('click', function () {
+            const cid = _activeClinicId();
+            if (!cid) { showToast('Cần đăng nhập phòng khám để xuất dữ liệu.', 'warning'); return; }
+            withApi(function (api) {
+                exportJsonBtn.disabled = true;
+                exportCsvBtn.disabled = true;
+                progress.textContent = 'Đang xuất JSON theo phòng khám (kể cả phân trang Firestore)...';
+                Promise.resolve(api.exportClinicJSON({
+                    clinicId: cid,
+                    onProgress: function (p) {
+                        progress.textContent = 'Đang tải hồ sơ: ' + (p && p.loaded ? p.loaded : 0) + ' (lô ' + (p && p.batch ? p.batch : 1) + ')';
+                    },
+                })).then(function (res) {
+                    progress.textContent = 'Đã xuất ' + res.filename + ' — ' + (res.patients ? res.patients.length : 0) + ' hồ sơ. Tệp có chứa PHI, hãy bảo mật.';
+                    showToast('Đã xuất sao lưu JSON phòng khám', 'success');
+                }).catch(function (err) {
+                    progress.textContent = '';
+                    showToast((err && err.message) ? err.message : 'Không xuất được JSON.', 'error');
+                }).finally(function () {
+                    refreshState();
+                });
+            }, 'Không xuất được JSON.');
+        });
+
+        exportCsvBtn.addEventListener('click', function () {
+            const cid = _activeClinicId();
+            if (!cid) { showToast('Cần đăng nhập phòng khám để xuất dữ liệu.', 'warning'); return; }
+            withApi(function (api) {
+                const res = api.exportClinicCSV({ clinicId: cid });
+                progress.textContent = 'Đã xuất ' + res.filename + ' (chỉ hồ sơ phòng khám ' + cid + ').';
+                showToast('Đã xuất CSV phòng khám', 'success');
+            }, 'Không xuất được CSV.');
+        });
+
+        eraseLocalBtn.addEventListener('click', function () {
+            const cid = _activeClinicId();
+            if (!cid) { showToast('Cần đăng nhập phòng khám để xoá dữ liệu.', 'warning'); return; }
+            const typed = (confirmInput.value || '').trim();
+            if (typed !== cid) {
+                showToast('Nhập lại đúng clinicId (' + cid + ') để xác nhận xoá cục bộ.', 'error');
+                return;
+            }
+            withApi(function (api) {
+                Promise.resolve(api.eraseClinicLocal({ clinicId: cid, confirmClinicId: typed }))
+                    .then(function (res) {
+                        if (!res || !res.ok) {
+                            showToast('Không xoá được dữ liệu cục bộ (' + ((res && res.code) || 'lỗi') + ').', 'error');
+                            return;
+                        }
+                        confirmInput.value = '';
+                        progress.textContent = 'Đã xoá ' + res.removedKeys + ' khóa localStorage và '
+                            + res.removedOutbox + ' mục Outbox của phòng khám ' + cid + '.';
+                        showToast('Đã xoá dữ liệu cục bộ của phòng khám', 'success');
+                    })
+                    .catch(function (err) {
+                        showToast((err && err.message) ? err.message : 'Không xoá được dữ liệu cục bộ.', 'error');
+                    });
+            }, 'Không xoá được dữ liệu cục bộ.');
+        });
+
+        eraseCloudBtn.addEventListener('click', function () {
+            const cid = _activeClinicId();
+            if (!cid) { showToast('Cần đăng nhập phòng khám để gửi yêu cầu xoá cloud.', 'warning'); return; }
+            const typed = (confirmInput.value || '').trim();
+            if (typed !== cid) {
+                showToast('Nhập lại đúng clinicId (' + cid + ') để xác nhận yêu cầu xoá cloud.', 'error');
+                return;
+            }
+            withApi(function (api) {
+                Promise.resolve(api.requestCloudErasure({ clinicId: cid, confirmClinicId: typed }))
+                    .then(function (res) {
+                        if (!res || !res.ok) {
+                            showToast('Không gửi được yêu cầu xoá cloud (' + ((res && res.code) || 'lỗi') + ').', 'error');
+                            return;
+                        }
+                        confirmInput.value = '';
+                        progress.textContent = 'Đã gửi yêu cầu xoá cloud (ClinicRequests/' + (res.requestId || 'mới')
+                            + '). Quản trị viên sẽ xác minh và xử lý kèm biên bản audit.';
+                        showToast('Đã gửi yêu cầu xoá dữ liệu cloud', 'success');
+                    })
+                    .catch(function (err) {
+                        showToast((err && err.message) ? err.message : 'Không gửi được yêu cầu xoá cloud.', 'error');
+                    });
+            }, 'Không gửi được yêu cầu xoá cloud.');
+        });
+
+        section._refresh = refreshState;
+        refreshState();
+        return section;
+    }
+
+    function ensurePortabilitySection(modal) {
+        if (!modal) return;
+        let section = modal.querySelector('#clinic-portability-section');
+        if (!section) {
+            section = createPortabilitySection();
+            const form = modal.querySelector('#clinic-settings-form');
+            if (form) {
+                const actions = form.querySelector('.form-actions');
+                if (actions) form.insertBefore(section, actions);
+                else form.appendChild(section);
+            } else {
+                const body = modal.querySelector('.exam-modal-body, .modal-content') || modal;
+                body.appendChild(section);
+            }
+        }
+        if (typeof section._refresh === 'function') {
+            try { section._refresh(); } catch (e) { /* ignore */ }
+        }
+    }
+
     /**
      * Create Clinic Settings Modal and Settings Button
      */
@@ -382,6 +699,7 @@
         form.appendChild(group4);
         form.appendChild(previewGroup);
         form.appendChild(createCalibrationSection());
+        try { form.appendChild(createPortabilitySection()); } catch (e) { console.warn('[ClinicSettings] portability section:', e); }
         form.appendChild(formActions);
 
         // Handle logo file upload with compression
@@ -709,6 +1027,7 @@ function openClinicSettingsModal() {
 
     // 3. Ép hiển thị
     modal.style.display = 'flex';
+    try { ensurePortabilitySection(modal); } catch (e) { console.warn('[ClinicSettings] ensure portability:', e); }
     if (typeof window.enhanceModalUX === 'function') {
         window.enhanceModalUX(modal);
     }

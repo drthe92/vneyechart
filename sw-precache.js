@@ -4,7 +4,7 @@
  */
 
 self.PRECACHE_VERSION = '2.1.1';
-self.APP_CACHE = 'vision-emr-app-16731724';
+self.APP_CACHE = 'vision-emr-app-23e33b25';
 
 self.PRECACHE_APP_SHELL = [
   '/css/aniseikonia_cyclotorsion.css',
@@ -81,6 +81,7 @@ self.PRECACHE_APP_SHELL = [
   '/js/aniseikonia_cyclotorsion_model.js',
   '/js/binocular_distance_model.js',
   '/js/calibration.js',
+  '/js/clinic_data_portability.js',
   '/js/clinic_settings.js',
   '/js/clinical_interpretation.js',
   '/js/clinical_report.js',

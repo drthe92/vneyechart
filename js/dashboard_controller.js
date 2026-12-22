@@ -39,6 +39,46 @@ function _readScopedEmrItem(key) {
     } catch (e) { return null; }
 }
 
+/**
+ * [MULTI-TENANT Đợt 3] Chỉ cho phép đọc Firestore EMR khi đã đăng nhập phòng
+ * khám hợp lệ (claim clinicId) VÀ hồ sơ/phiên có đồng ý cloudEmr === true.
+ * Khách / tài khoản chưa cấp claim / tắt cloudEmr → 0 truy vấn Firestore.
+ * Legacy standalone (không có TenantAuth) giữ hành vi cũ cho unit test.
+ */
+function _getTenantCloudEmrGate() {
+    try {
+        const ta = (typeof window !== 'undefined') ? window.TenantAuth : null;
+        const hasTenant = !!(ta && (
+            typeof ta.getActiveClinicId === 'function' ||
+            typeof ta.isClinicMode === 'function'
+        ));
+        if (!hasTenant) return { hasTenant: false, allowed: true, clinicId: null };
+        const isClinic = (typeof ta.isClinicMode === 'function')
+            ? !!ta.isClinicMode()
+            : !!(typeof ta.getActiveClinicId === 'function' && ta.getActiveClinicId());
+        if (!isClinic) return { hasTenant: true, allowed: false, clinicId: null };
+        const cid = (typeof ta.getActiveClinicId === 'function') ? ta.getActiveClinicId() : null;
+        if (typeof cid !== 'string' || !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(cid)) {
+            return { hasTenant: true, allowed: false, clinicId: null };
+        }
+        let cloudEmr = false;
+        const exam = (typeof window !== 'undefined') ? window.__currentExam : null;
+        if (exam && exam.consents && typeof exam.consents === 'object' &&
+            (!exam.clinicId || exam.clinicId === cid)) {
+            cloudEmr = exam.consents.cloudEmr === true;
+        } else {
+            const cm = (typeof window !== 'undefined') ? window.ConsentManager : null;
+            if (cm && typeof cm.getClinicDefaults === 'function') {
+                const d = cm.getClinicDefaults(cid);
+                cloudEmr = !!(d && d.cloudEmr === true);
+            }
+        }
+        return { hasTenant: true, allowed: cloudEmr, clinicId: cid };
+    } catch (e) {
+        return { hasTenant: true, allowed: false, clinicId: null };
+    }
+}
+
 // Nhãn hiển thị thân thiện cho các chỉ số lâm sàng (Metric Key -> Tiếng Việt)
 const METRIC_LABELS = {
     finalDivergenceDiopter: 'Dự trữ Hợp thị Phân kỳ NFV (Δ)',
@@ -911,8 +951,10 @@ async function fetchFirebaseData() {
     // 1. LOCAL-FIRST: nạp dữ liệu lưu trên máy — hoạt động cả khi mất mạng
     _loadLocalEmr(patientId, localTimestampsBySeries, localIds);
 
-    // 2. FIREBASE: merge nếu có kết nối; offline → cache cục bộ, không chờ mạng
-    if (!window.db) {
+    // 2. FIREBASE: chỉ đọc khi đã đăng nhập phòng khám & cloudEmr === true.
+    // Khách / tắt cloudEmr → chỉ hiển thị dữ liệu cục bộ, 0 truy vấn Firestore.
+    const tenantGate = _getTenantCloudEmrGate();
+    if (!window.db || !tenantGate.allowed) {
         _aggregateByDay();
         _pruneShortSeries();
         return;
