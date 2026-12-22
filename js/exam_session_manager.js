@@ -1747,10 +1747,9 @@
             // record (trước đây trả false + alert → mất toàn bộ kết quả tập).
             if (!window.__currentExam || !window.__currentExam.patientId) {
                 const pid = getEmrItem('currentPatientId');
-                if (!pid) {
-                    console.error('[Manager] Khong co phien kham de luu ket qua Huấn luyen.');
-                    return false;
-                }
+                // Chưa đăng nhập bệnh nhân: không phải lỗi hệ thống — caller hiển thị
+                // cảnh báo cho người dùng; tránh ghi console.error gây nhiễu/audit đỏ.
+                if (!pid) return false;
                 const pName = getEmrItem('currentPatientName') || 'Bệnh nhân';
                 const pYob = getEmrItem('currentPatientYob') || 'N/A';
                 const pAge = pYob && pYob !== 'N/A' && !isNaN(parseInt(pYob))
