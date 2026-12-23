@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Tenant, Quyền riêng tư &amp; AGPL-3.0 — Mắt Cầu Vồng</title>
+    <link rel="stylesheet" href="css/docs.css">
+    <style>
+        .mt-badge { background: #0f766e; color: #fff; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: uppercase; }
+        .mt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 14px 0; }
+        .mt-card { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 14px 16px; }
+        .mt-card h3 { margin: 0 0 8px; font-size: 1rem; color: #1e3a8a; }
+        .mt-card ul { margin: 8px 0 0; padding-left: 20px; }
+        .mt-warn { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 14px; margin: 14px 0; border-radius: 6px; }
+        .mt-danger { background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 14px; margin: 14px 0; border-radius: 6px; color: #7f1d1d; }
+        .mt-ok { background: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 14px; margin: 14px 0; border-radius: 6px; }
+        .mt-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.92rem; }
+        .mt-table th, .mt-table td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+        .mt-table th { background: #f1f5f9; }
+        .mt-toc { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; }
+        .mt-toc a { font-weight: 600; }
+        .mt-step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: #2563eb; color: #fff; font-weight: 700; font-size: 0.8rem; margin-right: 6px; }
+    </style>
+</head>
+<body>
+    <div class="docs-container">
+        <nav class="docs-sidebar"></nav>
+
+        <main class="docs-content">
+            <header class="doc-header">
+                <span class="mt-badge">Multi-Tenant &amp; Quyền riêng tư</span>
+                <h1>PHÒNG KHÁM ĐA TENANT, QUYỀN RIÊNG TƯ &amp; AGPL-3.0</h1>
+                <p class="doc-subtitle">Đăng nhập beta kín, chế độ Khách, hai đồng ý tách riêng, xuất/xoá dữ liệu theo phòng khám và báo lỗi Zero-PHI</p>
+            </header>
+
+            <section class="doc-section">
+                <div class="mt-toc">
+                    <strong>Nội dung:</strong><br>
+                    <a href="#dang-nhap">1. Đăng nhập phòng khám beta kín vs Chế độ Khách</a><br>
+                    <a href="#dong-y">2. Hai đồng ý tách riêng</a><br>
+                    <a href="#xuat-xoa">3. Xuất sao lưu &amp; Xoá dữ liệu theo phòng khám</a><br>
+                    <a href="#bao-loi">4. Form báo lỗi Zero-PHI</a><br>
+                    <a href="#agpl">5. Giấy phép AGPL-3.0 (§13) &amp; mã nguồn</a>
+                </div>
+                <p>Ứng dụng dùng một Firebase project chung nhưng cô lập dữ liệu theo từng phòng khám bằng mã ẩn danh <code>clinicId</code> gắn trong ID token (custom claim). Mỗi hồ sơ bệnh nhân cloud có <code>clinicId</code> và mã hồ sơ dạng <code>{clinicId}__{phone}_{normalizedName}_{yob}</code>; hồ sơ legacy thiếu <code>clinicId</code> bị từ chối 100%, không tự gán về Mắt Cầu Vồng.</p>
+            </section>
+
+            <section class="doc-section" id="dang-nhap">
+                <h2>1. Đăng nhập phòng khám beta kín vs Chế độ Khách</h2>
+                <div class="mt-grid">
+                    <div class="mt-card">
+                        <h3>🩺 Phòng khám đã đăng nhập</h3>
+                        <ul>
+                            <li>Tài khoản Email/Password do quản trị cấp (không có nút tự đăng ký công khai).</li>
+                            <li>ID token có custom claim <code>clinicId</code> hợp lệ dạng <code>^[a-z0-9][a-z0-9_-]{3,31}$</code> (mã ẩn danh, không chứa tên phòng khám/bác sĩ/SĐT/địa chỉ).</li>
+                            <li>Nút trạng thái trên header hiển thị <strong>Phòng khám: &lt;clinicId&gt;</strong>. Đây là lúc mới được phép lưu EMR cloud, kê đơn <code>HomePlans</code> và xuất/xoá dữ liệu phòng khám.</li>
+                        </ul>
+                    </div>
+                    <div class="mt-card">
+                        <h3>👤 Chế độ Khách (chưa đăng nhập)</h3>
+                        <ul>
+                            <li>Vẫn dùng đầy đủ 33 bài chẩn đoán, hiệu chuẩn thẻ/khoảng cách/màu kính, Mirror Mode, 13 bài luyện tập ở chế độ thử và Remote (LAN + Firestore anonymous).</li>
+                            <li>Nút trạng thái hiển thị <strong>Chế độ Khách (không lưu EMR)</strong>.</li>
+                            <li>Mở “Bắt đầu khám” chỉ tạo <strong>phiên thử tạm</strong> trong RAM/<code>sessionStorage</code> ẩn danh; không ghi Firestore <code>Patients/**</code>, không xếp Outbox, không lưu hồ sơ bệnh nhân thật vào Kho bệnh án.</li>
+                            <li>Có nút <strong>Đăng nhập phòng khám để lưu EMR</strong> ngay trong modal Bắt đầu khám.</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="mt-warn">
+                    <strong>Tài khoản đã đăng nhập nhưng thiếu claim <code>clinicId</code>:</strong> ứng dụng coi như chưa được cấp quyền phòng khám — khóa lưu EMR cloud và hiện thông báo liên hệ quản trị để được cấp mã phòng khám.
+                </div>
+                <h3>Quy trình đăng xuất / đổi phòng khám trên máy dùng chung</h3>
+                <ol>
+                    <li>Nếu Outbox còn bản ghi <em>pending</em> của phòng khám hiện tại, ứng dụng cảnh báo và khuyến nghị đồng bộ trước; dữ liệu chưa sync không bị xoá mà chỉ ẩn với tài khoản khác.</li>
+                    <li>Xoá state RAM (phiên khám, cache Sessions 60 giây, banner/dashboard).</li>
+                    <li><code>signOut()</code> → <code>db.terminate()</code> → <code>db.clearPersistence()</code> → tải lại trang sạch để không còn cache đọc của phòng khám cũ.</li>
+                </ol>
+                <p>Dữ liệu cục bộ mang PHI được tách theo namespace <code>vt.emr.&lt;clinicId&gt;.*</code> và <code>vt.home.&lt;clinicId&gt;.*</code>. Hiệu chuẩn phần cứng màn hình (thẻ px/mm, khoảng cách xa/gần, preset hiển thị, mirror mode) giữ chung theo màn hình vật lý của máy khám. Dữ liệu legacy không có <code>clinicId</code> được đánh dấu <code>unassigned_legacy</code> — chỉ xem/xuất cục bộ để sao lưu, không tự gán vào phòng khám đang đăng nhập.</p>
+            </section>
+
+            <section class="doc-section" id="dong-y">
+                <h2>2. Hai đồng ý tách riêng (Opt-in độc lập, mặc định TẮT)</h2>
+                <table class="mt-table">
+                    <thead>
+                        <tr><th>Đồng ý</th><th>Khóa schema</th><th>Khi TẮT</th><th>Khi BẬT</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Đồng ý 1 — Lưu hồ sơ bệnh nhân trực tuyến</strong> (Cloud EMR Sync)</td>
+                            <td><code>consents.cloudEmr</code>, <code>cloudEmrAt</code>, <code>version</code></td>
+                            <td>Toàn bộ hồ sơ + phiên đo/tập chỉ lưu cục bộ trong namespace <code>clinicId</code> trên máy này; tuyệt đối không gọi Firestore <code>Patients/**</code>, không xếp Outbox. Hiện nhắc nhẹ “Chỉ lưu trên máy (chưa bật đồng bộ online)”.</td>
+                            <td>Chỉ khả dụng khi đã đăng nhập phòng khám; đồng bộ <code>Patients</code> + <code>Sessions</code> lên Firestore với <code>consents.cloudEmr: true</code>.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Đồng ý 2 — Chia sẻ dữ liệu ẩn danh cho nghiên cứu khoa học</strong></td>
+                            <td><code>consents.researchDeid</code>, <code>researchDeidAt</code>, <code>version</code></td>
+                            <td>Không chia sẻ nghiên cứu; vẫn dùng app và lưu online bình thường nếu Đồng ý 1 bật.</td>
+                            <td>Giai đoạn này client chỉ lưu cờ đồng ý rõ ràng, <strong>không tự gửi bất kỳ bản ghi nào</strong> sang tập nghiên cứu. Khi có đề cương được bác sĩ duyệt, bộ xuất nghiên cứu bắt buộc loại bỏ 100% PHI (tên, SĐT, patientId gốc, tên phòng khám/bác sĩ, ghi chú tự do) và chỉ xuất chỉ số lâm sàng + năm sinh/nhóm tuổi + mã giả 1 chiều.</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="mt-ok">
+                    Hai đồng ý là <strong>hai checkbox tách rời</strong>, không gộp chung, không bắt buộc bật để dùng app hay để lưu online. Có thể thay đổi trước khi bắt đầu phiên trong modal <strong>Bắt đầu khám</strong> và rút lại bất cứ lúc nào; mức phòng khám có văn bản giải thích + thiết lập mặc định ban đầu (lần đầu vẫn mặc định TẮT) trong <strong>Cài đặt phòng khám</strong>.
+                </div>
+            </section>
+
+            <section class="doc-section" id="xuat-xoa">
+                <h2>3. Xuất sao lưu &amp; Xoá dữ liệu theo phòng khám</h2>
+                <p>Mở <strong>Cài đặt phòng khám</strong> → khu vực <strong>Dữ liệu phòng khám &amp; Quyền riêng tư</strong> (chỉ khả dụng khi đã đăng nhập phòng khám có <code>clinicId</code>):</p>
+                <div class="mt-grid">
+                    <div class="mt-card">
+                        <h3>📦 Xuất dữ liệu theo phòng khám</h3>
+                        <ul>
+                            <li><strong>Xuất sao lưu JSON (có PHI)</strong>: tệp <code>emr_&lt;clinicId&gt;_&lt;YYYYMMDD&gt;.json</code> gồm <code>schemaVersion</code>, <code>clinicId</code>, <code>exportedAt</code>, <code>patients[]</code> kèm <code>sessions[]</code>, <code>homePlans[]</code>, kèm cảnh báo bảo mật tệp chứa PHI. Nguồn gồm bản ghi cục bộ của <code>clinicId</code> + truy vấn Firestore <code>Patients</code> lọc <code>clinicId</code> theo lô 50 hồ sơ có thanh tiến trình.</li>
+                            <li><strong>Xuất CSV/Excel theo phòng khám</strong>: chỉ xuất đúng hồ sơ/lịch sử thuộc <code>clinicId</code> đang đăng nhập.</li>
+                        </ul>
+                    </div>
+                    <div class="mt-card">
+                        <h3>🗑️ Xoá dữ liệu theo phòng khám</h3>
+                        <ul>
+                            <li><strong>Xoá cục bộ trên máy này</strong>: xoá toàn bộ khóa localStorage của đúng <code>clinicId</code> + item Outbox của phòng khám đó + cache Firestore persistence; giữ nguyên hiệu chuẩn thẻ/khoảng cách và không chạm dữ liệu phòng khám khác. Phải nhập lại đúng <code>clinicId</code> để xác nhận.</li>
+                            <li><strong>Gửi yêu cầu xoá dữ liệu cloud</strong>: do <code>Patients/Sessions</code> bất biến với client (<code>allow delete: if false</code>), phòng khám gửi yêu cầu append-only vào <code>ClinicRequests/{reqId}</code> (<code>type: 'clinic_erasure'</code>, <code>status: 'requested'</code>). Quản trị viên chạy script Admin SDK ngoài bundle web (<code>tools/admin/erase-clinic.mjs</code>) để xác minh, xoá sạch dữ liệu cloud thuộc <code>clinicId</code> và ghi biên bản audit.</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="mt-danger">
+                    <strong>Khuyến nghị:</strong> luôn bấm <strong>Xuất sao lưu JSON</strong> trước khi xoá cục bộ hoặc gửi yêu cầu xoá cloud. Tệp JSON/CSV chứa PHI — chỉ lưu trữ và chia sẻ qua kênh được phép của phòng khám.
+                </div>
+            </section>
+
+            <section class="doc-section" id="bao-loi">
+                <h2>4. Form báo lỗi Zero-PHI trong ứng dụng</h2>
+                <p>Nút <strong>Báo lỗi</strong> trên header/Cài đặt mở form gửi lỗi kỹ thuật <strong>không chứa thông tin bệnh nhân</strong>.</p>
+                <ul>
+                    <li>Chỉ gửi đúng whitelist trường: <code>category</code>, <code>summary</code> (≤ 160 ký tự), <code>description</code> (≤ 2000 ký tự), <code>appVersion</code>, <code>currentTestId</code>, <code>workspace</code>, <code>online</code>, <code>calibrated</code>, <code>viewport</code>, <code>clinicCode</code> (chỉ mã ẩn danh <code>clinicId</code> hoặc <code>guest</code>), <code>lastErrorCode</code> (chỉ mã lỗi ngắn, không message chứa PHI), <code>createdAt</code>.</li>
+                    <li><strong>Chốt chặn lớp 1 — client:</strong> từ chối gửi nếu nội dung chứa tên/patientId/SĐT bệnh nhân đang mở, số điện thoại VN, CCCD/CMND 9–12 số, email, tên phòng khám/bác sĩ hoặc từ khóa nhạy cảm kèm giá trị; hiển thị cảnh báo đỏ chỉ rõ đoạn nghi chứa PHI để người dùng tự xoá.</li>
+                    <li><strong>Chốt chặn lớp 2 — Firestore Rules:</strong> <code>BugReports/{reportId}</code> chỉ cho <code>create</code> (kể cả khách anonymous auth), kiểm whitelist/cấm khóa PHI/giới hạn độ dài; cấm đọc, sửa, xoá từ client.</li>
+                    <li>Khi đang offline: dùng <strong>Sao chép báo cáo sạch</strong> để lưu nội dung đã lọc PHI và gửi thủ công sau khi có mạng.</li>
+                </ul>
+                <div class="mt-warn">
+                    Không nhập họ tên, số điện thoại, CCCD, email, mã hồ sơ bệnh nhân hoặc tên phòng khám/bác sĩ vào ô mô tả báo lỗi. Nếu cần minh họa, hãy dùng dữ liệu giả như “bệnh nhân A”.
+                </div>
+            </section>
+
+            <section class="doc-section" id="agpl">
+                <h2>5. Giấy phép AGPL-3.0 (§13) &amp; mã nguồn</h2>
+                <p>Phần mềm phát hành theo giấy phép <strong>GNU Affero General Public License v3.0 (AGPL-3.0-only)</strong>. Toàn văn giấy phép ở tệp <code>LICENSE</code> tại kho mã nguồn; danh mục thư viện bên thứ ba ở <code>THIRD_PARTY_LICENSES.md</code>.</p>
+                <div class="mt-ok">
+                    <strong>Tuân thủ §13 AGPL-3.0 (tương tác qua mạng):</strong> khi bạn sử dụng ứng dụng qua mạng, bạn có quyền nhận <strong>Corresponding Source</strong> (mã nguồn tương ứng) của phiên bản đang chạy. Mã nguồn công khai tại
+                    <a href="https://github.com/drthe92/vneyechart" target="_blank" rel="noopener noreferrer">github.com/drthe92/vneyechart</a>.
+                </div>
+                <p>Thông báo giấy phép và liên kết mã nguồn cũng được hiển thị trong modal Tài khoản phòng khám, modal Báo lỗi, Cài đặt phòng khám, chân trang <a href="../index.html">ứng dụng</a> và <a href="../home.html">cổng Tập tại nhà</a>.</p>
+                <p><a class="doc-open-app" href="../index.html">Mở phần mềm</a> · <a href="index.html">Trung tâm Tài liệu</a> · <a href="overview.html">Tổng quan hệ thống</a></p>
+            </section>
+        </main>
+    </div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

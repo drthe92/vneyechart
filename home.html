@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Tập tại nhà — Eye Chart Cầu vồng</title>
+  <meta name="theme-color" content="#0b1220">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <style>
+    /* Bản sao token --vt-* / --z-* cho trang độc lập (không nạp css/style.css) */
+    :root {
+      --vt-primary: #2563eb;
+      --vt-primary-hover: #1d4ed8;
+      --vt-primary-soft: #eff6ff;
+      --vt-success: #059669;
+      --vt-success-hover: #047857;
+      --vt-success-strong: #065f46;
+      --vt-success-soft: #ecfdf5;
+      --vt-teal: #0d9488;
+      --vt-teal-hover: #0f766e;
+      --vt-teal-soft: #f0fdfa;
+      --vt-warning: #d97706;
+      --vt-warning-text: #92400e;
+      --vt-warning-bg: #fffbeb;
+      --vt-warning-border: #f59e0b;
+      --vt-danger: #dc2626;
+      --vt-danger-hover: #b91c1c;
+      --vt-danger-bg: #fef2f2;
+      --vt-danger-border: #ef4444;
+      --vt-info-text: #1e3a8a;
+      --vt-info-bg: #eff6ff;
+      --vt-info-border: #93c5fd;
+      --vt-on-primary: #ffffff;
+      --vt-surface: #ffffff;
+      --vt-surface-muted: #f8fafc;
+      --vt-border: #e2e8f0;
+      --vt-border-strong: #cbd5e1;
+      --vt-text: #0f172a;
+      --vt-text-soft: #475569;
+      --vt-text-muted: #64748b;
+      --vt-dark-bg: #0d1b2a;
+      --vt-dark-surface: #1e293b;
+      --vt-dark-border: #334155;
+      --vt-dark-text: #f1f5f9;
+      --vt-dark-muted: #94a3b8;
+      --vt-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      --vt-font-hud: clamp(1.35rem, 2.5vw, 2.2rem);
+      --vt-font-title: 1.125rem;
+      --vt-font-label: 0.875rem;
+      --vt-gap-xs: 6px;
+      --vt-gap-sm: 8px;
+      --vt-gap-md: 12px;
+      --vt-gap-lg: 20px;
+      --vt-radius-sm: 6px;
+      --vt-radius-md: 10px;
+      --vt-radius-lg: 14px;
+      --z-stage: 1;
+      --z-hud: 20;
+      --z-shell-chrome: 40;
+      --z-sidebar: 60;
+      --z-menu-toggle: 70;
+      --z-workspace-fs: 100;
+      --z-modal: 200;
+      --z-modal-top: 250;
+      --z-toast: 300;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--vt-surface-muted);
+      color: var(--vt-text);
+      font-family: var(--vt-font-family);
+      -webkit-font-smoothing: antialiased;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+  </style>
+  <link rel="stylesheet" href="css/ui_kit.css">
+  <link rel="stylesheet" href="css/credit_card_calibration.css">
+  <link rel="stylesheet" href="css/home_therapy.css">
+</head>
+<body>
+  <div id="home-app" class="home-portal" data-test="home-app">
+    <div class="home-portal__card">
+      <h1 class="home-portal__title">Tập tại nhà có giám sát</h1>
+      <p class="home-portal__subtitle">Đang tải giao diện…</p>
+    </div>
+  </div>
+
+  <div id="home-game-stage" class="home-game-stage" hidden>
+    <div id="workspace-therapeutic"></div>
+  </div>
+
+  <div id="home-overlays" data-home-overlays></div>
+
+  <noscript>Trang tập tại nhà cần bật JavaScript.</noscript>
+
+  <footer class="home-portal__card" data-test="home-agpl-footer" style="font-size:12px;line-height:1.5;color:var(--vt-text-muted);text-align:center;">
+    Phần mềm phát hành theo giấy phép <strong>GNU AGPL-3.0</strong> (§13: người dùng tương tác qua mạng có quyền nhận mã nguồn tương ứng) ·
+    <a href="https://github.com/drthe92/vneyechart" target="_blank" rel="noopener noreferrer" data-test="home-agpl-source-link" style="color:var(--vt-primary);">github.com/drthe92/vneyechart</a>
+  </footer>
+
+  <!-- Firebase compat nội bộ (không tải CDN ngoài) -->
+  <script src="js/vendor/firebase-app-compat.js"></script>
+  <script src="js/vendor/firebase-firestore-compat.js"></script>
+  <script src="js/vendor/firebase-auth-compat.js"></script>
+  <script>
+    (function () {
+      if (window.__homeFirebaseInitialized) return;
+      window.__homeFirebaseInitialized = true;
+      if (typeof window.__homeBeforeFirebaseInit === 'function') {
+        try { window.__homeBeforeFirebaseInit(); } catch (e) { /* test hook */ }
+        return;
+      }
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp({
+            apiKey: "AIzaSyCIMRsiTlvJdxwwcxeT-D9oMKcmeF1Xcac",
+            authDomain: "matcauvong-app.firebaseapp.com",
+            projectId: "matcauvong-app",
+            storageBucket: "matcauvong-app.firebasestorage.app",
+            messagingSenderId: "586794377316",
+            appId: "1:586794377316:web:181f26e23a9cb7f7ce7f71"
+          });
+        }
+        window.db = firebase.firestore();
+      } catch (e) { /* Mất mạng / SDK lỗi → module cổng nhà dùng cache local */ }
+    })();
+  </script>
+  <script type="module" src="js/home_portal.js"></script>
+</body>
+</html>

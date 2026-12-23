@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hướng dẫn Tập tại nhà có giám sát (G3) — Mắt Cầu Vồng</title>
+    <link rel="stylesheet" href="css/docs.css">
+    <style>
+        .home-guide-badge { background: #0d9488; color: #fff; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: uppercase; }
+        .home-guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 14px 0; }
+        .home-guide-card { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 14px 16px; }
+        .home-guide-card h3 { margin: 0 0 8px; font-size: 1rem; color: #1e3a8a; }
+        .home-guide-card ul { margin: 8px 0 0; padding-left: 20px; }
+        .home-guide-warn { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 14px; margin: 14px 0; border-radius: 6px; }
+        .home-guide-danger { background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 14px; margin: 14px 0; border-radius: 6px; color: #7f1d1d; }
+        .home-guide-ok { background: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 14px; margin: 14px 0; border-radius: 6px; }
+        .home-guide-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.92rem; }
+        .home-guide-table th, .home-guide-table td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+        .home-guide-table th { background: #f1f5f9; }
+        .home-guide-step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: #2563eb; color: #fff; font-weight: 700; font-size: 0.8rem; margin-right: 6px; }
+        .home-guide-toc { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; }
+        .home-guide-toc a { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="docs-container">
+        <nav class="docs-sidebar"></nav>
+
+        <main class="docs-content">
+            <header class="doc-header">
+                <span class="home-guide-badge">Hướng dẫn G3</span>
+                <h1>TẬP TẠI NHÀ CÓ GIÁM SÁT</h1>
+                <p class="doc-subtitle">Kê đơn, theo dõi tuân thủ, thu hồi/xoay khóa và cổng hiệu chuẩn an toàn tại nhà</p>
+            </header>
+
+            <section class="doc-section">
+                <div class="home-guide-toc">
+                    <strong>Nội dung:</strong><br>
+                    <a href="#phan-1">Phần 1 — Bác sĩ / Kỹ thuật viên: kê đơn, theo dõi, đồng bộ EMR &amp; thu hồi</a><br>
+                    <a href="#phan-2">Phần 2 — Phụ huynh / Bệnh nhi: hiệu chuẩn thiết bị &amp; an toàn khi tập tại nhà</a>
+                </div>
+                <p>Cổng tập tại nhà là một trang độc lập <a href="../home.html">/home.html</a>, chỉ mở đúng các bài có trong đơn của bác sĩ. Liên kết dùng bí mật riêng đặt sau dấu <code>#</code> (<code>#p=&lt;planId&gt;&amp;k=&lt;patientSecret&gt;</code>), không chứa thông tin định danh bệnh nhân trong dữ liệu lưu trữ <code>HomePlans</code>.</p>
+            </section>
+
+            <!-- ============================================================
+                 PHẦN 1 — BÁC SĨ / KỸ THUẬT VIÊN
+                 ============================================================ -->
+            <section class="doc-section" id="phan-1">
+                <h2>Phần 1 — Bác sĩ / Kỹ thuật viên: Kê đơn, Theo dõi, Đồng bộ EMR &amp; Thu hồi</h2>
+
+                <h3>1.1. Kê đơn tập tại nhà</h3>
+                <ol>
+                    <li>Mở phiên khám bệnh nhân trên phần mềm phòng khám.</li>
+                    <li>Bấm nút <strong>Tập tại nhà</strong> (biểu tượng ngôi nhà trên thanh tiêu đề, cạnh tiêu đề sidebar).</li>
+                    <li>Chọn mẫu phác đồ (<strong>Nhược thị</strong> hoặc <strong>Hậu phẫu Lác — không bịt mắt</strong>), nhập mã hiển thị không dùng họ tên đầy đủ, bác sĩ phụ trách, ngày tái khám và hạn link (mặc định 90 ngày, tối đa 180 ngày).</li>
+                    <li>Cấu hình lịch tập: số buổi/tuần (1–7), mục tiêu mỗi buổi và trần thời lượng mỗi ngày (mặc định 30 phút, cứng tối đa 45 phút).</li>
+                    <li>Tick các bài <code>M1</code>–<code>M13</code> cần kê, đặt thời lượng mục tiêu, cấp độ, mắt nhược thị, tương phản mắt lành và ghi chú tư thế/khoảng cách.</li>
+                    <li>Bấm <strong>Lưu đơn &amp; tạo link</strong>. Hệ thống sinh link + mã QR; có thể <em>Sao chép link</em>, <em>In phiếu hướng dẫn</em>, <em>Xoay link mới</em> hoặc <em>Thu hồi link</em>.</li>
+                </ol>
+
+                <div class="home-guide-grid">
+                    <div class="home-guide-card">
+                        <h3>Ràng buộc an toàn bắt buộc</h3>
+                        <ul>
+                            <li>Chọn bài nhạy sáng <code>M7</code>, <code>M9</code>, <code>M10</code> hoặc <code>M12</code> → bắt buộc tick <strong>“Đã sàng lọc không có tiền sử động kinh nhạy sáng”</strong>, nếu không nút Lưu bị khóa.</li>
+                            <li>Phác đồ <strong>Hậu phẫu Lác</strong> mặc định khóa nhóm đơn thị <code>M7</code>–<code>M11</code>; chỉ mở khi bác sĩ tick ghi đè có xác nhận.</li>
+                            <li>Trên cổng nhà, lần đầu vào bài nhạy sáng trong ngày luôn hỏi xác nhận an toàn của phụ huynh.</li>
+                        </ul>
+                    </div>
+                    <div class="home-guide-card">
+                        <h3>Phân nhóm bài tập</h3>
+                        <ul>
+                            <li><strong>Đơn thị (bịt mắt lành, không kính Đỏ–Xanh):</strong> <code>M7</code>–<code>M11</code>.</li>
+                            <li><strong>Phân thị Anaglyph (Phải Đỏ – Trái Xanh):</strong> <code>M1</code>–<code>M6</code>, <code>M12</code>, <code>M13</code>.</li>
+                            <li><strong>Nhạy sáng:</strong> <code>M7</code>, <code>M9</code>, <code>M10</code>, <code>M12</code>.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="home-guide-warn">
+                    <strong>Bảo mật liên kết:</strong> Bí mật bệnh nhi chỉ nằm sau dấu <code>#</code> và không gửi lên Firestore dưới dạng văn bản thô. Không đưa link vào nơi công khai; gửi riêng cho phụ huynh qua kênh phù hợp. Mất điện thoại/hết hạn → dùng <strong>Xoay link mới</strong> để vô hiệu hóa link cũ ngay lập tức.
+                </div>
+
+                <h3>1.2. Theo dõi tuân thủ &amp; cảnh báo bỏ tập</h3>
+                <p>Mở tab <strong>Theo dõi tất cả bệnh nhân</strong> trong modal Tập tại nhà. Danh sách sắp xếp theo mức ưu tiên và lọc được theo từng mức:</p>
+                <table class="home-guide-table">
+                    <thead><tr><th>Mức cảnh báo</th><th>Ý nghĩa / ngưỡng mặc định</th></tr></thead>
+                    <tbody>
+                        <tr><td><strong>Khẩn an toàn</strong> (đỏ)</td><td>Có log triệu chứng <code>stop</code> (nhìn đôi / đau đầu / chóng mặt) trong 14 ngày, ≥ 2 log mỏi mắt liên tiếp hoặc ≥ 3 phiên ngắt liên tiếp.</td></tr>
+                        <tr><td><strong>Bỏ tập ≥ 7 ngày</strong> (đỏ)</td><td>Không có phiên hợp lệ ≥ 7 ngày hoặc 2 tuần liên tiếp tuân thủ &lt; 50%.</td></tr>
+                        <tr><td><strong>Trễ ≥ 3 ngày</strong> (vàng)</td><td>Không có phiên hợp lệ ≥ 3 ngày hoặc tuân thủ 7 ngày &lt; 70%.</td></tr>
+                        <tr><td><strong>Đến hẹn tái khám</strong> (xanh dương)</td><td>Còn ≤ 3 ngày tới ngày tái khám dự kiến.</td></tr>
+                        <tr><td><strong>Đạt tiến độ</strong> (xanh lá)</td><td>Các trường hợp còn lại.</td></tr>
+                    </tbody>
+                </table>
+                <p>Chỉ phiên <strong>không bị ngắt</strong> và <strong>≥ 30 giây</strong> mới tính là phiên hợp lệ. Mỗi dòng có nút <em>Đồng bộ vào EMR</em>, <em>Sao chép tin nhắc phụ huynh</em>, <em>Mở biểu đồ</em>, <em>Đánh dấu đã liên hệ</em> và <em>Sửa đơn</em>. Số cảnh báo đỏ/vàng hiển thị trên badge cạnh nút <strong>Tập tại nhà</strong>.</p>
+
+                <h3>1.3. Đồng bộ vào EMR &amp; Báo cáo Phần II</h3>
+                <ul>
+                    <li>Khi mở phiên khám bệnh nhân có liên kết <code>homePlanId</code> và đang online, hệ thống tự đồng bộ log ở nền (không chặn mở phiên). Có thể bấm <em>Đồng bộ vào EMR</em> thủ công bất cứ lúc nào.</li>
+                    <li>Mỗi log được map thành một bản ghi luyện tập với <code>id = logId</code> (tất định) nên đồng bộ lặp lại không bao giờ tạo bản ghi trùng; giờ tập giữ đúng theo giờ tại nhà.</li>
+                    <li>Trong Báo cáo Phần II, phiên tại nhà có nhãn <strong>[Tại nhà]</strong> cạnh tên bài và cuối bảng có dòng tóm tắt tuân thủ tại nhà trong kỳ. Tiêu chí ĐẠT/CHƯA ĐẠT của từng bài giữ nguyên.</li>
+                    <li>Dashboard tiến triển có bộ lọc nguồn <strong>Tất cả | Phòng khám | Tại nhà</strong>, dải KPI tuân thủ và nhãn 🏠 Tại nhà / 🏥 Phòng khám kèm ghi chú triệu chứng trong chi tiết ngày.</li>
+                </ul>
+
+                <h3>1.4. Thu hồi link, xoay khóa &amp; sao lưu khóa phòng khám</h3>
+                <div class="home-guide-ok">
+                    <strong>Thu hồi:</strong> khóa ngay quyền đọc/ghi của link hiện tại; cổng nhà hiển thị “Liên kết tập tại nhà đã hết hiệu lực — vui lòng liên hệ phòng khám”.<br>
+                    <strong>Xoay link mới:</strong> sinh bí mật mới, tăng phiên bản khóa và vô hiệu hóa link cũ; lịch sử log cũ vẫn giữ nguyên cho phòng khám đọc.<br>
+                    <strong>Đổi máy phòng khám:</strong> xuất/nhập tệp JSON sao lưu chứa khóa quản trị và danh mục đơn. Tệp này là dữ liệu nhạy cảm — không chia sẻ công khai.
+                </div>
+            </section>
+
+            <!-- ============================================================
+                 PHẦN 2 — PHỤ HUYNH / BỆNH NHI
+                 ============================================================ -->
+            <section class="doc-section" id="phan-2">
+                <h2>Phần 2 — Phụ huynh / Bệnh nhi: Hiệu chuẩn thiết bị &amp; An toàn tại nhà</h2>
+
+                <h3>2.1. Mở link tập tại nhà</h3>
+                <ol>
+                    <li>Mở link phòng khám gửi trên trình duyệt của thiết bị sẽ dùng để tập (điện thoại, máy tính bảng hoặc máy tính). Không tự sửa link hoặc dùng chung link cho thiết bị khác khi chưa hỏi phòng khám.</li>
+                    <li>Trang <a href="../home.html">Tập tại nhà có giám sát</a> chỉ hiện đúng các bài có trong đơn của bác sĩ.</li>
+                    <li>Nếu đổi trình duyệt, xóa dữ liệu trình duyệt hoặc đổi màn hình, hệ thống sẽ yêu cầu hiệu chuẩn lại — đây là yêu cầu bắt buộc để đảm bảo kích thước và liều tập đúng.</li>
+                </ol>
+
+                <h3>2.2. Hiệu chuẩn bắt buộc lần đầu (không có nút bỏ qua)</h3>
+                <div class="home-guide-grid">
+                    <div class="home-guide-card">
+                        <h3><span class="home-guide-step">1</span>Thẻ 85,6 mm</h3>
+                        <p>Đặt thẻ tín dụng/CCCD chuẩn lên màn hình, giữ trình duyệt ở <strong>Zoom 100%</strong> (Ctrl+0 / Cmd+0), kéo thanh trượt đến khi khung khớp mép thẻ rồi bấm <strong>Đóng &amp; Hoàn tất</strong>. Có thể xem thêm <a href="calibration.html">hướng dẫn hiệu chuẩn</a>.</p>
+                    </div>
+                    <div class="home-guide-card">
+                        <h3><span class="home-guide-step">2</span>Khoảng cách ngồi</h3>
+                        <p>Ngồi đúng khoảng cách ghi trong đơn bác sĩ (mặc định 40 cm) rồi bấm xác nhận. Đặt thiết bị cố định, tránh rung lắc hoặc đổi cỡ cửa sổ trong khi tập.</p>
+                    </div>
+                    <div class="home-guide-card">
+                        <h3><span class="home-guide-step">3</span>Kính Đỏ–Xanh</h3>
+                        <p>Nếu đơn có bài phân thị, đeo kính Phải Đỏ – Trái Xanh đúng chiều, kiểm tra 2 ô màu trên nền trắng, tick xác nhận rồi hoàn tất. Bài đơn thị thì <strong>bịt mắt lành, không đeo kính Đỏ–Xanh</strong>.</p>
+                    </div>
+                </div>
+
+                <div class="home-guide-warn">
+                    <strong>Không bỏ qua hiệu chuẩn:</strong> hiệu chuẩn sai làm sai kích thước góc thị giác và liều trị liệu. Cổng tại nhà cố tình không có chế độ “xem demo bỏ qua”.
+                </div>
+
+                <h3>2.3. An toàn trong buổi tập</h3>
+                <ul>
+                    <li><strong>Bài nhạy sáng</strong> (<code>M7</code>, <code>M9</code>, <code>M10</code>, <code>M12</code>): lần đầu vào bài trong ngày sẽ hiện hộp thoại xác nhận an toàn của phụ huynh. Nếu chưa được bác sĩ sàng lọc động kinh nhạy sáng, tuyệt đối không tập bài này.</li>
+                    <li><strong>Quy tắc 20-20-20:</strong> giữa các bài, hệ thống hiện nhắc nhìn xa khoảng 6 m trong 20 giây.</li>
+                    <li><strong>Trần thời lượng mỗi ngày:</strong> khi đạt trần bác sĩ đặt (mặc định 30 phút, tối đa 45 phút), nút tập bị khóa cho đến ngày hôm sau.</li>
+                    <li><strong>Check-in sau mỗi phiên:</strong> chọn 1 trong 3 mức — 😊 Thoải mái; 😐 Hơi mỏi mắt (nghỉ 5–10 phút); ⚠️ Nhìn đôi / Đau đầu / Chóng mặt.</li>
+                </ul>
+
+                <div class="home-guide-danger">
+                    <strong>⚠️ DỪNG TẬP NGAY</strong> nếu trẻ nhìn đôi, đau đầu hoặc chóng mặt. Chọn mức cảnh báo trong check-in: hệ thống ghi nhận <code>symptom.level = stop</code>, khóa toàn bộ bài tập phần còn lại trong ngày và gửi cảnh báo khẩn “Khẩn an toàn” lên bác sĩ. Liên hệ phòng khám để được hướng dẫn trước khi tập lại.
+                </div>
+
+                <h3>2.4. Đồng bộ, tiến độ &amp; lịch nhắc</h3>
+                <ul>
+                    <li>Thiết bị có thể tập khi mất mạng: kết quả lưu tạm vào hàng đợi an toàn, dòng trạng thái hiển thị <strong>“Chờ đồng bộ: N”</strong>. Khi có mạng trở lại, dữ liệu tự đồng bộ, không tạo bản ghi trùng khi mở lại trang.</li>
+                    <li>Màn hình chính hiển thị tiến độ tuần, bản đồ nhiệt 14 ngày và mức cảnh báo tuân thủ.</li>
+                    <li>Bấm <strong>Thêm lịch nhắc vào điện thoại (.ics)</strong> để tạo lịch lặp lại theo số buổi/tuần trong đơn.</li>
+                    <li>Khi đổi thiết bị hoặc muốn ngừng dùng thiết bị chung, bấm <strong>Thoát thiết bị</strong> để xóa liên kết đã lưu trên máy đó.</li>
+                </ul>
+
+                <h3>2.5. Câu hỏi thường gặp</h3>
+                <table class="home-guide-table">
+                    <thead><tr><th>Tình huống</th><th>Cách xử lý</th></tr></thead>
+                    <tbody>
+                        <tr><td>Trang báo “Liên kết đã hết hiệu lực”</td><td>Link đã hết hạn hoặc bị thu hồi/xoay khóa. Liên hệ phòng khám để cấp link mới.</td></tr>
+                        <tr><td>Trang yêu cầu hiệu chuẩn lại</td><td>Đổi màn hình/thiết bị hoặc trình duyệt bị xóa dữ liệu. Hoàn tất lại 3 bước hiệu chuẩn.</td></tr>
+                        <tr><td>Không thấy bài tập nào</td><td>Đơn chưa có bài hoặc chưa đồng bộ xong dữ liệu đơn; kiểm tra kết nối mạng lần đầu rồi mở lại link.</td></tr>
+                        <tr><td>Đã chọn cảnh báo nhìn đôi/đau đầu</td><td>Nghỉ tập phần còn lại trong ngày, theo dõi triệu chứng và liên hệ phòng khám.</td></tr>
+                    </tbody>
+                </table>
+
+                <p>Xem thêm: <a href="amblyopia_protocol.html">Phác đồ Nhược thị</a> · <a href="post_op_strabismus_protocol.html">Phác đồ Hậu phẫu Lác</a> · <a href="calibration.html">Hiệu chuẩn Thẻ &amp; Kính</a> · <a href="../home.html">Mở cổng Tập tại nhà</a></p>
+            </section>
+        </main>
+    </div>
+    <script src="js/sidebar.js"></script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cân bằng cầu hai mắt (Binocular Spherical Balance) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Khúc xạ · Cân bằng hai mắt</span>
+            <h1>Cân bằng cầu hai mắt (Binocular Spherical Balance)</h1>
+            <p class="doc-lead">So sánh độ rõ của hai mắt sau khi đã cân bằng cầu tương đối, giúp chốt <strong>cầu cuối cùng</strong> cho từng mắt (OD / OS) bằng 3 phương pháp: <strong>phân tách lăng kính</strong> (chuẩn vàng), <strong>che luân phiên / Humphriss</strong> và <strong>Anaglyph Đỏ–Xanh</strong> dự phòng khi không có lăng kính.</p>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">Bác sĩ khúc xạ, KTV, sinh viên thực hành &amp; phụ huynh hiểu quy trình</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Khoảng cách</span>
+                    <span class="doc-fact__value">Nhìn xa (mặc định 4 m; nhập đúng quang lộ thực tế, dùng gương thì cộng tổng quang lộ ×2)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ / Kính</span>
+                    <span class="doc-fact__value">Lăng kính 3Δ BU (OD) / 3Δ BD (OS) + làm mờ +0.75 D hai mắt; hoặc que che luân phiên; hoặc kính Đỏ–Xanh đã hiệu chuẩn</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Cỡ thị tiêu</span>
+                    <span class="doc-fact__value">1 hàng 5 chữ Sloan thật (loadOptotype('sloan')) chuẩn cỡ 20/40 · 20/30 (mặc định) · 20/25</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~1–2 phút cho cả hai mắt</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Test này kiểm tra gì? Khi nào nên dùng?</h2>
+            <p>Sau khi cân bằng cầu tương đối và chốt trụ loạn thị (JCC), bước <strong>cân bằng cầu hai mắt</strong> giúp quyết định mắt nào cần thêm hoặc bớt <strong>0,25 D</strong> để hai mắt đạt độ rõ ngang nhau. Nếu bỏ qua bước này, một mắt có thể bị cộng dư gây mỏi điều tiết, mắt còn lại thiếu cầu gây mờ nhẹ khi nhìn xa.</p>
+            <ul>
+                <li><strong>Bệnh nhân / Phụ huynh:</strong> hiểu cách trả lời “mắt phải rõ hơn, mắt trái rõ hơn hay hai mắt rõ bằng nhau” để buổi đo nhanh và chính xác.</li>
+                <li><strong>KTV / Bác sĩ trẻ:</strong> ưu tiên <strong>phân tách lăng kính</strong> khi có phoropter; chuyển <strong>Luân phiên</strong> hoặc <strong>Anaglyph</strong> khi cần kiểm tra chéo hoặc thiếu dụng cụ.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Chuẩn bị trước khi đo (30 giây)</h2>
+            <ol>
+                <li><strong>Hiệu chuẩn thẻ tín dụng/CCCD</strong> trước khi mở bài để cỡ chữ Sloan 20/40 · 20/30 · 20/25 đúng góc thị giác theo <code>getOptotypeSize(logmar, calib)</code>.</li>
+                <li><strong>Đặt khoảng cách nhìn xa đúng thực tế</strong> và kiểm tra chip <em>Đo tại: X m</em>. Nếu dùng gương phòng khám hẹp, nhập <strong>tổng quang lộ</strong> (bệnh nhân → gương + gương → màn hình, ví dụ 2 m + 2 m = 4 m).</li>
+                <li><strong>Hoàn tất cân bằng cầu tương đối + JCC</strong> trước, rồi đặt làm mờ <strong>+0.75 D</strong> hai mắt (hoặc theo quy trình phòng khám) để giảm điều tiết chủ động khi so sánh.</li>
+                <li><strong>Mở phiên khám</strong> nếu muốn lưu kết quả vào bệnh án. Chưa mở phiên mà bấm Lưu sẽ chỉ cảnh báo và giữ nguyên số đo (không lưu giả).</li>
+            </ol>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Cách làm trên app</h2>
+            <ol>
+                <li>Mở <strong>Cân bằng cầu 2 mắt</strong>. Mặc định vào phương pháp <strong>Lăng kính</strong>, cỡ <strong>20/30</strong>, hiển thị <strong>1 hàng 5 chữ Sloan</strong> sắc nét trên nền trắng <code>#FFFFFF</code>. Chọn cỡ <strong>20/40 / 20/30 / 20/25</strong> tùy thị lực bệnh nhân.</li>
+                <li><strong>Lăng kính (Prism-Dissociated — mặc định):</strong> đặt <strong>3Δ BU (OD)</strong> và <strong>3Δ BD (OS)</strong> kèm làm mờ <strong>+0.75 D</strong> hai mắt, rồi so sánh độ rõ của ảnh hai mắt (hàng dưới OD và hàng trên OS).</li>
+                <li><strong>Luân phiên / Humphriss:</strong> che luân phiên từng mắt trên cùng hàng chữ; bấm <strong>🔀 Đảo chữ</strong> (hoặc phím <kbd>Space</kbd>) sau mỗi lần đổi để tránh bệnh nhân nhớ chữ.</li>
+                <li><strong>Anaglyph Đỏ–Xanh (dự phòng):</strong> đeo kính Đỏ–Xanh đã hiệu chuẩn; app hiển thị 2 hàng Sloan trên nền trắng, hàng trên màu đỏ (<code>window.__anaglyphColors.red</code>, mắt trái kính Xanh thấy) và hàng dưới màu lục lam (<code>window.__anaglyphColors.cyan</code>, mắt phải kính Đỏ thấy), trộn màu <code>multiply</code>. <strong>Ưu tiên phân tách lăng kính khi có phoropter vì sắc sai đỏ–xanh có thể lệch ±0.25 D.</strong></li>
+                <li><strong>Ghi phản hồi và bù cầu:</strong> bấm <strong>OD rõ hơn</strong> (phím <kbd>1</kbd>), <strong>⚖️ Bằng nhau</strong> (phím <kbd>2</kbd>) hoặc <strong>OS rõ hơn</strong> (phím <kbd>3</kbd>). Dùng nhóm <strong>OD</strong> / <strong>OS</strong> với nút <strong>−0.25 / +0.00 / +0.25</strong> để bù cầu nhanh rồi kiểm tra lại.</li>
+                <li><strong>Lưu kết quả:</strong> bấm <strong>Lưu kết quả (S)</strong> (hoặc phím <kbd>S</kbd> toàn cục) để ghi phương pháp, cỡ thị tiêu, kết quả, chỉnh cầu OD/OS và gợi ý lâm sàng vào bệnh án.</li>
+            </ol>
+
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu đọc cho bệnh nhân</span>
+                “Bạn nhìn hàng chữ ở giữa nhé. Bạn thấy chữ ở mắt phải rõ hơn, mắt trái rõ hơn, hay cả hai mắt đều rõ như nhau? Bạn chỉ cần nói ‘phải’, ‘trái’ hoặc ‘bằng nhau’.”
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Cách đọc kết quả nhanh</h2>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Phản hồi</th>
+                            <th>Ý nghĩa lâm sàng</th>
+                            <th>Thao tác xử lý trên app</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>OD rõ hơn</strong></td>
+                            <td>Mắt phải còn thiếu cầu dương tương đối so với mắt trái (hoặc mắt trái bị cộng dư).</td>
+                            <td>Thử thêm <strong>+0.25 D</strong> vào OD (nút <code>+0.25</code> nhóm OD), kiểm tra lại tới khi hai mắt bằng nhau.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>⚖️ Bằng nhau</strong> (Hai mắt rõ bằng nhau)</td>
+                            <td>Đã <strong>cân bằng cầu hai mắt</strong> tại mức cầu hiện tại.</td>
+                            <td>Chốt cầu cuối cho OD/OS, bấm <strong>Lưu kết quả (S)</strong> để ghi bệnh án.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>OS rõ hơn</strong></td>
+                            <td>Mắt trái còn thiếu cầu dương tương đối so với mắt phải (hoặc mắt phải bị cộng dư).</td>
+                            <td>Thử thêm <strong>+0.25 D</strong> vào OS (nút <code>+0.25</code> nhóm OS), kiểm tra lại tới khi hai mắt bằng nhau.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Chưa hiệu chuẩn thẻ:</strong> cỡ chữ Sloan 20/40 · 20/30 · 20/25 có thể sai góc thị giác — luôn kiểm tra hiệu chuẩn trước khi dùng kết quả lâm sàng.</li>
+                <li><strong>Quên làm mờ +0.75 D:</strong> bệnh nhân có thể tự điều tiết làm kết quả cân bằng cầu bị lệch; luôn giữ làm mờ hai mắt khi thực hiện.</li>
+                <li><strong>Dùng Anaglyph thay lăng kính khi có phoropter:</strong> sắc sai đỏ–xanh có thể lệch ±0.25 D — chỉ dùng Anaglyph làm phương pháp dự phòng/kiểm tra chéo.</li>
+                <li><strong>Không đảo chữ khi che luân phiên:</strong> bệnh nhân dễ nhớ chữ cũ; bấm <strong>🔀 Đảo chữ</strong> (Space) sau mỗi lần đổi mắt.</li>
+                <li><strong>Dùng gương mà nhập khoảng cách phòng:</strong> phải nhập tổng quang lộ ×2 (xem Hướng dẫn Hiệu chuẩn → Mirror Mode).</li>
+                <li><strong>Chưa mở phiên khám đã bấm Lưu:</strong> app không lưu giả; bấm “Bắt đầu khám” rồi lưu lại, số đo hiện tại vẫn được giữ nguyên.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="jcc_simulation.html">
+                    <span class="doc-related-card__title">JCC · Khúc xạ loạn thị →</span>
+                    <span class="doc-related-card__desc">Chốt trục và công suất trụ loạn thị trước khi cân bằng cầu hai mắt.</span>
+                </a>
+                <a class="doc-related-card" href="duochrome_test.html">
+                    <span class="doc-related-card__title">Duochrome Test →</span>
+                    <span class="doc-related-card__desc">Kiểm tra cân bằng cầu đơn mắt ±0,25 D bằng nguyên lý sắc sai.</span>
+                </a>
+                <a class="doc-related-card" href="worth4dot.html">
+                    <span class="doc-related-card__title">Worth 4 Dot →</span>
+                    <span class="doc-related-card__desc">Đánh giá dung hợp và ức chế hai mắt sau khi đã cân bằng cầu.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>Nguyên lý Cân bằng cầu hai mắt trên app</h3>
+                <ul>
+                    <li><strong>Cỡ chữ Sloan:</strong> đọc trực tiếp từ <code>getOptotypeSize(logmar, calib)</code> của hệ thống hiệu chuẩn (không sửa công thức px/mm): 20/40 = LogMAR 0.3, 20/30 = 0.2 (mặc định), 20/25 = 0.1. Mỗi hàng gồm 5 chữ Sloan thật tải qua <code>loadOptotype('sloan', ch)</code> (cùng tài sản precache của ETDRS/Snellen), fallback path Sloan nội bộ khi offline/đơn vị test.</li>
+                    <li><strong>Phân tách lăng kính (Prism-Dissociated):</strong> đặt 3Δ BU (OD) / 3Δ BD (OS) + làm mờ +0.75 D hai mắt → so sánh hàng dưới (OD) và hàng trên (OS). Đây là phương pháp chuẩn vàng khi có phoropter.</li>
+                    <li><strong>Che luân phiên / Humphriss:</strong> 1 hàng 5 chữ Sloan ở tâm, đảo chữ bằng Space / nút <em>Đảo chữ</em> để giảm nhớ chữ.</li>
+                    <li><strong>Anaglyph Đỏ–Xanh (dự phòng):</strong> 2 hàng Sloan trên nền trắng <code>#FFFFFF</code>, trộn màu <code>mix-blend-mode: multiply</code> giống Schober; hàng trên màu đỏ <code>window.__anaglyphColors?.red || '#FF4D4D'</code> (mắt trái kính Xanh thấy), hàng dưới màu lục lam <code>window.__anaglyphColors?.cyan || '#4DFFFF'</code> (mắt phải kính Đỏ thấy). Không sửa <code>modules/crosstalk.js</code>.</li>
+                    <li><strong>Bù cầu nhanh:</strong> mỗi mắt OD/OS chỉnh theo bước 0.25 D (nút −0.25 / +0.00 / +0.25), dải −3.00 D → +3.00 D; gợi ý lâm sàng tự cập nhật theo phản hồi OD rõ hơn / OS rõ hơn / Bằng nhau.</li>
+                    <li><strong>Phím tắt:</strong> <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> chọn OD rõ / Bằng nhau / OS rõ; <kbd>Space</kbd> đảo chữ; <kbd>S</kbd> lưu (global, chống bắn đúp); <kbd>Esc</kbd> thoát; <kbd>M</kbd> bật/tắt Mirror Mode (bài nhìn xa thuộc whitelist gương).</li>
+                    <li><strong>EMR:</strong> payload <code>visionTestCompleted</code> với <code>testId: 'binocular-balance'</code>, <code>test_type: 'Binocular Spherical Balance'</code>, <code>eye_tested: 'OU'</code>, và <code>clinical_metrics</code> gồm Phương pháp, Cỡ thị tiêu, Khoảng cách (m), Kết quả, Chỉnh cầu OD (D), Chỉnh cầu OS (D), Gợi ý lâm sàng.</li>
+                </ul>
+            </div>
+        </details>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aniseikonia &amp; Cyclotorsion (Kính Đỏ–Xanh) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Hai mắt · Kính Đỏ–Xanh Anaglyph</span>
+            <h1>Aniseikonia &amp; Cyclotorsion (Kính Đỏ–Xanh)</h1>
+            <p class="doc-lead">Bài chẩn đoán hợp nhất gồm 2 tab trên cùng nền trắng <code>#FFFFFF</code>: <strong>Aniseikonia (%)</strong> — so sánh trực tiếp kích thước ảnh hai mắt kiểu Awaya / Direct Comparison, và <strong>Xoay trục — Cyclotorsion (°)</strong> — đo xoay nhãn cầu kiểu Double Maddox Rod anaglyph. Đeo kính <strong>Đỏ mắt phải (OD) – Xanh mắt trái (OS)</strong>, kênh màu lấy động từ hiệu chuẩn màu của app.</p>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">Trẻ ≥ 6 tuổi &amp; người lớn nghi lệch kích thước ảnh (aniseikonia), song thị nghiêng, liệt cơ chéo trên / dây IV, xoay nhãn cầu sau phẫu thuật</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Khoảng cách</span>
+                    <span class="doc-fact__value">Gần 40 cm (mặc định) hoặc Xa 3–6 m — chuyển bằng nút <strong>Gần | Xa</strong> hoặc phím <kbd>D</kbd>; đổi cự ly khi đang có số đo sẽ hỏi xác nhận</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ / Kính</span>
+                    <span class="doc-fact__value"><strong>Bắt buộc kính Đỏ (Mắt phải OD) – Xanh (Mắt trái OS)</strong> — mục tiêu OD vẽ Lục lam, mục tiêu OS vẽ Đỏ</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn thẻ</span>
+                    <span class="doc-fact__value">Cổng mềm: khuyến nghị hiệu chuẩn <code>px/mm</code> để đúng góc thị giác ~4.5° và khoảng tách vạch; chưa hiệu chuẩn vẫn xem demo (fallback 3.78 px/mm, tỷ lệ % và góc ° không đổi)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Màu kính</span>
+                    <span class="doc-fact__value">Hiệu chuẩn tại <a href="calibration.html#color">Hiệu chuẩn màu sắc</a> để tránh bóng mờ (ghosting) và vùng giao cắt đúng xám</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~2–4 phút cho cả 2 phần (có thể chỉ đo và lưu 1 phần)</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Bài này kiểm tra gì? Khi nào nên dùng?</h2>
+            <p>Hai mắt có thể tiếp nhận ảnh có <strong>kích thước khác nhau</strong> (aniseikonia) hoặc <strong>xoay lệch quanh trục thị giác</strong> (cyclotorsion) dù thị lực từng mắt vẫn tốt. Khi đeo kính Đỏ–Xanh, mỗi mắt chỉ thấy một kênh màu riêng trên nền trắng; bệnh nhân chỉnh thị tiêu cho đến khi hai ảnh cảm nhận bằng nhau / song song, từ đó app suy ra mức lệch.</p>
+            <ul>
+                <li><strong>Tab Aniseikonia (%):</strong> nghi lệch kích thước ảnh sau đeo kính khác công suất, kính áp tròng một bên, nhược thị một mắt, lệch khúc xạ đáng kể, mỏi mắt khi đọc gần.</li>
+                <li><strong>Tab Xoay trục (°):</strong> song thị nghiêng, nghiêng đầu bù trừ, nghi liệt cơ chéo trên / dây IV một bên hoặc hai bên, theo dõi sau mổ lác/giải phóng xoay.</li>
+                <li><strong>Lưu ý:</strong> kết quả chỉ là mốc tham chiếu sàng lọc, không thay thế khám chuyên khoa lác / thần kinh nhãn khoa.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Chuẩn bị trước khi đo (30 giây)</h2>
+            <ol>
+                <li><strong>Đeo đúng kính Đỏ ở Mắt phải (OD) – Xanh ở Mắt trái (OS).</strong> Đeo bên ngoài kính thuốc nếu có. Không đeo ngược kính (Xanh OD – Đỏ OS sẽ đảo toàn bộ chiều kết quả).</li>
+                <li><strong>Phòng hơi tối, giảm nguồn sáng chói xung quanh:</strong> hạn chế bệnh nhân bám khung viền màn hình hoặc môi trường để gồng hợp thị / cyclofusion ngoại vi.</li>
+                <li><strong>Hiệu chuẩn thẻ &amp; màu</strong> tại <a href="calibration.html#color">Hiệu chuẩn</a> nếu dùng máy mới hoặc đổi màn hình.</li>
+                <li><strong>Không dùng Mirror Mode (gương lật ngang):</strong> lật ngang sẽ đảo chiều Excyclotorsion ↔ Incyclotorsion và đổi vị trí nửa OD/OS. Bài này bị loại trừ cứng khỏi Mirror Mode; nếu đang bật, badge báo <em>“🪞 Gương: Tạm nghỉ (bài gần)”</em>.</li>
+                <li><strong>Mở phiên khám</strong> nếu cần lưu vào bệnh án (xem <a href="overview.html">Tổng quan &amp; Lưu hồ sơ</a>).</li>
+            </ol>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Cách làm trên app</h2>
+            <ol>
+                <li>Mở bài <strong>Aniseikonia · Xoay trục</strong>. Bảng bên phải có 2 tab: <strong>Aniseikonia (%)</strong> và <strong>Xoay trục (°)</strong> (phím <kbd>Tab</kbd> hoặc <kbd>1</kbd>/<kbd>2</kbd> để chuyển). Mặc định mở ở cự ly <strong>Gần (0.4 m)</strong>.</li>
+                <li><strong>Tab Aniseikonia:</strong> chọn phương đo <strong>Tổng thể (Overall)</strong>, <strong>Dọc 90°</strong> hoặc <strong>Ngang 180°</strong>. Bệnh nhân nhìn cặp 2 nửa bán nguyệt (OD Lục lam bên phải, OS Đỏ bên trái) và cho biết bên nào trông to hơn; dùng các phím <kbd>←</kbd>/<kbd>→</kbd> hoặc nút <strong>−2% −0.5% +0.5% +2%</strong> để chỉnh đến khi hai nửa bằng nhau. <kbd>Shift</kbd> = 2.0%, <kbd>Alt</kbd> = 0.25%. Có thể bật/tắt <strong>Chấm định thị tâm</strong> và bấm <strong>Đặt lại 0%</strong>.</li>
+                <li><strong>Tab Xoay trục:</strong> chọn mắt xoay (<strong>Xoay OD</strong> / <strong>Xoay OS</strong>; phím <kbd>Space</kbd> đảo nhanh OD ↔ OS), kiểu hiển thị (<strong>2 vạch song song</strong> mặc định — cách nhau dọc ~2°–3°, hoặc <strong>Giao cắt tâm</strong>), và trục gốc (<strong>Ngang 0°</strong> / <strong>Dọc 90°</strong>). Dùng <kbd>↑</kbd>/<kbd>↓</kbd> hoặc nút <strong>−2° −0.5° +0.5° +2°</strong> xoay vạch cho đến khi hai vạch song song (hoặc chồng thành 1 đường nếu chọn giao cắt). <kbd>Shift</kbd> = 2.0°, <kbd>Alt</kbd> = 0.25°.</li>
+                <li>Bấm <strong>👁️ Bắt đầu test (ẩn bảng)</strong> hoặc phím <kbd>H</kbd> để ẩn bảng điều khiển, loại trừ mỏ neo hợp thị / cyclofusion ngoại vi. Khi đang ẩn, bấm <kbd>Enter</kbd> để chốt phần đang đo và hiện lại bảng, hoặc <kbd>Esc</kbd> để hiện lại bảng mà không chốt.</li>
+                <li>Bấm <strong>Ghi nhận phần này</strong> (<kbd>Enter</kbd>) cho từng tab đã đo — pill tổng hợp hiển thị <em>Aniseikonia: Đã ghi / Chưa đo</em> và <em>Xoay trục: Đã ghi / Chưa đo</em>. Có thể lưu 1 phần hoặc cả 2 phần.</li>
+                <li>Bấm <strong>Lưu kết quả</strong> (hoặc phím <kbd>S</kbd>) để ghi vào phiên khám. Chưa mở phiên sẽ bị chặn (fake-save) và giữ nguyên số đo. Bấm <strong>Đặt lại tất cả</strong> để xoá cả 2 tab.</li>
+            </ol>
+
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu — Tab Aniseikonia</span>
+                “Bạn nhìn hai nửa hình bên trái và bên phải. Bạn thấy bên nào to hơn, hay bằng nhau? Mình sẽ chỉnh dần cho đến khi bạn thấy hai bên bằng nhau nhé.”
+            </div>
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu — Tab Xoay trục</span>
+                “Bạn nhìn hai vạch màu. Cho mình biết vạch nào nghiêng và nghiêng theo chiều nào; mình sẽ xoay cho đến khi hai vạch song song với nhau nhé.”
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Cách đọc kết quả nhanh</h2>
+            <p><strong>Quy ước dấu Aniseikonia:</strong> app vẽ đối xứng <code>S_OD = S₀·√r</code>, <code>S_OS = S₀/√r</code> với <code>r = 1 + δ/100</code> (δ ≥ 0) hoặc <code>r = 1/(1 + |δ|/100)</code> (δ &lt; 0). Khi phải phóng to ảnh OD trên màn hình mới thấy bằng nhau → <strong>ảnh cảm nhận OD nhỏ hơn OS</strong> (micropsia OD / macropsia OS). Khi phải phóng to ảnh OS → <strong>ảnh cảm nhận OS nhỏ hơn OD</strong>.</p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Mức</th>
+                            <th>Aniseikonia (%)</th>
+                            <th>Xoay trục (°)</th>
+                            <th>Gợi ý xử trí</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>✅ Bình thường</strong></td>
+                            <td>&lt; 1.0% — Cân bằng kích thước ảnh</td>
+                            <td>&lt; 1.0° — Không có xoay trục đáng kể</td>
+                            <td>Lưu hồ sơ; theo dõi nếu còn mỏi mắt / song thị nghiêng.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>ℹ️ Nhẹ</strong></td>
+                            <td>1.0% – 2.9% — Chênh lệch nhẹ</td>
+                            <td>1.0° – 2.9° — Xoay trục nhẹ</td>
+                            <td>Theo dõi, đối chiếu triệu chứng mỏi mắt / song thị nghiêng / nghiêng đầu.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>⚠️ Trung bình</strong></td>
+                            <td>3.0% – 4.9% — Trung bình</td>
+                            <td>3.0° – 9.9° — Xoay trục trung bình</td>
+                            <td>Aniseikonia: nguy cơ asthenopia / giảm stereo — cân nhắc kính iseikonic hoặc kính áp tròng. Xoay trục: gợi ý liệt cơ chéo trên / dây IV một bên — đối chiếu Parks 3-step &amp; lác đứng.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>⚠️ Nặng</strong></td>
+                            <td>≥ 5.0% — Nặng</td>
+                            <td>≥ 10.0° — Xoay trục nặng</td>
+                            <td>Aniseikonia: nguy cơ phá vỡ hợp thị — đánh giá lệch khúc xạ / hoàng điểm bằng <strong>Amsler / OCT</strong>. Xoay trục: <strong>Excyclotorsion ≥ 10° gợi ý mạnh liệt dây IV hai bên</strong> — cần khám chuyên khoa lác / thần kinh nhãn khoa.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="doc-callout doc-callout--warn">
+                <p><strong>Quy ước dấu Xoay trục (Double Maddox Rod, Canvas Y hướng xuống, góc dương = cùng chiều kim đồng hồ từ góc nhìn bệnh nhân):</strong></p>
+                <ul>
+                    <li><strong>Xoay OD</strong> (OS làm mốc): <code>angleDeg &gt; 0</code> → <strong>Excyclotorsion (Xoay ngoài OD)</strong>; <code>angleDeg &lt; 0</code> → <strong>Incyclotorsion (Xoay trong OD)</strong>.</li>
+                    <li><strong>Xoay OS</strong> (OD làm mốc): <code>angleDeg &lt; 0</code> → <strong>Excyclotorsion (Xoay ngoài OS)</strong>; <code>angleDeg &gt; 0</code> → <strong>Incyclotorsion (Xoay trong OS)</strong>.</li>
+                    <li>Công thức khóa chung: <code>isExcyclo = (testedEye === 'OD') ? (angleDeg &gt; 0) : (angleDeg &lt; 0)</code> khi <code>|angleDeg| ≥ 0.5°</code>.</li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Không ẩn bảng điều khiển khi đo:</strong> chữ và khung trắng bên phải tạo mỏ neo hợp thị / cyclofusion ngoại vi, làm kết quả nhỏ hơn thực tế. Luôn bấm <strong>Bắt đầu test (ẩn bảng)</strong> hoặc <kbd>H</kbd>.</li>
+                <li><strong>Phòng sáng gây bám khung viền màn hình:</strong> ánh sáng phản chiếu hoặc viền màn hình giúp mắt bám mốc ngoại vi (cyclofusion), hạn chế bằng phòng hơi tối và tắt đèn chói.</li>
+                <li><strong>Đeo ngược kính Đỏ–Xanh:</strong> Xanh ở OD / Đỏ ở OS đảo hoàn toàn chiều “OD nhỏ hơn OS” và Excyclo ↔ Incyclo. Kiểm tra lại kính trước mỗi lần đo.</li>
+                <li><strong>Bật Mirror Mode:</strong> lật ngang CSS đảo dấu xoay trục và đổi vị trí nửa ảnh. Bài bị loại trừ cứng khỏi Mirror Mode — tắt gương, nhìn trực tiếp màn hình.</li>
+                <li><strong>Chưa hiệu chuẩn thẻ hoặc màu:</strong> cỡ góc thị giác và khoảng tách vạch có thể lệch; màu kênh chưa khớp gây bóng mờ (ghosting) làm bệnh nhân khó xác định vùng chồng khít.</li>
+                <li><strong>Quên chọn đúng phương đo / mắt xoay:</strong> Aniseikonia dọc 90° và ngang 180° có thể khác nhau; Xoay trục phải đúng mắt đo (OD/OS) vì quy ước dấu khác nhau giữa hai mắt.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="schober_test.html">
+                    <span class="doc-related-card__title">Schober Test (Đo lác ẩn) →</span>
+                    <span class="doc-related-card__desc">Đo lác ẩn ngang/đứng trên cùng nền trắng kính Đỏ–Xanh.</span>
+                </a>
+                <a class="doc-related-card" href="maddox_grid.html">
+                    <span class="doc-related-card__title">Maddox Grid (Xa/Gần &amp; AC/A) →</span>
+                    <span class="doc-related-card__desc">Đo lệch hướng nhìn bằng que Maddox và tính AC/A.</span>
+                </a>
+                <a class="doc-related-card" href="worth4dot.html">
+                    <span class="doc-related-card__title">Worth 4 Dot test →</span>
+                    <span class="doc-related-card__desc">Kiểm tra hợp thị / ức chế / song thị bằng kính Đỏ–Xanh.</span>
+                </a>
+                <a class="doc-related-card" href="amsler_grid.html">
+                    <span class="doc-related-card__title">Amsler Grid (Bản đồ hoàng điểm) →</span>
+                    <span class="doc-related-card__desc">Đối chiếu khi Aniseikonia ≥ 5% hoặc nghi biến dạng hoàng điểm.</span>
+                </a>
+                <a class="doc-related-card" href="calibration.html">
+                    <span class="doc-related-card__title">Hiệu chuẩn kích thước &amp; màu kính →</span>
+                    <span class="doc-related-card__desc">Hiệu chuẩn px/mm và kênh Đỏ–Xanh để tránh ghosting.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>Quang học &amp; Điều khiển</h3>
+                <ul>
+                    <li><strong>Nguyên lý màu:</strong> nền trắng <code>#FFFFFF</code>, hòa trộn <code>multiply</code>; OD vẽ Lục lam (<code>window.__anaglyphColors?.cyan || '#4DFFFF'</code>), OS vẽ Đỏ (<code>window.__anaglyphColors?.red || '#FF4D4D'</code>), chấm định thị chung <code>#000000</code>. Vùng giao cắt tạo xám đậm để kiểm chứng chồng khít.</li>
+                    <li><strong>Cỡ thị tiêu Aniseikonia:</strong> góc thị giác ~4.5° tại cự ly đo: <code>2 × D_mm × tan(2.25°) × pxPerMm</code> (fallback 3.78 px/mm khi demo), kẹp trong [18%, 55%] của <code>min(stageW, stageH)</code>. Bước chuẩn 0.5% (<code>Shift</code>: 2.0%, <code>Alt</code>: 0.25%), phạm vi ±25%.</li>
+                    <li><strong>Xoay trục:</strong> 2 vạch mảnh dài, 1 vạch mốc chuẩn (0° ngang hoặc 90° dọc), vạch kia xoay quanh tâm theo bước 0.5° (<code>Shift</code>: 2.0°, <code>Alt</code>: 0.25°), phạm vi ±25°. Kiểu 2 vạch song song tách dọc ~2°–3° giúp đo được cả khi có lác đứng và hạn chế cyclofusion nhân tạo; kiểu giao cắt đồng tâm dùng khi cần đối chiếu.</li>
+                    <li><strong>Phím tắt:</strong> <kbd>←</kbd>/<kbd>→</kbd> (hoặc <kbd>↑</kbd>/<kbd>↓</kbd> ở Aniseikonia) ±0.5%; <kbd>Tab</kbd> hoặc <kbd>1</kbd>/<kbd>2</kbd> chuyển tab; <kbd>D</kbd> đổi Gần/Xa; <kbd>H</kbd> ẩn/hiện bảng; <kbd>Space</kbd> đảo mắt OD ↔ OS; <kbd>Enter</kbd> chốt phần đang đo (và hiện lại bảng nếu đang ẩn); <kbd>Esc</kbd> hiện lại bảng hoặc quay lại bài trước; <kbd>S</kbd> lưu kết quả.</li>
+                    <li><strong>Lưu trữ:</strong> mỗi lần lưu phát <code>visionTestCompleted</code> với <code>clinical_metrics</code> phẳng (cự ly, phương đo, giá trị %, mắt đo, giá trị °, kiểu đo) và payload cấu trúc <code>aniseikonia_cyclotorsion_payload</code> (<code>schemaVersion: 1</code>) để hydrate cùng phiên; tự đồng bộ Outbox B7 với <code>docId = diag-binocular-aniseikonia-cyclotorsion-&lt;ts&gt;</code>.</li>
+                    <li><strong>Mirror Mode bị loại trừ cứng</strong> vì lật ngang anaglyph đảo chiều Excyclotorsion ↔ Incyclotorsion và đổi vị trí nửa OD/OS.</li>
+                </ul>
+            </div>
+        </details>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

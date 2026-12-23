@@ -1,0 +1,430 @@
+/* ============================================================
+   A4 — Aniseikonia & Cyclotorsion (Kính Đỏ–Xanh Anaglyph)
+   css/aniseikonia_cyclotorsion.css
+
+   File riêng (không chạm css/style.css hay css/ui_kit.css).
+   Chỉ dùng token --vt-* (fallback màu chuẩn); 0 z-index (kể cả số cứng).
+   Nút chạm ≥ 44×44 px; responsive 390×844 không tràn ngang.
+   ============================================================ */
+
+/* ---------- 1. Shell Khuôn B: Stage + Sidepanel ---------- */
+.ac-root,
+.ac-shell {
+  overflow: hidden;
+  background: var(--vt-surface, #ffffff);
+}
+
+.ac-shell [hidden] {
+  display: none !important;
+}
+
+.ac-panel {
+  text-align: left;
+  color: var(--vt-text, #0f172a);
+}
+
+.ac-panel [hidden] {
+  display: none !important;
+}
+
+/* Vùng quang học: canvas phủ kín, nền trắng, không khung viền đè thị tiêu. */
+.ac-stage {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.ac-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+}
+
+/* Khi đo: ẩn sidepanel, stage chiếm toàn bộ khung (chống hợp thị ngoại vi). */
+.ac-shell.is-testing > .ac-panel {
+  display: none;
+}
+
+.ac-show-panel {
+  position: absolute;
+  top: var(--vt-gap-sm, 8px);
+  right: var(--vt-gap-sm, 8px);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  font-size: var(--vt-font-label, 0.875rem);
+  opacity: 0.85;
+}
+
+/* ---------- 2. Header / nhắc đeo kính ---------- */
+.ac-head.vt-hud--top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px) var(--vt-gap-sm, 8px);
+  padding: 8px 10px;
+  border-radius: var(--vt-radius-md, 10px);
+}
+
+.ac-title {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.ac-tab-seg.vt-segmented,
+.ac-mode-seg.vt-segmented,
+.ac-seg.vt-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+  padding: 3px;
+  box-sizing: border-box;
+}
+
+.ac-tab-seg.vt-segmented > button,
+.ac-mode-seg.vt-segmented > button,
+.ac-seg.vt-segmented > button,
+.ac-panel .vt-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.ac-tab-seg.vt-segmented > button,
+.ac-mode-seg.vt-segmented > button,
+.ac-seg.vt-segmented > button {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  font-size: var(--vt-font-label, 0.875rem);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ac-tab-seg.vt-segmented > button[aria-pressed="true"],
+.ac-mode-seg.vt-segmented > button[aria-pressed="true"],
+.ac-seg.vt-segmented > button[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+.ac-distance {
+  white-space: nowrap;
+}
+
+.ac-designation {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.ac-instruction {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+/* ---------- 3. Khối điều khiển theo tab ---------- */
+.ac-panel-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vt-gap-sm, 8px);
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+}
+
+.ac-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ac-field__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--vt-text-muted, #64748b);
+}
+
+.ac-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px;
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface-muted, #f8fafc);
+  text-align: center;
+}
+
+.ac-big-value {
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--vt-text, #0f172a);
+}
+
+.ac-desc {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--vt-text, #0f172a);
+}
+
+.ac-class {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--vt-text-soft, #475569);
+}
+
+.ac-class[data-tone="success"] {
+  color: var(--vt-success-hover, #047857);
+}
+
+.ac-class[data-tone="info"] {
+  color: var(--vt-info-text, #1e3a8a);
+}
+
+.ac-class[data-tone="warning"] {
+  color: var(--vt-warning-text, #92400e);
+}
+
+.ac-note {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--vt-text-soft, #475569);
+}
+
+.ac-step-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ac-step-row .ac-step-btn {
+  padding: 6px 4px;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ac-toggle input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  accent-color: var(--vt-primary, #2563eb);
+}
+
+.ac-part-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* ---------- 4. Pill tổng hợp 2 phần ---------- */
+.ac-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px);
+}
+
+.ac-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: 999px;
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.ac-pill.is-saved {
+  border-color: var(--vt-success-hover, #047857);
+  background: var(--vt-success-soft, #ecfdf5);
+  color: var(--vt-success-hover, #047857);
+}
+
+/* ---------- 5. HUD dưới + trạng thái ---------- */
+.ac-actions.vt-hud-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ac-actions-row.vt-hud-bottom__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.ac-actions-row.vt-hud-bottom__actions > .vt-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+
+.ac-actions .vt-hud-bottom__hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+.ac-status {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-surface-muted, #f8fafc);
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.ac-status[data-tone="warning"] {
+  border: 1px solid var(--vt-warning-border, #f59e0b);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+}
+
+.ac-status[data-tone="success"] {
+  border: 1px solid var(--vt-success-hover, #047857);
+  background: var(--vt-success-soft, #ecfdf5);
+  color: var(--vt-success-hover, #047857);
+}
+
+/* ---------- 6. Khối báo cáo EMR .emr-ac-card ---------- */
+.emr-ac-card {
+  margin: 0 0 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-left: 4px solid var(--vt-primary, #2563eb);
+  border-radius: var(--vt-radius-md, 10px);
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text, #0f172a);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.emr-ac-title {
+  margin: 0 0 8px 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.emr-ac-section-title {
+  margin: 6px 0 3px 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.emr-ac-line,
+.emr-ac-interpret {
+  margin: 3px 0;
+}
+
+/* ---------- 7. Responsive Khuôn B: 390×844 ---------- */
+@media (max-width: 900px) {
+  .ac-shell.vt-shell--split {
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  .ac-shell.vt-shell--split > .ac-stage {
+    flex: 1 1 auto;
+    min-height: 42vh;
+  }
+
+  .ac-panel {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    border-left: 0;
+    border-top: 1px solid var(--vt-border, #e2e8f0);
+  }
+}
+
+@media (max-width: 600px) {
+  .ac-panel {
+    padding: 10px;
+    overflow-x: hidden;
+  }
+
+  .ac-tab-seg.vt-segmented > button,
+  .ac-mode-seg.vt-segmented > button,
+  .ac-seg.vt-segmented > button {
+    font-size: 0.76rem;
+    padding: 6px 4px;
+  }
+
+  .ac-part-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .ac-step-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ac-actions-row.vt-hud-bottom__actions > .vt-btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---------- 8. In báo cáo ---------- */
+@media print {
+  .emr-ac-card,
+  .emr-ac-card--print {
+    width: 100%;
+    max-width: 100%;
+    margin: 0 0 14px 0;
+    padding: 10px 12px;
+    border: 1px solid #000000;
+    border-left: 4px solid var(--vt-primary, #2563eb);
+    border-radius: 0;
+    background: #ffffff !important;
+    color: #000000 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    box-sizing: border-box;
+  }
+
+  .emr-ac-title,
+  .emr-ac-section-title,
+  .emr-ac-line,
+  .emr-ac-interpret {
+    color: #000000 !important;
+  }
+}

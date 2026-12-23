@@ -1,0 +1,157 @@
+/* ============================================================
+   A3 — Khám Hai mắt nhìn xa & tách Worth 4 Dot Xa/Gần
+   css/binocular_distance_a3.css
+
+   File riêng (Không chạm css/style.css hay css/ui_kit.css).
+   Chỉ dùng token --vt-* (fallback màu chuẩn); 0 z-index cứng.
+   Nút chạm ≥ 44×44 px; mobile 390×844 không tràn ngang.
+   ============================================================ */
+
+/* ---------- 1. Segmented chuyển Gần | Xa ---------- */
+.sch-mode-seg.vt-segmented,
+.dv-mode-seg.vt-segmented,
+.w4d-mode-seg.vt-segmented {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+  padding: 3px;
+  box-sizing: border-box;
+}
+
+.sch-mode-seg.vt-segmented > button,
+.dv-mode-seg.vt-segmented > button,
+.w4d-mode-seg.vt-segmented > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: var(--vt-font-label, 0.875rem);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sch-mode-seg.vt-segmented > button[aria-pressed="true"],
+.dv-mode-seg.vt-segmented > button[aria-pressed="true"],
+.w4d-mode-seg.vt-segmented > button[aria-pressed="true"] {
+  background: var(--vt-primary, #2563eb);
+  color: var(--vt-on-primary, #ffffff);
+}
+
+/* ---------- 2. Chip trần màn hình / cự ly ---------- */
+.sch-cap-chip,
+.dv-cap-chip,
+.w4d-distance-chip {
+  border-color: var(--vt-warning-border, #f59e0b);
+  background: var(--vt-warning-bg, #fffbeb);
+  color: var(--vt-warning-text, #92400e);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sch-cap-chip[hidden],
+.dv-cap-chip[hidden],
+.w4d-distance-chip[hidden] {
+  display: none !important;
+}
+
+/* ---------- 3. Cảnh báo mềm (hẹp / trần màn hình) ---------- */
+.dv-narrow-warning.vt-banner {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.dv-narrow-warning[hidden] {
+  display: none !important;
+}
+
+/* ---------- 4. Dòng gợi ý / trạng thái đã lưu ---------- */
+.sch-shortcut-hint {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--vt-text-soft, #475569);
+}
+
+.dv-far-bi-hint {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--vt-info-border, #93c5fd);
+  border-radius: var(--vt-radius-sm, 6px);
+  background: var(--vt-info-bg, #eff6ff);
+  color: var(--vt-info-text, #1e3a8a);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.dv-far-bi-hint[hidden] {
+  display: none !important;
+}
+
+.w4d-saved-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vt-gap-xs, 6px);
+  margin: 0;
+}
+
+.w4d-saved-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--vt-border, #e2e8f0);
+  border-radius: 999px;
+  background: var(--vt-surface, #ffffff);
+  color: var(--vt-text-soft, #475569);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.w4d-saved-pill.is-saved {
+  border-color: var(--vt-success-hover, #047857);
+  background: var(--vt-success-soft, #ecfdf5);
+  color: var(--vt-success-hover, #047857);
+}
+
+/* ---------- 5. Responsive Khuôn B: 390×844 ---------- */
+@media (max-width: 900px) {
+  .sch-mode-seg.vt-segmented,
+  .dv-mode-seg.vt-segmented,
+  .w4d-mode-seg.vt-segmented {
+    flex-wrap: nowrap;
+  }
+
+  .dv-sidebar .dv-mode-seg.vt-segmented > button {
+    padding: 6px 4px;
+    font-size: 0.68rem;
+    min-height: 44px;
+  }
+
+  .dv-narrow-warning.vt-banner {
+    font-size: 0.68rem;
+    padding: 5px 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .sch-mode-seg.vt-segmented > button,
+  .w4d-mode-seg.vt-segmented > button {
+    font-size: 0.78rem;
+    padding: 6px 4px;
+  }
+
+  .dv-sidebar .dv-mode-seg.vt-segmented > button {
+    font-size: 0.64rem;
+    padding: 6px 3px;
+  }
+
+  .w4d-metrics .vt-hud__chip {
+    font-size: 0.68rem;
+  }
+}

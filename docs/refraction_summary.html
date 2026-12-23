@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tóm tắt Khúc xạ &amp; Hai mắt (EMR) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Khúc xạ · Hai mắt · EMR</span>
+            <h1>Tóm tắt Khúc xạ &amp; Hai mắt (EMR)</h1>
+            <p class="doc-lead">Biểu mẫu tổng hợp một trang cho hồ sơ bệnh án: so sánh <strong>Kính đang đeo</strong> với <strong>Khúc xạ chủ quan</strong> (OD/OS, SE, Δ, PD, thị lực), ghi <strong>Cover Test Xa 4 m / Gần 40 cm</strong> có ký hiệu chuẩn nhãn khoa và xác định <strong>Mắt chủ đạo</strong>. Kết quả lưu append-only vào phiên khám, tự hiện trên báo cáo EMR (Modal / In A4 / PDF) và đồng bộ lên Outbox Firestore như các bài chẩn đoán khác.</p>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dành cho</span>
+                    <span class="doc-fact__value">Bác sĩ khúc xạ, KTV nhãn khoa, sinh viên thực hành</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Cự ly tham chiếu</span>
+                    <span class="doc-fact__value">Cover Test Xa 4 m · Gần 40 cm · PD xa/gần hoặc đơn mắt</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ</span>
+                    <span class="doc-fact__value">Phoropter/khay kính thử, que che, thanh lăng kính, thẻ lỗ Miles/Dolman, kính mờ +1.50 D</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~1–2 phút nhập tay; tự nạp nhanh từ các bài đo trong phiên</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn</span>
+                    <span class="doc-fact__value">Không chặn bởi cổng hiệu chuẩn thẻ — biểu mẫu nhập kết quả, không vẽ optotype</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Mục đích &amp; vị trí trong phiên khám</h2>
+            <p>Bài <strong>Tóm tắt Khúc xạ (EMR)</strong> không tạo hình thị tiêu mới; đây là nơi chốt và chuẩn hóa toàn bộ dữ liệu khúc xạ – hai mắt của một phiên thành một khối thống nhất trong bệnh án. Dùng ở cuối phiên, sau khi đã đo thị lực xa/gần, JCC, FCC/Add và Cover Test.</p>
+            <ul>
+                <li><strong>Chống thất lạc:</strong> mọi thông số quan trọng nằm trong một bản ghi <code>emr-refraction-summary</code> với schema <code>refraction_summary_payload</code> phiên bản 1, có thể đọc lại để điền form và dựng báo cáo.</li>
+                <li><strong>Không phá dữ liệu cũ:</strong> lưu nhiều lần trong cùng phiên là append-only (mỗi lần một bản ghi mới); khi mở lại bài, form tự nạp bản ghi mới nhất của đúng phiên. Đổi bệnh nhân hoặc kết thúc phiên sẽ xóa sạch form để tránh lẫn thông tin giữa hai bệnh nhân.</li>
+                <li><strong>An toàn dữ liệu:</strong> Remote chỉ nhận số khúc xạ/ký hiệu Cover Test/Mắt chủ đạo đã ẩn danh; <em>không truyền</em> tên, năm sinh, số điện thoại, mã bệnh nhân và không truyền chuỗi ghi chú tự do.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Nhập Khúc xạ: Kính đang đeo vs Khúc xạ chủ quan</h2>
+            <h3>2.1. Quy ước nhập</h3>
+            <ul>
+                <li><strong>Cầu (Sph):</strong> từ −25.00 đến +25.00 D, bước 0.25 D. Gõ <code>PL</code>, <code>plano</code> hoặc <code>0</code> đều hiểu là 0 D (hiển thị <em>Plano</em> hoặc <em>+0.00 D</em>).</li>
+                <li><strong>Trụ (Cyl):</strong> quy ước <strong>trụ âm</strong> (0.00 đến −12.00 D, bước 0.25 D). Hệ thống vẫn nhận giá trị dương đến +12.00 D cho kính cũ từ nơi khác nhưng hiển thị nhắc quy ước trụ âm; không tự ép đổi dấu.</li>
+                <li><strong>Trục (Axis):</strong> số nguyên <strong>1–180°</strong>. Nhập <code>0</code> tự quy về <code>180°</code>. Khi <code>Cyl</code> khác 0, <strong>bắt buộc</strong> có trục trong 1–180°; nếu <code>Cyl = 0</code> hoặc bỏ trống, ô trục tự khóa và xóa về rỗng.</li>
+                <li><strong>Add:</strong> 0.00 đến +4.00 D, bước 0.25 D — để trống nếu không lão thị.</li>
+                <li><strong>Thị lực xa / gần:</strong> ô chữ tự do ngắn (tối đa 24 ký tự) kèm gợi ý như <code>20/20</code>, <code>10/10</code>, <code>0.00 LogMAR</code>, <code>ĐNT 1m</code>, <code>BTT</code>, <code>ST+</code>, <code>N5</code>, <code>J1</code>.</li>
+            </ul>
+
+            <h3>2.2. Tự tính toán chỉ đọc</h3>
+            <ul>
+                <li><strong>Cầu tương đương:</strong> <code>SE = Sph + (Cyl || 0) / 2</code>, làm tròn 2 chữ số thập phân.</li>
+                <li><strong>Bất đồng khúc xạ:</strong> <code>|SE_OD − SE_OS|</code>.</li>
+                <li><strong>So sánh Kính mới − Kính cũ:</strong> <code>ΔSph</code>, <code>ΔCyl</code> và <code>ΔAxis</code> theo góc vòng 180°: <code>min(|a1 − a2|, 180 − |a1 − a2|)</code> (ví dụ 175° so với 5° là 10°, không phải 170°). ΔAxis chỉ tính khi cả hai mắt có <code>|Cyl| ≥ 0.25 D</code>.</li>
+            </ul>
+            <div class="doc-script">
+                <span class="doc-script__label">Mẹo nhập nhanh</span>
+                Nhập <strong>Kính đang đeo</strong> trước (kính bệnh nhân mang tới), rồi bấm <strong>📋 Chép Kính cũ → Chủ quan</strong> để điền sẵn nền Khúc xạ chủ quan và chỉ sửa các thay đổi sau đo. Nếu Khúc xạ chủ quan đã có dữ liệu, hệ thống hỏi xác nhận trước khi ghi đè.
+            </div>
+
+            <h3>2.3. Khoảng cách đồng tử (PD)</h3>
+            <ul>
+                <li><strong>Hai mắt (binocular):</strong> nhập PD xa (45–80 mm) và PD gần (42–78 mm), bước 0.5 mm — hiển thị dạng <code>62/60 mm</code>.</li>
+                <li><strong>Đơn mắt (monocular):</strong> nhập OD (22–42 mm) và OS (22–42 mm), bước 0.5 mm; khi đủ hai mắt tự tính <code>Tổng = OD + OS</code>.</li>
+                <li><strong>Cảnh báo mềm (không chặn lưu):</strong> vàng khi <code>PD gần &gt; PD xa</code> hoặc chênh lệch <code>PD xa − PD gần &gt; 6 mm</code>. Luôn đối chiếu lại cách đặt thước và tư thế bệnh nhân.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Cover Test có cấu trúc (Xa 4 m / Gần 40 cm)</h2>
+            <p>Hai bản ghi độc lập cho <strong>Nhìn xa — 4 m</strong> và <strong>Nhìn gần — 40 cm</strong>. Chọn hiệu chỉnh <code>SC</code> (không kính), <code>CC</code> (có kính đang đeo) hoặc <code>CC_NEW</code> (có kính thử mới) cho từng khoảng cách.</p>
+
+            <h3>3.1. Quy trình thực hiện</h3>
+            <ol>
+                <li><strong>Cover – Uncover Test (UCT) — phát hiện lác hiện:</strong> bệnh nhân cố định thị mục tiêu; che một mắt và quan sát mắt còn lại có vọt nhãn không; bỏ che và quan sát mắt vừa che có chuyển động chỉnh lại không. Ghi <em>Chính thị (Ortho)</em> nếu không có chuyển động; <em>Lác hiện từng lúc</em> hoặc <em>Lác hiện hằng định</em> nếu có lệch, kèm mắt lệch OD/OS/Luân phiên.</li>
+                <li><strong>Alternate Cover Test (ACT) — đo tổng góc lệch:</strong> che luân phiên hai mắt nhanh để phá hợp thị và bẻ lệch tối đa; đặt <strong>thanh lăng kính</strong> trước mắt theo hướng ngược chiều lệch, tăng dần đến khi mắt hết vọt nhãn. Ghi số lăng kính (Δ) theo bước nhanh 2 Δ (ngang) hoặc 1 Δ (đứng).</li>
+                <li><strong>Phân biệt lác ẩn (Phoria):</strong> khi mở che hai mắt, mắt lệch trở về đúng vị trí — ghi loại <em>Lác ẩn — ACT</em> (XP/EP). Nếu chỉ lệch lúc mở che và còn hồi phục, đánh giá thêm <strong>tốc độ hồi phục</strong>: Nhanh / Trung bình / Chậm (chỉ hiện với Phoria và Lác hiện từng lúc).</li>
+                <li><strong>Thành phần đứng:</strong> nếu có lệch dọc, chọn <code>RHT</code> (OD cao — Right Hyper) hoặc <code>LHT</code> (OS cao — Left Hyper) và nhập lăng kính đứng 0–40 Δ, bước 1 Δ.</li>
+                <li><strong>Lưu ghi chú ngắn</strong> (≤120 ký tự) nếu cần bối cảnh lâm sàng — ghi chú chỉ nằm trên máy chính/EMR, không gửi sang điện thoại Remote.</li>
+            </ol>
+
+            <h3>3.2. Bảng ký hiệu chuẩn trên app</h3>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Loại lệch</th>
+                            <th>Ngoại thị (Exo)</th>
+                            <th>Nội thị (Eso)</th>
+                            <th>Đứng</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Chính thị (Ortho)</strong></td>
+                            <td colspan="2"><code>Ortho</code></td>
+                            <td>—</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Lác ẩn — Phoria</strong></td>
+                            <td><code>XP</code> / <code>XP'</code></td>
+                            <td><code>EP</code> / <code>EP'</code></td>
+                            <td><code>RHT</code> / <code>LHT</code> (thêm <code>'</code> nếu gần)</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Lác hiện từng lúc</strong></td>
+                            <td><code>X(T)</code> / <code>X(T)'</code></td>
+                            <td><code>E(T)</code> / <code>E(T)'</code></td>
+                            <td><code>RHT</code> / <code>LHT</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Lác hiện hằng định</strong></td>
+                            <td><code>XT</code> / <code>XT'</code></td>
+                            <td><code>ET</code> / <code>ET'</code></td>
+                            <td><code>RHT</code> / <code>LHT</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Dấu <code>'</code> (prime)</strong> gắn sau mã khi đo ở <strong>nhìn gần 40 cm</strong>. Ví dụ hiển thị đầy đủ: <code>CC Xa: X(T) 16Δ OS (hồi phục trung bình) · Gần: XP' 8Δ (hồi phục nhanh)</code>.</p>
+            <p>Khi chọn lác hiện (từng lúc/hằng định), ô <strong>Mắt lệch</strong> hiện ra để chọn OD, OS hoặc ALT (luân phiên). Khi chọn Ortho, các ô hướng/lăng kính tự xóa để tránh dữ liệu thừa.</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Xác định Mắt chủ đạo</h2>
+            <p>Ghi nhận mắt dùng để định vị và hợp thị chính. Chọn kết quả: <strong>OD</strong> (mắt phải), <strong>OS</strong> (mắt trái), <strong>Không rõ / Luân phiên</strong> hoặc <strong>Chưa đo</strong>. Chọn phương pháp đã dùng:</p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Phương pháp</th>
+                            <th>Cách làm nhanh</th>
+                            <th>Lưu ý</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Lỗ nhìn Miles</strong> (mặc định — Hole-in-the-card)</td>
+                            <td>Bệnh nhân giơ tấm thẻ có lỗ nhỏ trước mặt, hai tay duỗi thẳng; nhìn mục tiêu xa qua lỗ. Quan sát tay nào đưa thẻ về trước mắt.</td>
+                            <td>Lặp lại 2–3 lần để tránh ngẫu nhiên; phù hợp cả trẻ lớn và người lớn.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Thẻ lỗ Dolman</strong></td>
+                            <td>Dùng thẻ có lỗ ở một bên; bệnh nhân nhìn qua lỗ với một mắt, che mắt còn lại — kiểm tra mắt nào được ưu tiên khi chuyển thẻ.</td>
+                            <td>Hữu ích khi trẻ hợp tác kém với thẻ cầm hai tay.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Làm mờ cảm giác +1.50 D</strong></td>
+                            <td>Đặt kính +1.50 D trước một mắt rồi trước mắt kia; mắt nào không bị mờ làm giảm thị lực sẽ là mắt chủ đạo.</td>
+                            <td>Dùng khi không có thẻ lỗ hoặc cần kiểm tra chéo; tránh ở trẻ nhỏ chưa hợp tác.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Ngón tay Porta</strong></td>
+                            <td>Bệnh nhân nhìn xa qua khe giữa hai ngón tay đưa ra trước mặt; quan sát ngón tay che mắt nào.</td>
+                            <td>Nhanh, chỉ mang tính sàng lọc.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Khác</strong></td>
+                            <td>Ghi phương pháp riêng vào ô ghi chú ngắn (≤80 ký tự).</td>
+                            <td>Ví dụ: ly thuyết ưu thế mắt khi đọc.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Trên điện thoại Remote, khi bác sĩ đứng xa bệnh nhân cầm thẻ lỗ Miles, có thể chấm nhanh <strong>OD / OS / Không rõ</strong> ở nhóm nút lựa chọn (không cần gõ ghi chú).</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Nhận định tham chiếu tự động</h2>
+            <p>Hệ thống sinh câu nhận định tham chiếu ngay trên báo cáo. Hiển thị <strong>⚠️</strong> khi có ít nhất một cờ:</p>
+            <ul>
+                <li><strong>Bất đồng khúc xạ ≥ 1.50 D</strong> — nguy cơ nhược thị / bất đồng ảnh, cần đánh giá thêm.</li>
+                <li><strong>Thay đổi đơn kính lớn so với kính đang đeo:</strong> <code>|ΔSph| ≥ 0.75 D</code>, <code>|ΔCyl| ≥ 0.50 D</code> hoặc <code>ΔAxis ≥ 15°</code> (khi <code>|Cyl| ≥ 0.75 D</code>) — nhắc tư vấn thích nghi kính mới.</li>
+                <li><strong>Cover Test bất thường:</strong> lác hiện (hằng định hoặc từng lúc); lác ẩn lớn (<code>Exo ≥ 6Δ</code> xa / <code>≥ 10Δ</code> gần; <code>Eso ≥ 4Δ</code> xa / <code>≥ 6Δ</code> gần; <code>đứng ≥ 2Δ</code>); hoặc hồi phục chậm.</li>
+            </ul>
+            <p>Nếu mọi thông số trong giới hạn tham chiếu, câu nhận định là: <strong>✅ Khúc xạ &amp; trục nhãn cầu trong giới hạn tham chiếu (đối chiếu triệu chứng lâm sàng)</strong>.</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Nạp tự động, Lưu EMR, In A4 / PDF &amp; Remote</h2>
+            <h3>6.1. Nút “📥 Nạp từ phiên” (không phá hủy)</h3>
+            <p>Quét kết quả các bài đã đo trong phiên hiện tại, lấy bản ghi mới nhất của từng loại và chỉ điền vào các ô <strong>đang trống</strong> của Khúc xạ chủ quan:</p>
+            <ul>
+                <li><strong>VA xa OD/OS:</strong> ETDRS Distance VA, Snellen Chart, Auto Distance VA, Auto BCVA (Crowding Eval), Tumbling E, LogMAR Distance VA.</li>
+                <li><strong>VA gần OD/OS:</strong> Near LogMAR, Near N-Point, Auto Near VA.</li>
+                <li><strong>Cyl &amp; Axis:</strong> JCC (Jackson Cross Cylinder) — chỉ lấy chế độ <em>mục tiêu thật</em>, bỏ qua chế độ mô phỏng — hoặc Axis từ Astigmatism Dial (Rule of 30).</li>
+                <li><strong>Add:</strong> lấy từ FCC Near Cross Cylinder (40 cm).</li>
+            </ul>
+            <p>Ô bác sĩ đã nhập tay sẽ <strong>giữ nguyên</strong>; sau khi nạp, app báo số trường đã điền. Muốn làm lại, bấm <strong>↺ Đặt lại</strong> (có xác nhận nếu form đã có dữ liệu).</p>
+
+            <h3>6.2. Lưu &amp; báo cáo EMR</h3>
+            <ul>
+                <li><strong>Lưu vào EMR (S):</strong> bấm nút hoặc nhấn phím <kbd>S</kbd> khi <em>không ở trong ô nhập</em> (gõ chữ “S”/“ST+” trong ô thị lực không kích hoạt lưu). Phím <kbd>Esc</kbd> thoát bài.</li>
+                <li><strong>Chưa mở phiên khám:</strong> app chặn lưu giả, cảnh báo và giữ nguyên toàn bộ số liệu trên form.</li>
+                <li><strong>Lưu nhiều lần trong một phiên:</strong> mỗi lần là một bản ghi append-only mới; báo cáo và lịch sử dùng bản ghi mới nhất.</li>
+                <li><strong>Trên báo cáo:</strong> khối <em>Tóm tắt Khúc xạ &amp; Hai mắt</em> nằm ngay đầu Phần I (trước bảng kết quả các bài lẻ) và không lặp lại trong bảng kết quả; hoạt động cho cả Modal xem, In A4 và Xuất PDF (khổ in 190 mm).</li>
+            </ul>
+
+            <h3>6.3. Chấm nhanh qua Remote điện thoại</h3>
+            <p>Khi mở bài trên màn chính, điện thoại nhận <strong>Generic View</strong> gồm các thẻ Chủ quan OD/OS, Kính cũ OD/OS, PD, Cover Xa/Gần, Mắt chủ đạo. Có thể chuyển đích <strong>Cover Xa / Cover Gần</strong>, chọn <strong>Ortho / XP / EP / X(T)/XT / E(T)/ET</strong>, chỉnh lăng kính <strong>−2Δ / +2Δ</strong>, chấm nhanh <strong>Mắt chủ đạo OD / OS / Không rõ</strong>, bấm <strong>Nạp từ phiên</strong>, <strong>Chép Kính cũ → Chủ quan</strong> và <strong>Lưu</strong>. Mirror chỉ chứa số liệu ẩn danh — không có thông tin bệnh nhân và không có ghi chú tự do.</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>7. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Nhập trụ dương:</strong> app nhận nhưng nhắc quy ước trụ âm — khi chép vào hồ sơ nên chuẩn hóa về trụ âm và kiểm tra lại trục.</li>
+                <li><strong>Quên nhập trục khi có Cyl:</strong> hệ thống báo lỗi và không cho lưu — nhập trục 1–180° (0 tự về 180°).</li>
+                <li><strong>Chọn Ortho nhưng vẫn mong giữ lăng kính cũ:</strong> Ortho tự xóa hướng/lăng kính; nếu cần giữ, chọn lại loại lệch và nhập lại lăng kính.</li>
+                <li><strong>Nhầm dấu <code>'</code> nhìn gần:</strong> ký hiệu <code>X(T)'</code>, <code>XP'</code>, <code>EP'</code>… chỉ dùng cho Cover Test Gần 40 cm; Cover Xa 4 m không có dấu prime.</li>
+                <li><strong>PD gần lớn hơn PD xa:</strong> app cảnh báo vàng nhưng không chặn lưu — kiểm tra lại thước đo và khoảng cách đo trước khi chốt đơn kính.</li>
+                <li><strong>Gõ tên bệnh nhân vào ô ghi chú:</strong> không nên; ghi chú lưu cục bộ/EMR, không truyền Remote, nhưng vẫn hạn chế thông tin định danh trong vùng ghi chú lâm sàng.</li>
+                <li><strong>Đổi bệnh nhân mà quên lưu:</strong> form tự reset sạch khi đổi phiên/bệnh nhân để tránh rò dữ liệu — hãy lưu trước khi kết thúc phiên.</li>
+            </ul>
+        </section>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vận nhãn đọc số (DEM-Style) — Hướng dẫn</title>
+    <link rel="stylesheet" href="css/docs.css">
+</head>
+<body>
+<div class="docs-container">
+    <nav class="docs-sidebar"></nav>
+
+    <main class="docs-content">
+        <header class="doc-header">
+            <span class="doc-badge">Hai mắt · Vận nhãn đọc số (40 cm)</span>
+            <h1>Vận nhãn đọc số kiểu DEM (DEM-Style)</h1>
+            <p class="doc-lead">Bài mô phỏng <strong>vận nhãn đọc số kiểu DEM</strong> (Developmental Eye Movement) trên nền trắng sạch: bệnh nhân đọc to chữ số 1–9 ở 4 thẻ <strong>Mẫu → Dọc A → Dọc B → Ngang C</strong>; app bấm giờ bằng <code>performance.now()</code>, ghi 4 loại lỗi S/O/A/T, tính thời gian hiệu chỉnh <code>V_adj</code>, <code>H_adj</code> và tỷ lệ <code>Ratio = H_adj / V_adj</code> để phân tách vận nhãn ngang với tốc độ gọi tên tự động (RAN).</p>
+
+            <div class="doc-callout doc-callout--warn">
+                <p><strong>Tuyên bố bản quyền &amp; pháp lý:</strong> Bản mô phỏng vận nhãn đọc số kiểu DEM sinh bằng thuật toán — kết quả và ngưỡng tham chiếu phục vụ sàng lọc, không thay thế bộ công cụ DEM có bản quyền. Toàn bộ ma trận số và khoảng cách ngang được sinh xác định bằng thuật toán (<code>Mulberry32</code>, <code>generatorVersion: algo-v1</code>) từ một <code>seed</code> 32-bit; không sao chép dãy số gốc hay bảng bách phân vị của ấn phẩm DEM thương mại.</p>
+            </div>
+
+            <div class="doc-facts">
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Đối tượng</span>
+                    <span class="doc-fact__value">Trẻ ≥ 6 tuổi &amp; người lớn có triệu chứng nhảy dòng, đọc chậm, mỏi mắt khi đọc gần, nghi rối loạn vận nhãn ngang / tự động hóa gọi tên</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Cự ly</span>
+                    <span class="doc-fact__value">Khóa cứng <strong>40 cm (0.4 m)</strong> — bài chỉ dùng cự ly nhìn gần</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Dụng cụ</span>
+                    <span class="doc-fact__value">Đeo kính điều chỉnh nhìn gần nếu có; không cần kính Đỏ–Xanh; khuyến nghị dùng Remote điện thoại cầm tay để KTV vừa nhìn bệnh nhân vừa bấm giờ / cộng lỗi</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Hiệu chuẩn</span>
+                    <span class="doc-fact__value">Cổng mềm: đã hiệu chuẩn <code>px/mm</code> → cỡ số đúng ~2.4 mm chuẩn (hoặc ~3.0 mm chế độ Lớn) tại 40 cm và tự kẹp vừa khung; chưa hiệu chuẩn vẫn xem demo (fallback 3.78 px/mm, báo cáo có cảnh báo mềm)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Thời gian</span>
+                    <span class="doc-fact__value">~3–5 phút cho cả 4 thẻ (Mẫu thử + Dọc A + Dọc B + Ngang C)</span>
+                </div>
+                <div class="doc-fact">
+                    <span class="doc-fact__label">Miễn trừ bản quyền</span>
+                    <span class="doc-fact__value">DEM-Style sinh thuật toán — không phải bộ DEM thương mại; ngưỡng sàng lọc nội bộ ước lượng, bác sĩ có thể tinh chỉnh</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="doc-section">
+            <h2>1. Mục đích — tách vận nhãn vs tự động hóa gọi tên</h2>
+            <p>Khi đọc một dãy số hoặc dòng chữ, mắt phải thực hiện hai nhóm nhiệm vụ phối hợp:</p>
+            <ul>
+                <li><strong>Vận nhãn ngang (oculomotor):</strong> saccade có kiểm soát theo hàng/cột, giữ dòng và quay về đầu dòng (return sweep). Thẻ <strong>Dọc A + B</strong> đo vận nhãn theo cột với khoảng cách cột rộng; thẻ <strong>Ngang C</strong> đo saccade đọc văn bản với khoảng trống ngang không đều, tổng 80 số bằng A + B.</li>
+                <li><strong>Tự động hóa gọi tên (RAN / automaticity):</strong> tốc độ nhận diện và đọc nhanh chữ số. Thẻ Mẫu kiểm tra bệnh nhân nhận diện trôi chảy số 1–9 trước khi tính giờ.</li>
+                <li><strong>Tỷ lệ Ngang / Dọc (Ratio):</strong> so sánh thời gian hiệu chỉnh đọc ngang với đọc dọc. Ratio tăng gợi ý khó khăn vận nhãn ngang nhiều hơn; thời gian dọc kéo dài nhưng Ratio bình thường gợi ý chậm tự động hóa gọi tên.</li>
+            </ul>
+            <div class="doc-callout doc-callout--tip">
+                <p><strong>Lưu ý:</strong> Đây là công cụ <em>sàng lọc</em> theo mô hình DEM-Style sinh thuật toán, không thay thế bộ DEM chuẩn hóa có bản quyền hay đánh giá chuyên khoa thị giác hai mắt / vận nhãn.</p>
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>2. Chuẩn bị &amp; tư thế đo (30 giây)</h2>
+            <ol>
+                <li><strong>Đặt bệnh nhân cách màn hình đúng 40 cm</strong> (cự ly khóa cứng của bài), ngang tầm mắt; dùng thước hoặc dây đo nếu cần.</li>
+                <li><strong>Đeo kính điều chỉnh nhìn gần</strong> nếu có chỉ định. Không cần kính Đỏ–Xanh. Đảm bảo thị lực đọc gần đủ tốt để không nhầm do nhòe (có thể chuyển <strong>Cỡ chữ: Lớn (~3.0 mm)</strong> cho trẻ nhỏ hoặc thị lực giảm nhẹ).</li>
+                <li><strong>Không bật Mirror Mode (gương lật ngang):</strong> bài bị loại trừ cứng khỏi Mirror Mode; nếu đang bật, badge báo <em>“🪞 Gương: Tạm nghỉ (bài gần)”</em> và chữ số không bị lật.</li>
+                <li><strong>Hiệu chuẩn thẻ</strong> tại <a href="calibration.html">Hiệu chuẩn Thẻ &amp; Kính</a> nếu dùng máy mới (cổng mềm, không chặn mở bài).</li>
+                <li><strong>Mở phiên khám</strong> nếu cần lưu vào bệnh án; chưa mở phiên nút Lưu bị chặn (fake-save) và giữ nguyên số đo.</li>
+                <li><strong>Chuẩn bị Remote điện thoại</strong> (tuỳ chọn): mở link Remote từ nút Remote trên app để KTV đứng cạnh bệnh nhân, bấm giờ và cộng lỗi mà không cần với tay lên máy tính.</li>
+            </ol>
+        </section>
+
+        <section class="doc-section">
+            <h2>3. Quy trình 4 bước Mẫu → A → B → C</h2>
+            <ol>
+                <li><strong>Thẻ Mẫu (1 hàng × 10 số):</strong> bệnh nhân đọc thử từ trái sang phải để chắc chắn nhận diện đúng số 1–9 và đọc trôi chảy. Thẻ Mẫu <strong>không tính giờ, không tính lỗi</strong>; bấm <kbd>Space</kbd> hoặc nút bắt đầu sẽ tự chuyển sang Thẻ Dọc A.</li>
+                <li><strong>Thẻ Dọc A (2 cột × 20 hàng = 40 số):</strong> bệnh nhân đọc to từ trên xuống dưới cột trái, rồi sang cột phải. KTV bấm <strong>▶ Bắt đầu</strong> khi bệnh nhân bắt đầu đọc số đầu tiên và <strong>⏹ Dừng &amp; Chốt</strong> khi đọc xong số cuối. Thời gian <code>T_A</code> được ghi nhận.</li>
+                <li><strong>Thẻ Dọc B (2 cột × 20 hàng = 40 số):</strong> dãy số độc lập với A, cùng quy trình; ghi <code>T_B</code>. Tổng thời gian dọc thô <code>V_raw = T_A + T_B</code>.</li>
+                <li><strong>Thẻ Ngang C (16 hàng × 5 số = 80 số):</strong> bệnh nhân đọc to từng hàng từ trái sang phải, trên xuống dưới. Khoảng trống ngang giữa 5 số mỗi hàng không đều (căn lề trái 0% và phải 100%) để mô phỏng saccade đọc văn bản và tránh cột thẳng giả. Ghi <code>H_raw = T_C</code>.</li>
+            </ol>
+            <p><strong>Ghi 4 loại lỗi</strong> cho từng thẻ A, B, C (bấm ngay khi nghe sai, kể cả khi đồng hồ đang chạy):</p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Loại lỗi</th>
+                            <th>Ký hiệu</th>
+                            <th>Phím nhanh</th>
+                            <th>Mô tả</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Substitution</strong> — Đọc sai số</td>
+                            <td><code>S</code></td>
+                            <td><kbd>Q</kbd></td>
+                            <td>Đọc nhầm sang chữ số khác (ví dụ đọc 6 thành 9).</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Omission</strong> — Bỏ sót số</td>
+                            <td><code>O</code></td>
+                            <td><kbd>W</kbd></td>
+                            <td>Bỏ qua một hoặc nhiều số trong dãy.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Addition</strong> — Đọc thêm / lặp lại</td>
+                            <td><code>A</code></td>
+                            <td><kbd>E</kbd></td>
+                            <td>Đọc thêm số không có hoặc đọc lặp lại một số.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Transposition</strong> — Đảo thứ tự</td>
+                            <td><code>T</code></td>
+                            <td><kbd>R</kbd></td>
+                            <td>Đọc ngược thứ tự hai số liền kề.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><kbd>Z</kbd> hoặc <kbd>Backspace</kbd> (hoặc nút <strong>↩ Hoàn tác lỗi</strong>) hoàn tác lần bấm lỗi gần nhất trên thẻ hiện tại theo thứ tự LIFO. Có thể chỉnh thời gian thủ công ±0.1 s sau khi đã dừng nếu KTV bấm trễ tay; ô chỉnh thời gian bị khóa khi đồng hồ đang chạy.</p>
+            <div class="doc-callout doc-callout--tip">
+                <p><strong>Mẹo dùng Remote:</strong> bấm <kbd>H</kbd> để ẩn bảng điều khiển trên màn hình chính (bệnh nhân chỉ thấy bảng số trắng sạch). Trên điện thoại Remote, chọn thẻ <strong>Mẫu / Dọc A / Dọc B / Ngang C</strong>, bấm <strong>▶ Bắt đầu / ⏹ Dừng &amp; Chốt</strong>, cộng lỗi <code>+Sai / +Sót / +Thêm / +Đảo</code>, hoàn tác và lưu ngay từ xa. Mirror được cập nhật ở các sự kiện chuyển trạng thái (không bắn 60 fps), Zero-PHI.</p>
+            </div>
+            <p>Sau khi xong thẻ C, bảng tóm tắt hiển thị <code>V_raw → V_adj</code>, <code>H_raw → H_adj</code>, <code>Ratio H/V</code>, tổng lỗi S/O/A/T và phân loại tham chiếu. Có thể lưu một phần nếu mới đo Dọc A/B hoặc Ngang C (ghi rõ “Chưa đủ 3 thẻ để tính Ratio”); nút <strong>Đổi bộ số</strong> sinh <code>seed</code> mới để chống học thuộc khi tái khám (hỏi xác nhận nếu đang có số đo dở).</p>
+
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu — trẻ em</span>
+                “Mình sẽ cho con đọc các con số thật to và nhanh nhé. Con đọc từ trên xuống dưới cột này, rồi sang cột bên kia. Đọc số nào đọc số đó, không bỏ qua số nào nha. Mình bắt đầu khi con đọc số đầu tiên.”
+            </div>
+            <div class="doc-script">
+                <span class="doc-script__label">Khẩu lệnh mẫu — người lớn</span>
+                “Anh/chị đọc to các chữ số từ trên xuống dưới, hết cột trái sang cột phải, cố gắng đều và nhanh hết mức tự nhiên. Không cần đọc lại khi sai, cứ đọc tiếp; tôi sẽ ghi nhận. Với thẻ ngang, anh/chị đọc từng hàng từ trái sang phải.”
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>4. Công thức tính &amp; bảng đọc nhanh 4 Type tham chiếu</h2>
+            <p><strong>Thời gian hiệu chỉnh (Adjusted Time):</strong> chỉ lỗi <code>O</code> (bỏ sót) và <code>A</code> (đọc thêm) làm thay đổi số chữ số thực đọc nên được điều chỉnh vào thời gian; lỗi <code>S</code> và <code>T</code> phản ánh vào chỉ số lỗi.</p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Đại lượng</th>
+                            <th>Công thức</th>
+                            <th>Ghi chú</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Thời gian dọc thô</strong></td>
+                            <td><code>V_raw = T_A + T_B</code></td>
+                            <td>Tổng 80 số (A + B).</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Thời gian dọc hiệu chỉnh</strong></td>
+                            <td><code>V_adj = V_raw × 80 / (80 − O_V + A_V)</code></td>
+                            <td><code>O_V = O_A + O_B</code>, <code>A_V = A_A + A_B</code>. Làm tròn 0.1 s.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Thời gian ngang hiệu chỉnh</strong></td>
+                            <td><code>H_adj = H_raw × 80 / (80 − O_H + A_H)</code></td>
+                            <td><code>H_raw = T_C</code>, <code>O_H = O_C</code>, <code>A_H = A_C</code>.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Tỷ lệ Ngang / Dọc</strong></td>
+                            <td><code>Ratio = H_adj / V_adj</code></td>
+                            <td>Làm tròn 2 chữ số thập phân; chỉ tính khi đủ 3 thẻ A, B, C hợp lệ.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Tổng lỗi</strong></td>
+                            <td><code>Errors_total = S + O + A + T</code></td>
+                            <td>Cộng riêng từng thẻ A/B/C; dùng cho cảnh báo lỗi cao.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Guard biên:</strong> <code>O</code> kẹp [0, 79], <code>A</code> kẹp [0, 80]; nếu <code>N_eff &lt; 10</code> hoặc thời gian ≤ 0 → không chia cho 0, kết quả hiệu chỉnh <code>null</code> và cờ độ tin cậy <code>invalid</code> (“Bỏ sót quá nhiều hoặc thời gian không hợp lệ”).</p>
+            <p><strong>Phân loại định hướng 4 Type</strong> theo nhóm tuổi tham chiếu (mốc sàng lọc tham chiếu nội bộ — chưa kiểm định lâm sàng, bác sĩ có thể tinh chỉnh):</p>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Nhóm tuổi</th>
+                            <th>V_adj chậm khi</th>
+                            <th>Ratio tăng khi</th>
+                            <th>Cảnh báo lỗi cao khi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><strong>6–7 tuổi</strong></td><td><code>&gt; 65 s</code></td><td><code>&gt; 1.55</code></td><td><code>Errors_total ≥ 10</code></td></tr>
+                        <tr><td><strong>8–9 tuổi</strong></td><td><code>&gt; 50 s</code></td><td><code>&gt; 1.40</code></td><td><code>Errors_total ≥ 5</code></td></tr>
+                        <tr><td><strong>10–11 tuổi</strong></td><td><code>&gt; 42 s</code></td><td><code>&gt; 1.30</code></td><td><code>Errors_total ≥ 5</code></td></tr>
+                        <tr><td><strong>12–13 tuổi</strong></td><td><code>&gt; 38 s</code></td><td><code>&gt; 1.25</code></td><td><code>Errors_total ≥ 3</code></td></tr>
+                        <tr><td><strong>≥ 14 tuổi (Người lớn)</strong></td><td><code>&gt; 35 s</code></td><td><code>&gt; 1.20</code></td><td><code>Errors_total ≥ 3</code></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Phân loại</th>
+                            <th>Điều kiện định hướng</th>
+                            <th>Gợi ý lâm sàng</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Type I</strong> — Trong giới hạn tham chiếu</td>
+                            <td><code>V_adj</code> đạt, <code>Ratio</code> đạt, lỗi trong giới hạn, không mất dòng</td>
+                            <td>Kết quả sàng lọc bình thường; theo dõi nếu còn triệu chứng.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Type II</strong> — Gợi ý rối loạn vận nhãn ngang</td>
+                            <td><code>V_adj</code> đạt, <code>Ratio</code> vượt ngưỡng</td>
+                            <td>Thời gian ngang kéo dài bất tương xứng → ưu tiên đánh giá vận nhãn ngang / saccade đọc.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Type III</strong> — Gợi ý chậm tự động hóa gọi tên</td>
+                            <td><code>V_adj</code> vượt ngưỡng, <code>Ratio</code> trong giới hạn</td>
+                            <td>Chậm đều cả dọc và ngang → xem xét tốc độ gọi tên tự động (RAN) / đọc chậm.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Type IV</strong> — Kết hợp vận nhãn &amp; tự động hóa</td>
+                            <td>Cả <code>V_adj</code> và <code>Ratio</code> đều vượt ngưỡng</td>
+                            <td>Gợi ý phối hợp cả hai cơ chế — cần đối chiếu triệu chứng và đánh giá chuyên sâu.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Ranh giới</strong> — Cần đối chiếu thêm</td>
+                            <td>Chưa chọn nhóm tuổi (chỉ xem Ratio), hoặc <code>V_adj</code>/<code>Ratio</code> đạt nhưng lỗi cao / mất dòng</td>
+                            <td>Bổ sung nhóm tuổi hoặc kiểm tra lại chất lượng đọc, quan sát hành vi.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Chưa đủ 3 thẻ</strong></td>
+                            <td>Chưa đo đủ A, B, C</td>
+                            <td>Vẫn có thể lưu một phần; chưa tính Ratio.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><strong>Quan sát hành vi tùy chọn:</strong> <em>Lắc đầu khi đọc</em>, <em>Dùng ngón tay dò dòng</em>, <em>Mất dòng / nhảy dòng</em> — ghi nhận kèm để diễn giải kết quả (ví dụ lỗi cao hoặc mất dòng đẩy Type I sang Ranh giới).</p>
+        </section>
+
+        <section class="doc-section">
+            <h2>5. Bảng phím tắt &amp; Remote</h2>
+            <div class="doc-table-wrap">
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th>Phím / thao tác</th>
+                            <th>Chức năng</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Bắt đầu hoặc Dừng &amp; Chốt đồng hồ cho thẻ đang chọn (ở thẻ Mẫu sẽ chuyển sang Thẻ Dọc A).</td></tr>
+                        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>Chọn nhanh thẻ <strong>Mẫu / Dọc A / Dọc B / Ngang C</strong> (không đổi thẻ khi đồng hồ đang chạy).</td></tr>
+                        <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Chuyển thẻ trước / thẻ sau khi đồng hồ đang dừng.</td></tr>
+                        <tr><td><kbd>Q</kbd> · <kbd>W</kbd> · <kbd>E</kbd> · <kbd>R</kbd></td><td>Cộng nhanh lỗi <strong>Sai (S)</strong> · <strong>Sót (O)</strong> · <strong>Thêm (A)</strong> · <strong>Đảo (T)</strong> trên thẻ A/B/C. Không dùng phím <kbd>S</kbd> để tránh nhầm với phím Lưu toàn app.</td></tr>
+                        <tr><td><kbd>Z</kbd> / <kbd>Backspace</kbd></td><td>Hoàn tác lỗi vừa bấm trên thẻ hiện tại.</td></tr>
+                        <tr><td><kbd>H</kbd></td><td>Ẩn / hiện bảng điều khiển (chế độ đọc tập trung, ẩn cả menu và chip cự ly).</td></tr>
+                        <tr><td><kbd>Esc</kbd></td><td>Nếu bảng đang ẩn → hiện lại bảng (không thoát bài); nếu đang chạy giờ → dừng đồng hồ; bình thường → quay lại bài trước.</td></tr>
+                        <tr><td><kbd>S</kbd></td><td>Lưu kết quả vào phiên khám (do phím lưu toàn app xử lý, không bắn đúp).</td></tr>
+                        <tr><td>Remote điện thoại</td><td>Chọn thẻ, bấm giờ, cộng lỗi S/O/A/T, hoàn tác, ẩn/hiện bảng, đổi cỡ chữ, đo lại thẻ và lưu — Generic View Zero-PHI, cự ly 40 cm.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="doc-section">
+            <h2>6. Lỗi hay gặp &amp; cách tránh</h2>
+            <ul>
+                <li><strong>Để bảng điều khiển mở khi đang đo:</strong> bệnh nhân có thể liếc sang chữ/số bên cạnh hoặc bấm nhầm nút. Bấm <kbd>H</kbd> hoặc <strong>👁️ Ẩn bảng (H)</strong>; dùng phím hoặc Remote để điều khiển.</li>
+                <li><strong>Bấm giờ trễ tay:</strong> bắt đầu ngay khi bệnh nhân đọc số đầu tiên và dừng ngay khi đọc xong số cuối; nếu lỡ tay, chỉnh ô thời gian thủ công ±0.1 s sau khi đã dừng.</li>
+                <li><strong>Quên ghi lỗi khi đồng hồ đang chạy:</strong> vẫn bấm <kbd>Q/W/E/R</kbd> hoặc nút lỗi bình thường trong lúc chạy; lỗi được cộng ngay và có thể hoàn tác bằng <kbd>Z</kbd>.</li>
+                <li><strong>Đổi thẻ / đổi bộ số khi đang chạy giờ:</strong> app sẽ chặn đổi thẻ và yêu cầu dừng đồng hồ trước; đổi bộ số khi có số đo dở sẽ hỏi xác nhận để tránh mất dữ liệu.</li>
+                <li><strong>Bật Mirror Mode hoặc cự ly sai:</strong> bài khóa cứng 40 cm và loại trừ Mirror Mode; kiểm tra badge gương “Tạm nghỉ” và chip cự ly <strong>Gần 0.4 m</strong>.</li>
+                <li><strong>Chưa mở phiên khám:</strong> nút Lưu bị chặn và không phát sự kiện EMR; mở phiên trước khi đo để lưu đúng bệnh án.</li>
+            </ul>
+        </section>
+
+        <section class="doc-section">
+            <h2>7. Bài liên quan &amp; Bước tiếp theo</h2>
+            <div class="doc-related">
+                <a class="doc-related-card" href="binocular_near_assessment.html">
+                    <span class="doc-related-card__title">CISS · NPC · NRA/PRA (40 cm) →</span>
+                    <span class="doc-related-card__desc">Sàng lọc hội chứng thiểu năng quy tụ – điều tiết nhìn gần.</span>
+                </a>
+                <a class="doc-related-card" href="aniseikonia_cyclotorsion.html">
+                    <span class="doc-related-card__title">Aniseikonia &amp; Xoay trục →</span>
+                    <span class="doc-related-card__desc">Đánh giá lệch kích thước ảnh và xoay nhãn cầu bằng kính Đỏ–Xanh.</span>
+                </a>
+                <a class="doc-related-card" href="m04_saccadic.html">
+                    <span class="doc-related-card__title">M04: Vận nhãn nhanh (Saccadic) →</span>
+                    <span class="doc-related-card__desc">Bài luyện saccade và kiểm soát chuyển nhìn ngang.</span>
+                </a>
+                <a class="doc-related-card" href="near_va_logmar.html">
+                    <span class="doc-related-card__title">Bảng thị lực gần (40 cm) →</span>
+                    <span class="doc-related-card__desc">Đối chiếu thị lực đọc gần trước khi kết luận chậm do vận nhãn.</span>
+                </a>
+                <a class="doc-related-card" href="calibration.html">
+                    <span class="doc-related-card__title">Hiệu chuẩn kích thước thẻ →</span>
+                    <span class="doc-related-card__desc">Hiệu chuẩn px/mm để cỡ số ~2.4 mm đúng tại 40 cm.</span>
+                </a>
+            </div>
+            <p><a class="doc-open-app" href="../index.html">Mở app để đo ngay</a></p>
+        </section>
+
+        <details class="doc-pro-notes">
+            <summary>Ghi chú chuyên môn &amp; Tham khảo (dành cho KTV / Cử nhân khúc xạ / Bác sĩ)</summary>
+            <div class="doc-pro-notes__body">
+                <h3>Thuật toán &amp; Dữ liệu</h3>
+                <ul>
+                    <li><strong>Sinh ma trận xác định:</strong> PRNG <code>Mulberry32</code>, <code>generatorVersion: algo-v1</code>, <code>seed</code> nguyên dương 32-bit. Cùng seed → cùng ma trận Mẫu (10 số), Dọc A (2×20), Dọc B (2×20), Ngang C (16×5) và khoảng cách ngang; nút <strong>Đổi bộ số</strong> sinh seed mới.</li>
+                    <li><strong>Bất biến bộ sinh:</strong> chỉ dùng chữ số 1–9 (bỏ 0); cân bằng tần suất (mỗi số 4–5 lần trong 40 số, 8–9 lần trong 80 số); không lặp liền kề theo chiều đọc; không trùng số cùng hàng giữa 2 cột A/B hoặc cùng cột ở 2 hàng kề C; không chuỗi tăng/giảm liên tiếp dài ≥ 3; khoảng cách ngang mỗi hàng tổng 100%, mỗi gap ≥ <code>minGap</code> (≥ 1.6× bề rộng 1 chữ số), hệ số biến thiên &gt; 0.25 và 2 hàng kề không trùng mẫu spacing.</li>
+                    <li><strong>Cỡ chữ số:</strong> chuẩn ~2.4 mm (≈ N9 tại 40 cm), chế độ Lớn +25% ~3.0 mm; quy đổi font-size CSS ≈ 1.35 × mm × px/mm, tự kẹp theo chiều cao/rộng Stage để 20 dòng dọc hoặc 16 hàng ngang luôn hiện trọn. Fallback chưa hiệu chuẩn 3.78 px/mm.</li>
+                    <li><strong>Phím tắt riêng:</strong> <kbd>Space</kbd>/<kbd>Enter</kbd> bấm/dừng giờ; <kbd>1</kbd>–<kbd>4</kbd> chọn thẻ; <kbd>←</kbd>/<kbd>→</kbd> chuyển thẻ; <kbd>Q/W/E/R</kbd> lỗi S/O/A/T; <kbd>Z</kbd>/<kbd>Backspace</kbd> hoàn tác; <kbd>H</kbd> ẩn/hiện bảng; <kbd>Esc</kbd> hiện bảng hoặc dừng giờ; <kbd>S</kbd> do hệ thống lưu chung xử lý.</li>
+                    <li><strong>Lưu trữ EMR:</strong> phát <code>visionTestCompleted</code> với <code>clinical_metrics</code> phẳng (khoảng cách, bộ số thuật toán, cỡ chữ, nhóm tuổi, từng thẻ A/B/C, V_adj, H_adj, Ratio, tổng lỗi, quan sát hành vi, phân loại tham chiếu) và payload cấu trúc <code>dem_oculomotor_payload</code> (<code>schemaVersion: 1</code>) để tái lập bộ số; đồng bộ Outbox B7 với <code>docId = diag-binocular-oculomotor-dem-&lt;ts&gt;</code>.</li>
+                    <li><strong>Mirror Mode bị loại trừ cứng</strong> (bài gần, lật ngang làm sai trật tự đọc và bố cục khoảng cách).</li>
+                </ul>
+                <p><em>Ngưỡng tham chiếu nội bộ trong <code>SCREENING_THRESHOLDS</code> là mốc ước lượng phục vụ sàng lọc, chưa kiểm định lâm sàng; bác sĩ có thể điều chỉnh trực tiếp trong <code>js/oculomotor_dem_model.js</code>.</em></p>
+            </div>
+        </details>
+    </main>
+</div>
+<script src="js/sidebar.js"></script>
+</body>
+</html>

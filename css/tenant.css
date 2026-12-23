@@ -1,0 +1,324 @@
+/* ============================================================
+   TENANT — Trạng thái phòng khách/khách + modal đăng nhập beta kín
+   Chỉ dùng token --vt-* / --z-*; KHÔNG thêm z-index số cứng.
+   ============================================================ */
+
+/* ---------- Nút trạng thái trên header ---------- */
+.tenant-status-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 10px;
+  margin-left: 0;
+  border: 1px solid var(--vt-dark-border);
+  border-radius: var(--vt-radius-md);
+  background: var(--vt-dark-surface);
+  color: var(--vt-dark-text);
+  font-family: var(--vt-font-family);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tenant-status-btn:hover {
+  background: var(--vt-dark-border);
+  color: var(--vt-on-primary);
+}
+
+.tenant-status-btn:focus-visible {
+  outline: 3px solid var(--vt-primary);
+  outline-offset: 2px;
+}
+
+.tenant-status-btn svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.tenant-status-btn__label {
+  display: inline-block;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-status-btn[data-mode="clinic"] {
+  border-color: var(--vt-success);
+  background: var(--vt-success-strong);
+  color: var(--vt-on-primary);
+}
+
+.tenant-status-btn[data-mode="clinic"]:hover {
+  background: var(--vt-success-hover);
+  border-color: var(--vt-success-hover);
+}
+
+.tenant-status-btn[data-mode="guest"] {
+  border-color: var(--vt-warning-border);
+}
+
+.tenant-status-btn[data-mode="unclaimed"] {
+  border-color: var(--vt-danger-border);
+  background: var(--vt-danger-hover);
+  color: var(--vt-on-primary);
+}
+
+/* ---------- Modal ---------- */
+.tenant-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(13, 27, 42, 0.72);
+}
+
+.tenant-modal-overlay.is-open {
+  display: flex;
+}
+
+.tenant-modal-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--vt-surface);
+  color: var(--vt-text);
+  border: 1px solid var(--vt-border);
+  border-radius: var(--vt-radius-lg);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  font-family: var(--vt-font-family);
+}
+
+.tenant-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--vt-border);
+}
+
+.tenant-modal-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--vt-text);
+}
+
+.tenant-modal-close {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.tenant-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 20px;
+}
+
+.tenant-status-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--vt-border);
+  border-radius: 999px;
+  background: var(--vt-surface-muted);
+  color: var(--vt-text-soft);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tenant-status-badge[data-mode="clinic"] {
+  border-color: var(--vt-success);
+  background: var(--vt-success-soft);
+  color: var(--vt-success-hover);
+}
+
+.tenant-status-badge[data-mode="guest"] {
+  border-color: var(--vt-warning-border);
+  background: var(--vt-warning-bg);
+  color: var(--vt-warning-text);
+}
+
+.tenant-status-badge[data-mode="unclaimed"] {
+  border-color: var(--vt-danger-border);
+  background: var(--vt-danger-bg);
+  color: var(--vt-danger-hover);
+}
+
+.tenant-status-note {
+  margin: 0;
+  color: var(--vt-text-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.tenant-notice {
+  padding: 10px 14px;
+  border: 1px solid var(--vt-border);
+  border-radius: var(--vt-radius-md);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.tenant-notice--danger {
+  border-color: var(--vt-danger-border);
+  background: var(--vt-danger-bg);
+  color: var(--vt-danger-hover);
+}
+
+.tenant-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tenant-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tenant-field label {
+  color: var(--vt-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.tenant-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--vt-border-strong);
+  border-radius: var(--vt-radius-md);
+  background: var(--vt-surface);
+  color: var(--vt-text);
+  font-family: var(--vt-font-family);
+  font-size: 1rem;
+}
+
+.tenant-field input:focus-visible {
+  outline: 3px solid var(--vt-primary);
+  outline-offset: 1px;
+  border-color: var(--vt-primary);
+}
+
+.tenant-form-error {
+  padding: 8px 12px;
+  border: 1px solid var(--vt-danger-border);
+  border-radius: var(--vt-radius-md);
+  background: var(--vt-danger-bg);
+  color: var(--vt-danger-hover);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.tenant-form-error[hidden],
+.tenant-notice[hidden],
+.tenant-form[hidden],
+.tenant-account-panel[hidden] {
+  display: none;
+}
+
+.tenant-submit {
+  width: 100%;
+}
+
+.tenant-hint {
+  margin: 0;
+  color: var(--vt-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.tenant-account-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tenant-account-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--vt-border);
+  border-radius: var(--vt-radius-md);
+  background: var(--vt-surface-muted);
+  font-size: 0.8125rem;
+}
+
+.tenant-account-list dt {
+  color: var(--vt-text-muted);
+  font-weight: 600;
+}
+
+.tenant-account-list dd {
+  margin: 0;
+  color: var(--vt-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tenant-agpl {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--vt-border);
+  color: var(--vt-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.tenant-agpl a {
+  color: var(--vt-primary);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .tenant-status-btn {
+    width: auto;
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .tenant-status-btn__label {
+    display: inline-block;
+    max-width: 64px;
+    font-size: 0.6875rem;
+  }
+  .tenant-modal-overlay {
+    padding: 10px;
+  }
+  .tenant-modal-panel {
+    max-height: 94vh;
+  }
+  .tenant-modal-header,
+  .tenant-modal-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
